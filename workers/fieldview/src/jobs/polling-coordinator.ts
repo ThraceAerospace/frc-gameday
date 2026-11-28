@@ -12,7 +12,7 @@ import { utcProjectionWeekWindow } from "./weekly-projection.ts";
 import { AnalyticsExecutionRepository } from "./analytics-executions.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
-type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow };
+type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow; EVENT_SEASON_READINESS?: Workflow };
 
 const MAX_ANALYTICS_EXECUTION_RECOVERIES_PER_RUN = 5;
 const STALE_ANALYTICS_WORKFLOW_MS = 15 * 60_000;
@@ -242,6 +242,23 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       }
       return { year: current.year, projectionRunAt: projection.evaluatedAt, events: projection.events };
     });
+
+    let eventBaselineDispatch: Record<string, unknown> | null = null;
+    if (pollTeams && this.env.EVENT_SEASON_READINESS) {
+      eventBaselineDispatch = await step.do("dispatch-daily-event-baseline-seeding", async () => {
+        const workflowId = "event-season-readiness-daily-" + discovery.year + "-" + scheduledAt;
+        try {
+          await this.env.EVENT_SEASON_READINESS!.create({ id: workflowId, params: { year: discovery.year, requestedAt: scheduledAt } });
+          return { workflow_id: workflowId, status: "dispatched" };
+        } catch (error) {
+          const existing = await this.env.EVENT_SEASON_READINESS!.get(workflowId).catch(() => null);
+          if (!existing) throw error;
+          const status = await existing.status();
+          if (status.status === "errored" || status.status === "terminated") throw new Error("Daily event baseline dispatcher " + status.status + ": " + workflowId);
+          return { workflow_id: workflowId, status: "already_exists", workflow_status: status.status };
+        }
+      });
+    }
 
     const projectionEvents = discovery.events.filter((item) =>
       item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
@@ -751,6 +768,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       events_not_due: results.filter((item) => item.event_refresh === "not_due").length,
       events_failed: results.filter((item) => item.event_refresh === "failed").length,
       daily_team_poll: pollTeams,
+      event_baseline_dispatch: eventBaselineDispatch,
       participant_teams_discovered: participantTeamKeys.size,
       affected_teams_discovered: new Set(results.flatMap((item) => item.affected_team_keys ?? [])).size,
       pending_analytics_recovery_checks_processed: pendingAnalyticsRecoveryChecksProcessed,
