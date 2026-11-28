@@ -53,15 +53,28 @@ test("the season baseline seed is not gated by weekly projection membership", ()
 
 test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
   assert.ok(readiness.includes("eventKeys?: string[]"));
-  assert.ok(readiness.includes("expectedRequestsPerEvent = 5"));
+  assert.ok(readiness.includes('kind === "event" ? 5 : 6'));
   assert.ok(readiness.includes("requestBudgetPerBatch = 100"));
   assert.ok(readiness.includes("Math.floor(requestBudgetPerBatch / expectedRequestsPerEvent)"));
-  assert.ok(readiness.includes("eventKeys: chunk"));
+  assert.ok(readiness.includes('kind === "event" ? { eventKeys: chunk } : { teamKeys: chunk }'));
   assert.ok(readiness.includes("EVENT_SEASON_READINESS.create"));
   assert.ok(!readiness.includes("wait-event-baseline-child-"));
   assert.ok(!readiness.includes('childStatus === "complete"'));
-  assert.ok(readiness.includes("admin/event-baseline-complete/"));
+  assert.ok(readiness.includes('"admin/" + kind + "-baseline-complete/"'));
   assert.ok(readiness.includes("entities_pending: pendingKeys.length"));
+});
+
+test("team baseline seeding fans out request-budgeted independent batches", () => {
+  assert.ok(readiness.includes("teamKeys?: string[]"));
+  assert.ok(readiness.includes("Team baseline child contains invalid or undiscovered team keys"));
+  assert.ok(readiness.includes('kind === "event" ? 5 : 6'));
+  assert.ok(readiness.includes("requestBudgetPerBatch = 100"));
+  assert.ok(readiness.includes("teamKeys: chunk"));
+  assert.ok(readiness.includes("TEAM_SEASON_READINESS"));
+  assert.ok(readiness.includes('"admin/" + kind + "-baseline-complete/"'));
+  assert.ok(readiness.includes("entities_pending: pendingKeys.length"));
+  assert.ok(readiness.includes('kind === "team" ? !Array.isArray(event.payload?.teamKeys)'));
+  assert.ok(!readiness.includes("wait-team-baseline-child-"));
 });
 
 test("daily polling coordinator dispatches season baseline seeding", () => {
@@ -70,8 +83,9 @@ test("daily polling coordinator dispatches season baseline seeding", () => {
   assert.ok(polling.includes("if (pollTeams && this.env.EVENT_SEASON_READINESS)"));
 });
 
-test("event baseline workflow permits bounded parallel batches", () => {
+test("event and team baseline workflows permit bounded parallel batches", () => {
   assert.ok(wrangler.includes('name = "event-season-readiness"'));
-  assert.ok(wrangler.includes("concurrency = { limit = 4 }"),
-    "several bounded batches must run concurrently");
+  assert.ok(wrangler.includes('name = "team-season-readiness"'));
+  assert.equal((wrangler.match(/concurrency = \\{ limit = 4 \\}/g) ?? []).length >= 2, true,
+    "event and team batches must run with bounded concurrency");
 });
