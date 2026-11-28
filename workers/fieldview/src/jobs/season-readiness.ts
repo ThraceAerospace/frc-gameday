@@ -7,7 +7,7 @@ import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
 type RefreshKind = "event" | "team";
 
-type SeasonWorkflowInput = { year: number; requestedAt?: number; eventKeys?: string[] };
+type SeasonWorkflowInput = { year: number; requestedAt?: number; eventKeys?: string[]; teamKeys?: string[] };
 type ResolverInput = { requestedAt?: number };
 
 export interface SeasonEnvironment extends RuntimeEnvironment {
@@ -122,42 +122,61 @@ async function runSeasonReadiness(
     if (!manifest || manifest.year !== year || manifest.complete !== true || !Array.isArray(directory)) {
       throw new Error("Complete team discovery for " + year + " is missing; run season discovery first");
     }
-    keys = [...new Set(directory.filter(validTeam))].sort();
+    const discoveredKeys = [...new Set(directory.filter(validTeam))].sort();
+    if (Array.isArray(event.payload?.teamKeys)) {
+      const requestedKeys = [...new Set(event.payload.teamKeys.filter(validTeam))];
+      const discovered = new Set(discoveredKeys);
+      if (!requestedKeys.length || requestedKeys.length !== event.payload.teamKeys.length ||
+          requestedKeys.some((key) => !discovered.has(key))) {
+        throw new Error("Team baseline child contains invalid or undiscovered team keys");
+      }
+      keys = requestedKeys;
+    } else {
+      keys = discoveredKeys;
+    }
   }
   if (!keys.length) throw new Error("No " + kind + " identities were discovered for " + year);
 
-  // The scheduled invocation only dispatches independent batches. It does
-  // not register every runtime, wait for children, or poll child status.
-  if (kind === "event" && !Array.isArray(event.payload?.eventKeys)) {
-    const completedPrefix = "admin/event-baseline-complete/" + year + "/";
+  // The season-level invocation only dispatches independent batches. Each child
+  // registers and initializes its explicit identities without a parent wait loop.
+  const isDispatcher = kind === "event"
+    ? !Array.isArray(event.payload?.eventKeys)
+    : !Array.isArray(event.payload?.teamKeys);
+  if (isDispatcher) {
+    const completedPrefix = "admin/" + kind + "-baseline-complete/" + year + "/";
     const completedKeys = new Set<string>();
     let cursor: string | undefined;
     do {
-      const page = await step.do("list-completed-event-baselines-" + completedKeys.size, () =>
+      const page = await step.do("list-completed-" + kind + "-baselines-" + completedKeys.size, () =>
         store.list({ prefix: completedPrefix, limit: 1000, ...(cursor ? { cursor } : {}) }));
-      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\.json$/, ""));
+      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\\.json$/, ""));
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
     const pendingKeys = keys.filter((key) => !completedKeys.has(key));
-    const expectedRequestsPerEvent = 5;
+    const expectedRequestsPerEntity = kind === "event" ? 5 : 6;
     const requestBudgetPerBatch = 100;
-    const chunkSize = Math.max(1, Math.floor(requestBudgetPerBatch / expectedRequestsPerEvent));
+    const chunkSize = Math.max(1, Math.floor(requestBudgetPerBatch / expectedRequestsPerEntity));
     const batches = Math.ceil(pendingKeys.length / chunkSize);
+    const workflow = kind === "event" ? env.EVENT_SEASON_READINESS : env.TEAM_SEASON_READINESS;
     for (let offset = 0; offset < pendingKeys.length; offset += chunkSize) {
       const chunk = pendingKeys.slice(offset, offset + chunkSize);
       const batchNumber = Math.floor(offset / chunkSize);
       const childId = workflowId + "-batch-" + String(batchNumber).padStart(3, "0");
-      await step.do("dispatch-event-baseline-child-" + batchNumber, async () => {
+      await step.do("dispatch-" + kind + "-baseline-child-" + batchNumber, async () => {
         try {
-          await env.EVENT_SEASON_READINESS.create({
-            id: childId, params: { year, requestedAt: startedAt, eventKeys: chunk },
+          await workflow.create({
+            id: childId,
+            params: {
+              year, requestedAt: startedAt,
+              ...(kind === "event" ? { eventKeys: chunk } : { teamKeys: chunk }),
+            },
           });
         } catch (error) {
-          const existing = await env.EVENT_SEASON_READINESS.get(childId).catch(() => null);
+          const existing = await workflow.get(childId).catch(() => null);
           if (!existing) throw error;
           const status = await existing.status();
           if (status.status === "errored" || status.status === "terminated") {
-            throw new Error("Event baseline child " + status.status + ": " + childId);
+            throw new Error(kind + " baseline child " + status.status + ": " + childId);
           }
         }
         return { dispatched: chunk.length, offset, child_id: childId };
@@ -166,14 +185,14 @@ async function runSeasonReadiness(
     const summary = {
       year, kind, entities_total: keys.length, entities_pending: pendingKeys.length,
       entities_already_complete: completedKeys.size, children_dispatched: batches, batches,
-      events_per_batch: chunkSize, expected_requests_per_event: expectedRequestsPerEvent,
+      entities_per_batch: chunkSize, expected_requests_per_entity: expectedRequestsPerEntity,
       request_budget_per_batch: requestBudgetPerBatch,
     };
     const completed = {
       ...initial, status: "completed", updated_at: Date.now(), completed_at: Date.now(),
       total: keys.length, result_chunks: 0, summary, error: null,
     };
-    await step.do("persist-event-baseline-dispatch-results", async () => {
+    await step.do("persist-" + kind + "-baseline-dispatch-results", async () => {
       await store.put(prefix + "/summary.json", JSON.stringify(summary));
       await store.put(prefix + "/record.json", JSON.stringify(completed));
       await store.put("admin/workflow-runs/index/" + type + "/" + String(startedAt).padStart(16, "0") + "-" + workflowId + ".json",
@@ -182,7 +201,6 @@ async function runSeasonReadiness(
     });
     return summary;
   }
-
   await ensureRegistered(env, kind, keys, year, step);
   const registry = await registeredKeys(env, kind);
   const registered = keys.filter((key) => registry.has(key));
@@ -237,9 +255,9 @@ async function runSeasonReadiness(
         };
       }
       await store.put(prefix + "/progress/" + key + ".json", JSON.stringify(result));
-      if (kind === "event" && result.state_valid) {
-        await store.put("admin/event-baseline-complete/" + year + "/" + key + ".json",
-          JSON.stringify({ year, event_key: key, state_valid: true, completed_at: Date.now() }));
+      if (result.state_valid) {
+        await store.put("admin/" + kind + "-baseline-complete/" + year + "/" + key + ".json",
+          JSON.stringify({ year, entity_key: key, kind, state_valid: true, completed_at: Date.now() }));
       }
       return result;
     });
