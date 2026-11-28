@@ -126,25 +126,31 @@ async function runSeasonReadiness(
   }
   if (!keys.length) throw new Error("No " + kind + " identities were discovered for " + year);
 
-  await ensureRegistered(env, kind, keys, year, step);
-  const registry = await registeredKeys(env, kind);
-  const registered = keys.filter((key) => registry.has(key));
-  if (registered.length !== keys.length) throw new Error("Not all discovered " + kind + " runtimes were registered");
-
-  // The season-level event workflow is an orchestrator only. Each event gets
-  // its own Workflow invocation so Cloudflare's per-invocation subrequest
-  // budget is not consumed by a season-wide loop of Durable Object calls.
+  // The scheduled invocation only dispatches independent batches. It does
+  // not register every runtime, wait for children, or poll child status.
   if (kind === "event" && !Array.isArray(event.payload?.eventKeys)) {
-    const chunkSize = 20;
-    let dispatched = 0;
-    for (let offset = 0; offset < keys.length; offset += chunkSize) {
-      const chunk = keys.slice(offset, offset + chunkSize);
-      const childId = workflowId + "-batch-" + String(offset / chunkSize).padStart(3, "0");
-      await step.do("dispatch-event-baseline-child-" + offset, async () => {
+    const completedPrefix = "admin/event-baseline-complete/" + year + "/";
+    const completedKeys = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await step.do("list-completed-event-baselines-" + completedKeys.size, () =>
+        store.list({ prefix: completedPrefix, limit: 1000, ...(cursor ? { cursor } : {}) }));
+      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\\.json$/, ""));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    const pendingKeys = keys.filter((key) => !completedKeys.has(key));
+    const expectedRequestsPerEvent = 5;
+    const requestBudgetPerBatch = 100;
+    const chunkSize = Math.max(1, Math.floor(requestBudgetPerBatch / expectedRequestsPerEvent));
+    const batches = Math.ceil(pendingKeys.length / chunkSize);
+    for (let offset = 0; offset < pendingKeys.length; offset += chunkSize) {
+      const chunk = pendingKeys.slice(offset, offset + chunkSize);
+      const batchNumber = Math.floor(offset / chunkSize);
+      const childId = workflowId + "-batch-" + String(batchNumber).padStart(3, "0");
+      await step.do("dispatch-event-baseline-child-" + batchNumber, async () => {
         try {
           await env.EVENT_SEASON_READINESS.create({
-            id: childId,
-            params: { year, requestedAt: startedAt, eventKeys: chunk },
+            id: childId, params: { year, requestedAt: startedAt, eventKeys: chunk },
           });
         } catch (error) {
           const existing = await env.EVENT_SEASON_READINESS.get(childId).catch(() => null);
@@ -156,25 +162,12 @@ async function runSeasonReadiness(
         }
         return { dispatched: chunk.length, offset, child_id: childId };
       });
-      // Keep batches serial: this bounds both per-invocation subrequests and
-      // aggregate TBA request pressure. Never launch the entire season at once.
-      let childStatus = "queued";
-      for (let attempt = 0; attempt < 360; attempt += 1) {
-        const child = await env.EVENT_SEASON_READINESS.get(childId);
-        const status = await child.status();
-        childStatus = status.status;
-        if (childStatus === "complete") break;
-        if (childStatus === "errored" || childStatus === "terminated") {
-          throw new Error("Event baseline child " + childStatus + ": " + childId);
-        }
-        await step.sleep("wait-event-baseline-child-" + offset + "-" + attempt, "10 seconds");
-      }
-      if (childStatus !== "complete") throw new Error("Timed out waiting for event baseline child " + childId);
-      dispatched += chunk.length;
     }
     const summary = {
-      year, kind, entities_total: keys.length, entities_registered: registered.length,
-      children_dispatched: dispatched, batches: Math.ceil(keys.length / chunkSize),
+      year, kind, entities_total: keys.length, entities_pending: pendingKeys.length,
+      entities_already_complete: completedKeys.size, children_dispatched: batches, batches,
+      events_per_batch: chunkSize, expected_requests_per_event: expectedRequestsPerEvent,
+      request_budget_per_batch: requestBudgetPerBatch,
     };
     const completed = {
       ...initial, status: "completed", updated_at: Date.now(), completed_at: Date.now(),
@@ -189,6 +182,11 @@ async function runSeasonReadiness(
     });
     return summary;
   }
+
+  await ensureRegistered(env, kind, keys, year, step);
+  const registry = await registeredKeys(env, kind);
+  const registered = keys.filter((key) => registry.has(key));
+  if (registered.length !== keys.length) throw new Error("Not all discovered " + kind + " runtimes were registered");
 
   const results: Array<{
     key: string; state_valid: boolean;
@@ -239,6 +237,10 @@ async function runSeasonReadiness(
         };
       }
       await store.put(prefix + "/progress/" + key + ".json", JSON.stringify(result));
+      if (kind === "event" && result.state_valid) {
+        await store.put("admin/event-baseline-complete/" + year + "/" + key + ".json",
+          JSON.stringify({ year, event_key: key, state_valid: true, completed_at: Date.now() }));
+      }
       return result;
     });
     results.push(outcome);
