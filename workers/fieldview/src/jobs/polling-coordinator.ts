@@ -218,6 +218,31 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       : event.schedule?.scheduledTime ?? Date.now();
     const pollTeams = event.payload?.pollTeams === true;
     const store = () => createDiscoveryServiceClient(this.env);
+    let eventBaselineDispatch: Record<string, unknown> | null = null;
+    if (pollTeams && this.env.EVENT_SEASON_READINESS) {
+      const baselineSeason = await step.do("load-current-season-for-daily-baseline", async () =>
+        readJson<CurrentSeason>(store(), "discovery/current-season.json"));
+      if (baselineSeason && Number.isInteger(baselineSeason.year) &&
+          baselineSeason.year >= 1992 && baselineSeason.year <= 2200) {
+        eventBaselineDispatch = await step.do("dispatch-daily-event-baseline-seeding", async () => {
+          const workflowId = "event-season-readiness-daily-" + baselineSeason.year + "-" + scheduledAt;
+          try {
+            await this.env.EVENT_SEASON_READINESS!.create({
+              id: workflowId, params: { year: baselineSeason.year, requestedAt: scheduledAt },
+            });
+            return { workflow_id: workflowId, status: "dispatched" };
+          } catch (error) {
+            const existing = await this.env.EVENT_SEASON_READINESS!.get(workflowId).catch(() => null);
+            if (!existing) throw error;
+            const status = await existing.status();
+            if (status.status === "errored" || status.status === "terminated") {
+              throw new Error("Daily event baseline dispatcher " + status.status + ": " + workflowId);
+            }
+            return { workflow_id: workflowId, status: "already_exists", workflow_status: status.status };
+          }
+        });
+      }
+    }
 
     const analyticsExecutionRecovery = await step.do("recover-durable-event-analytics-executions", async () =>
       recoverAnalyticsExecutions(this.env, scheduledAt),
@@ -242,23 +267,6 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       }
       return { year: current.year, projectionRunAt: projection.evaluatedAt, events: projection.events };
     });
-
-    let eventBaselineDispatch: Record<string, unknown> | null = null;
-    if (pollTeams && this.env.EVENT_SEASON_READINESS) {
-      eventBaselineDispatch = await step.do("dispatch-daily-event-baseline-seeding", async () => {
-        const workflowId = "event-season-readiness-daily-" + discovery.year + "-" + scheduledAt;
-        try {
-          await this.env.EVENT_SEASON_READINESS!.create({ id: workflowId, params: { year: discovery.year, requestedAt: scheduledAt } });
-          return { workflow_id: workflowId, status: "dispatched" };
-        } catch (error) {
-          const existing = await this.env.EVENT_SEASON_READINESS!.get(workflowId).catch(() => null);
-          if (!existing) throw error;
-          const status = await existing.status();
-          if (status.status === "errored" || status.status === "terminated") throw new Error("Daily event baseline dispatcher " + status.status + ": " + workflowId);
-          return { workflow_id: workflowId, status: "already_exists", workflow_status: status.status };
-        }
-      });
-    }
 
     const projectionEvents = discovery.events.filter((item) =>
       item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
