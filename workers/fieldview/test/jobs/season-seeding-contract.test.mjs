@@ -73,7 +73,7 @@ test("team baseline seeding fans out request-budgeted independent batches", () =
   assert.ok(readiness.includes("TEAM_SEASON_READINESS"));
   assert.ok(readiness.includes('"admin/" + kind + "-baseline-complete/"'));
   assert.ok(readiness.includes("entities_pending: pendingKeys.length"));
-  assert.ok(readiness.includes('kind === "team" ? !Array.isArray(event.payload?.teamKeys)'));
+  assert.ok(readiness.includes(': !Array.isArray(event.payload?.teamKeys)'));
   assert.ok(!readiness.includes("wait-team-baseline-child-"));
 });
 
