@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [discovery, readiness, acquisition] = await Promise.all([
+const [discovery, readiness, acquisition, wrangler] = await Promise.all([
   readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/season-readiness.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/runtime-bootstrap-acquisition.ts", import.meta.url), "utf8"),
+  readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
 ]);
 
 test("season discovery dispatches baseline EventRuntime seeding after registering every event", () => {
@@ -57,4 +58,12 @@ test("event baseline seeding uses serial bounded child workflows", () => {
   assert.match(readiness, /wait-event-baseline-child-/);
   assert.match(readiness, /step\.sleep\([^\n]+, "10 seconds"\)/);
   assert.match(readiness, /childStatus === "complete"/);
+});
+
+
+test("event baseline workflow concurrency permits its orchestrator and one serial child", () => {
+  const workflow = wrangler.match(/name = "event-season-readiness"[\\s\\S]*?concurrency = \\{ limit = (\\d+) \\}/);
+  assert.ok(workflow, "event readiness workflow binding must declare concurrency");
+  assert.ok(Number(workflow[1]) >= 2,
+    "the orchestrator waits for one child, so concurrency must be at least two");
 });
