@@ -149,7 +149,7 @@ async function runSeasonReadiness(
     do {
       const page = await step.do("list-completed-" + kind + "-baselines-" + completedKeys.size, () =>
         store.list({ prefix: completedPrefix, limit: 1000, ...(cursor ? { cursor } : {}) }));
-      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\\.json$/, ""));
+      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\.json$/, ""));
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
     const pendingKeys = keys.filter((key) => !completedKeys.has(key));
