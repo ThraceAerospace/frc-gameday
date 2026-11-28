@@ -77,7 +77,8 @@ concurrency = { limit = 1 }
 name = "event-season-readiness"
 binding = "EVENT_SEASON_READINESS"
 class_name = "EventSeasonReadinessWorkflow"
-concurrency = { limit = 1 }
+# One slot for the season orchestrator and one for its active serial batch child.
+concurrency = { limit = 2 }
 
 [[workflows]]
 name = "team-season-readiness"
