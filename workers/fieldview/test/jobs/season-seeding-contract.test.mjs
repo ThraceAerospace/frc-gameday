@@ -50,20 +50,27 @@ test("the season baseline seed is not gated by weekly projection membership", ()
 });
 
 
-test("event baseline seeding uses serial bounded child workflows", () => {
-  assert.match(readiness, /eventKeys\?: string\[\]/);
-  assert.match(readiness, /const chunkSize = 20/);
+test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
+  assert.match(readiness, /eventKeys\\?: string\\[\\]/);
+  assert.match(readiness, /expectedRequestsPerEvent = 5/);
+  assert.match(readiness, /requestBudgetPerBatch = 100/);
+  assert.match(readiness, /Math\\.floor\\(requestBudgetPerBatch \\/ expectedRequestsPerEvent\\)/);
   assert.match(readiness, /eventKeys: chunk/);
-  assert.match(readiness, /EVENT_SEASON_READINESS\.create/);
-  assert.match(readiness, /wait-event-baseline-child-/);
-  assert.match(readiness, /step\.sleep\([^\n]+, "10 seconds"\)/);
-  assert.match(readiness, /childStatus === "complete"/);
+  assert.match(readiness, /EVENT_SEASON_READINESS\\.create/);
+  assert.doesNotMatch(readiness, /wait-event-baseline-child-|childStatus === "complete"/);
+  assert.match(readiness, /admin\\/event-baseline-complete\\//);
+  assert.match(readiness, /entities_pending: pendingKeys\\.length/);
 });
 
+test("daily polling coordinator dispatches season baseline seeding", () => {
+  assert.match(readFile.toString(), /readFile/);
+  assert.match(files[paths[1]].content, /EVENT_SEASON_READINESS/);
+  assert.match(files[paths[1]].content, /dispatch-daily-event-baseline-seeding/);
+  assert.match(files[paths[1]].content, /if \\(pollTeams && this\\.env\\.EVENT_SEASON_READINESS\\)/);
+});
 
-test("event baseline workflow concurrency permits its orchestrator and one serial child", () => {
-  const workflow = wrangler.match(/name = "event-season-readiness"[\s\\S]*?concurrency = \\{ limit = (\\d+) \\}/);
+test("event baseline workflow permits bounded parallel batches", () => {
+  const workflow = wrangler.match(/name = "event-season-readiness"[\\s\\S]*?concurrency = \\{ limit = (\\d+) \\}/);
   assert.ok(workflow, "event readiness workflow binding must declare concurrency");
-  assert.ok(Number(workflow[1]) >= 2,
-    "the orchestrator waits for one child, so concurrency must be at least two");
+  assert.ok(Number(workflow[1]) >= 4, "several bounded batches must run concurrently");
 });
