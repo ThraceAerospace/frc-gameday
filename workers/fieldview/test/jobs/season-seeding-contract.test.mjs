@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [discovery, readiness, acquisition, wrangler] = await Promise.all([
+const [discovery, readiness, acquisition, wrangler, polling] = await Promise.all([
   readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/season-readiness.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/runtime-bootstrap-acquisition.ts", import.meta.url), "utf8"),
   readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
+  readFile(new URL("../../src/jobs/polling-coordinator.ts", import.meta.url), "utf8"),
 ]);
 
 test("season discovery dispatches baseline EventRuntime seeding after registering every event", () => {
@@ -51,22 +52,22 @@ test("the season baseline seed is not gated by weekly projection membership", ()
 
 
 test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
-  assert.match(readiness, /eventKeys\\?: string\\[\\]/);
-  assert.match(readiness, /expectedRequestsPerEvent = 5/);
-  assert.match(readiness, /requestBudgetPerBatch = 100/);
-  assert.match(readiness, /Math\\.floor\\(requestBudgetPerBatch \\/ expectedRequestsPerEvent\\)/);
-  assert.match(readiness, /eventKeys: chunk/);
-  assert.match(readiness, /EVENT_SEASON_READINESS\\.create/);
-  assert.doesNotMatch(readiness, /wait-event-baseline-child-|childStatus === "complete"/);
-  assert.match(readiness, /admin\\/event-baseline-complete\\//);
-  assert.match(readiness, /entities_pending: pendingKeys\\.length/);
+  assert.ok(readiness.includes("eventKeys?: string[]"));
+  assert.ok(readiness.includes("expectedRequestsPerEvent = 5"));
+  assert.ok(readiness.includes("requestBudgetPerBatch = 100"));
+  assert.ok(readiness.includes("Math.floor(requestBudgetPerBatch / expectedRequestsPerEvent)"));
+  assert.ok(readiness.includes("eventKeys: chunk"));
+  assert.ok(readiness.includes("EVENT_SEASON_READINESS.create"));
+  assert.ok(!readiness.includes("wait-event-baseline-child-"));
+  assert.ok(!readiness.includes('childStatus === "complete"'));
+  assert.ok(readiness.includes("admin/event-baseline-complete/"));
+  assert.ok(readiness.includes("entities_pending: pendingKeys.length"));
 });
 
 test("daily polling coordinator dispatches season baseline seeding", () => {
-  assert.match(readFile.toString(), /readFile/);
-  assert.match(files[paths[1]].content, /EVENT_SEASON_READINESS/);
-  assert.match(files[paths[1]].content, /dispatch-daily-event-baseline-seeding/);
-  assert.match(files[paths[1]].content, /if \\(pollTeams && this\\.env\\.EVENT_SEASON_READINESS\\)/);
+  assert.ok(polling.includes("EVENT_SEASON_READINESS"));
+  assert.ok(polling.includes("dispatch-daily-event-baseline-seeding"));
+  assert.ok(polling.includes("if (pollTeams && this.env.EVENT_SEASON_READINESS)"));
 });
 
 test("event baseline workflow permits bounded parallel batches", () => {
