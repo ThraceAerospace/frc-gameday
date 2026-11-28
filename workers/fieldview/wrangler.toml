@@ -84,7 +84,8 @@ concurrency = { limit = 4 }
 name = "team-season-readiness"
 binding = "TEAM_SEASON_READINESS"
 class_name = "TeamSeasonReadinessWorkflow"
-concurrency = { limit = 1 }
+# Bounded parallel baseline batches; the dispatcher exits after queueing all chunks.
+concurrency = { limit = 4 }
 
 [[workflows]]
 name = "season-status-resolver"
