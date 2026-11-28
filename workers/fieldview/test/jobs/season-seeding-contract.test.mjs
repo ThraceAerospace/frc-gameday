@@ -55,9 +55,9 @@ test("daily event baseline dispatcher fans out request-budgeted independent batc
   assert.ok(readiness.includes("eventKeys?: string[]"));
   assert.ok(readiness.includes('kind === "event" ? 5 : 6'));
   assert.ok(readiness.includes("requestBudgetPerBatch = 100"));
-  assert.ok(readiness.includes("Math.floor(requestBudgetPerBatch / expectedRequestsPerEvent)"));
+  assert.ok(readiness.includes("Math.floor(requestBudgetPerBatch / expectedRequestsPerEntity)"));
   assert.ok(readiness.includes('kind === "event" ? { eventKeys: chunk } : { teamKeys: chunk }'));
-  assert.ok(readiness.includes("EVENT_SEASON_READINESS.create"));
+  assert.ok(readiness.includes("env.EVENT_SEASON_READINESS : env.TEAM_SEASON_READINESS"));
   assert.ok(!readiness.includes("wait-event-baseline-child-"));
   assert.ok(!readiness.includes('childStatus === "complete"'));
   assert.ok(readiness.includes('"admin/" + kind + "-baseline-complete/"'));
@@ -86,6 +86,6 @@ test("daily polling coordinator dispatches season baseline seeding", () => {
 test("event and team baseline workflows permit bounded parallel batches", () => {
   assert.ok(wrangler.includes('name = "event-season-readiness"'));
   assert.ok(wrangler.includes('name = "team-season-readiness"'));
-  assert.equal((wrangler.match(/concurrency = \\{ limit = 4 \\}/g) ?? []).length >= 2, true,
+  assert.equal((wrangler.match(/concurrency = \{ limit = 4 \}/g) ?? []).length >= 2, true,
     "event and team batches must run with bounded concurrency");
 });
