@@ -62,7 +62,7 @@ test("event baseline seeding uses serial bounded child workflows", () => {
 
 
 test("event baseline workflow concurrency permits its orchestrator and one serial child", () => {
-  const workflow = wrangler.match(/name = "event-season-readiness"[\\s\\S]*?concurrency = \\{ limit = (\\d+) \\}/);
+  const workflow = wrangler.match(/name = "event-season-readiness"[\s\\S]*?concurrency = \\{ limit = (\\d+) \\}/);
   assert.ok(workflow, "event readiness workflow binding must declare concurrency");
   assert.ok(Number(workflow[1]) >= 2,
     "the orchestrator waits for one child, so concurrency must be at least two");
