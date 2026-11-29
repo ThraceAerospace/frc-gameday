@@ -43,7 +43,7 @@ type EventTeamSeed = {
 };
 type Overview = {
   generated_at: string;
-  current_season?: { year: number | null; status: "missing" | "stale" | "available"; event_count: number; team_count?: number; updated_at: number | null; checked_at: number | null };
+  current_season?: { year: number | null; status: "missing" | "stale" | "available"; event_count: number; team_count?: number | null; updated_at: number | null; checked_at: number | null };
   events: Entity[]; teams: Entity[];
   multiplexer: { connected_sockets: number | null; clients: number; subscriptions: Array<{ topic: string; clients: number }> } | null;
   inventory?: { events: number; teams?: number }; truncated: boolean;
