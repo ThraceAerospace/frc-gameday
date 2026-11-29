@@ -4,7 +4,7 @@ import { DiscoveryService } from "../runtime/discovery-service.ts";
 export interface DiscoveryServiceClient {
   get<T = unknown>(key: string): Promise<T | null>;
   put(key: string, value: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; endBefore?: string; descending?: boolean; limit?: number }): Promise<{ keys: string[]; truncated: boolean; cursor?: string }>;
+  list(options?: { prefix?: string; cursor?: string; endBefore?: string; descending?: boolean; includeValues?: boolean; limit?: number }): Promise<{ keys: string[]; records?: Array<{ key: string; value: unknown }>; truncated: boolean; cursor?: string }>;
   catalog(action: string, input?: Record<string, unknown>): Promise<Response>;
 }
 
@@ -34,7 +34,15 @@ export function createDiscoveryServiceClient(env: RuntimeEnvironment): Discovery
       const keys = [...entries.keys()];
       const truncated = keys.length > limit;
       const page = keys.slice(0, limit);
-      return { keys: page, truncated, ...(truncated && page.length ? { cursor: page[page.length - 1] } : {}) };
+      const records = options.includeValues
+        ? page.map((key) => ({ key, value: JSON.parse(entries.get(key)!) as unknown }))
+        : undefined;
+      return {
+        keys: page,
+        ...(records ? { records } : {}),
+        truncated,
+        ...(truncated && page.length ? { cursor: page[page.length - 1] } : {}),
+      };
     },
     async catalog(action, input = {}) {
       return service.fetch(new Request("https://discovery-service/catalog/" + action, {
