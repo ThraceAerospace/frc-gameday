@@ -1,6 +1,6 @@
 import type { DiscoveryServiceClient } from "./discovery-client.ts";
 
-const DEFAULT_PAGE_SIZE = 1000;
+const DEFAULT_PAGE_SIZE = 20;
 
 interface RecoveryCursorRecord {
   year: number;
