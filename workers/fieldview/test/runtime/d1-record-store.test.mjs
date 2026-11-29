@@ -4,11 +4,14 @@ import { D1RecordStore } from "../../src/runtime/d1-record-store.ts";
 
 function createD1() {
   const tables = { discovery_records: new Map(), system_records: new Map() };
+  const queries = [];
   let failBatchAt = -1;
   const db = {
     tables,
+    queries,
     setBatchFailureAt(index) { failBatchAt = index; },
     prepare(sql) {
+      queries.push(sql);
       return {
         bind(...values) {
           return {
@@ -21,9 +24,21 @@ function createD1() {
             async all() {
               const table = sql.match(/FROM (discovery_records|system_records)/)?.[1];
               if (!table) throw new Error("Unsupported all query: " + sql);
-              const [prefixLength, prefix, cursor, limit] = values;
+              let lowerBound;
+              let upperBound;
+              let cursor;
+              let limit;
+              if (sql.includes("record_key < ?")) {
+                [lowerBound, upperBound, cursor, limit] = values;
+              } else if (sql.includes("record_key >= ?")) {
+                [lowerBound, cursor, limit] = values;
+              } else {
+                [cursor, limit] = values;
+              }
               const results = [...tables[table].entries()]
-                .filter(([key]) => key.slice(0, prefixLength) === prefix && key > cursor)
+                .filter(([key]) => (!lowerBound || key >= lowerBound)
+                  && (!upperBound || key < upperBound)
+                  && key > cursor)
                 .sort(([a], [b]) => a.localeCompare(b))
                 .slice(0, limit)
                 .map(([record_key, row]) => ({ record_key, value_json: row.value_json }));
@@ -92,6 +107,9 @@ test("D1 record store lists with prefix and exclusive cursor", async () => {
   assert.deepEqual([...first.keys()], ["registry/events/2026.json"]);
   const second = await store.list({ prefix: "registry/events/", startAfter: [...first.keys()][0], limit: 1 });
   assert.deepEqual([...second.keys()], ["registry/events/2027.json"]);
+  const sql = db.queries.filter((query) => query.includes("FROM discovery_records")).at(-1);
+  assert.match(sql, /record_key >= \? AND record_key < \?/);
+  assert.doesNotMatch(sql, /substr\s*\(/i);
 });
 
 test("D1 record store skips identical writes and rejects invalid JSON", async () => {
