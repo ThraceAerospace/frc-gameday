@@ -135,3 +135,11 @@ test("final failed attempts leave the recovery index while active executions rem
   assert.equal((await repository.list(1))[0].execution_id, "b");
   assert.ok(storage.records.has("system/analytics-executions/a.json"));
 });
+
+test("failed atomic batch leaves both the ledger and recovery index unchanged", async () => {
+  const storage = createStorage();
+  const repository = new AnalyticsExecutionRepository(storage);
+  storage.putMany = async () => { throw new Error("D1 batch failed"); };
+  await assert.rejects(repository.start(input()), /D1 batch failed/);
+  assert.equal(storage.records.size, 0);
+});
