@@ -1,7 +1,7 @@
 export interface D1RecordStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
-  list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number }): Promise<Map<string, T>>;
+  list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number }): Promise<Map<string, T>>;
   delete(key: string): Promise<boolean>;
   /** Atomically upsert and delete records in one D1 batch when supported. */
   putMany?(entries: ReadonlyArray<readonly [string, string]>, deletes?: ReadonlyArray<string>): Promise<void>;
@@ -83,22 +83,22 @@ class D1RecordRepository implements D1RecordStorage {
       : upperBound
         ? `SELECT record_key, value_json FROM ${this.table}
           WHERE record_key >= ? AND record_key < ? AND record_key > ?
-          ORDER BY record_key LIMIT ?`
+          ORDER BY record_key ${order} LIMIT ?`
         : prefix && endBefore
           ? `SELECT record_key, value_json FROM ${this.table}
             WHERE record_key >= ? AND record_key < ? AND record_key > ?
-            ORDER BY record_key LIMIT ?`
+            ORDER BY record_key ${order} LIMIT ?`
           : prefix
             ? `SELECT record_key, value_json FROM ${this.table}
               WHERE record_key >= ? AND record_key > ?
-              ORDER BY record_key LIMIT ?`
+              ORDER BY record_key ${order} LIMIT ?`
             : endBefore
               ? `SELECT record_key, value_json FROM ${this.table}
                 WHERE record_key < ? AND record_key > ?
-                ORDER BY record_key LIMIT ?`
+                ORDER BY record_key ${order} LIMIT ?`
               : `SELECT record_key, value_json FROM ${this.table}
                 WHERE record_key > ?
-                ORDER BY record_key LIMIT ?`;
+                ORDER BY record_key ${order} LIMIT ?`;
     const statement = this.db.prepare(query);
     const bound = prefix && upperBound && endBefore
       ? statement.bind(prefix, upperBound, endBefore, cursor, limit)
