@@ -46,7 +46,7 @@ type Overview = {
   current_season?: { year: number | null; status: "missing" | "stale" | "available"; event_count: number; team_count?: number | null; updated_at: number | null; checked_at: number | null };
   events: Entity[]; teams: Entity[];
   multiplexer: { connected_sockets: number | null; clients: number; subscriptions: Array<{ topic: string; clients: number }> } | null;
-  inventory?: { events: number; teams?: number }; truncated: boolean;
+  inventory?: { events: number }; truncated: boolean;
 };
 type InventoryPage = { total: number; cursor: number; next_cursor: number | null; keys: string[]; year?: number; discovery_ready?: boolean };
 type SeasonIngest = {
