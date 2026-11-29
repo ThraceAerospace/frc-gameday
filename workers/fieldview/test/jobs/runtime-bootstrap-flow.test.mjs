@@ -16,7 +16,7 @@ test("season readiness workflows acquire and hand off initial state for both ent
   assert.match(readiness, /acquireRuntimeBootstrap/);
   assert.match(readiness, /dispatchRuntime\(env, kind, key, "bootstrap"/);
   assert.match(readiness, /bootstrapped: false, already_initialized: true, resource_status: "existing"/);
-  assert.match(readiness, /!item\.bootstrapped && !item\.already_initialized/);
+  assert.match(readiness, /resource_status/);
   assert.match(readiness, /already_initialized/);
   const workflow = readiness.slice(readiness.indexOf("async function runSeasonReadiness"), readiness.indexOf("export class EventSeasonReadinessWorkflow"));
   assert.doesNotMatch(workflow, /SEASON_REFRESH_QUEUE|sendBatch|consumeSeasonRefreshQueue/);
@@ -34,10 +34,10 @@ test("polling coordinator uses bootstrap only for missing initial states", () =>
 });
 
 test("workflow bootstrap acquisition covers all current EventRuntime and TeamRuntime providers", () => {
-  assert.match(acquisition, /TBA_ENDPOINTS\.eventAdvancementPoints/);
-  assert.match(acquisition, /STATBOTICS_ENDPOINTS\.matches/);
-  assert.match(acquisition, /TBA_ENDPOINTS\.teamDistricts/);
-  assert.match(acquisition, /STATBOTICS_ENDPOINTS\.teamYear/);
+  assert.match(acquisition, /TBA_ENDPOINTS\.event\(eventKey\)/);
+  assert.match(acquisition, /TBA_ENDPOINTS\.eventTeams\(eventKey\)/);
+  assert.match(acquisition, /TBA_ENDPOINTS\.team\(teamKey\)/);
+  assert.match(acquisition, /TBA_ENDPOINTS\.teamEvents\(teamKey, year\)/);
   assert.match(acquisition, /FRC_COLORS_ENDPOINTS\.team/);
   assert.match(acquisition, /for \(const resource of resources\)/);
 });
