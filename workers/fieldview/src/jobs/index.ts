@@ -631,8 +631,7 @@ export default {
           : workflowStatus === "terminated" ? "cancelled"
           : workflowStatus === "errored" ? "failed"
           : workflowStatus === "complete" ? record.status : record.status;
-        const history = await createDiscoveryServiceClient(env).list({ prefix: `admin/runtime-job-history/${operation}/${subject}/`, limit: 1000 });
-        return Response.json({ ...record, status: mappedStatus, workflow_status: workflowStatus, history_count: history.keys.length }, {
+        return Response.json({ ...record, status: mappedStatus, workflow_status: workflowStatus }, {
           headers: { "Cache-Control": "no-store" },
         });
       }
