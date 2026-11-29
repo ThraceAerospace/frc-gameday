@@ -79,7 +79,7 @@ function authorized(request: Request, env: RuntimeEnvironment): boolean {
 
 async function registerRuntimeMarker(env: RuntimeEnvironment, kind: "event" | "team", key: string): Promise<boolean> {
   if (!env.DB && !env.DISCOVERY_STORAGE) return false;
-  const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
+  const prefix = kind === "event" ? `registry/runtime-events/${year}` : "registry/runtime-teams/";
   const markerKey = prefix + key + ".json";
   if (await createDiscoveryServiceClient(env).get(markerKey)) return true;
   await createDiscoveryServiceClient(env).put(markerKey, "{}");
@@ -768,7 +768,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
             : Array.isArray(data) ? data.filter((key): key is string => typeof key === "string") : [];
         } catch { discovered = []; }
       }
-      const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
+      const prefix = kind === "event" ? `registry/runtime-events/${year}` : "registry/runtime-teams/";
       const runtimeKeys: string[] = [];
       if (env.DB) {
         let cursorToken: string | undefined;
