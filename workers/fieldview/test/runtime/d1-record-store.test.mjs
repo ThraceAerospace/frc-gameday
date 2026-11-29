@@ -108,7 +108,7 @@ test("D1 record store lists with prefix and exclusive cursor", async () => {
   const second = await store.list({ prefix: "registry/events/", startAfter: [...first.keys()][0], limit: 1 });
   assert.deepEqual([...second.keys()], ["registry/events/2027.json"]);
   const sql = db.queries.filter((query) => query.includes("FROM discovery_records")).at(-1);
-  assert.match(sql, /WHERE record_key < \\?/);
+  assert.match(sql, /record_key >= \? AND record_key < \?/);
   assert.doesNotMatch(sql, /substr\s*\(/i);
 });
 
@@ -230,7 +230,7 @@ test("D1 record store applies an exclusive upper bound without a prefix", async 
   const result = await store.list({ endBefore: "system/", limit: 10 });
   assert.deepEqual([...result.keys()], ["admin/a.json", "admin/b.json"]);
   const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
-  assert.match(sql, /record_key < \? AND record_key > \?/);
+  assert.match(sql, /WHERE record_key < \?/);
 });
 
 test("D1 record store returns newest prefixed records with a descending index scan", async () => {
