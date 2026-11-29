@@ -751,40 +751,52 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       const kind = url.searchParams.get("kind");
       const year = Number(url.searchParams.get("year") ?? new Date().getUTCFullYear());
       const query = (url.searchParams.get("q") ?? "").trim().toLowerCase();
-      const cursor = Number(url.searchParams.get("cursor") ?? "0");
+      const cursorKey = url.searchParams.get("cursor") || null;
       const limit = Number(url.searchParams.get("limit") ?? "50");
       if ((kind !== "event" && kind !== "team") || !Number.isInteger(year) || year < 1992 || year > 2200 ||
-          !Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+          !Number.isSafeInteger(limit) || limit < 1 || limit > 100 ||
+          (cursorKey !== null && !/^[a-zA-Z0-9_-]+$/.test(cursorKey))) {
         return Response.json({ error: "Invalid inventory query" }, { status: 400 });
+      }
+      const searchPrefix = kind === "event"
+        ? (query.startsWith(String(year)) ? query : String(year) + query)
+        : (query.startsWith("frc") ? query : "frc" + query);
+      if (cursorKey !== null && !cursorKey.toLowerCase().startsWith(searchPrefix)) {
+        return Response.json({ error: "Inventory cursor does not match the search prefix" }, { status: 400 });
       }
       const discoveryKey = kind === "event" ? `discovery/events/${year}.json` : `registry/teams/${year}.json`;
       const discoveryObject = await createDiscoveryServiceClient(env).get<unknown>(discoveryKey);
       let discovered: string[] = [];
       if (discoveryObject) {
-        try {
-          const data = discoveryObject;
-          discovered = kind === "event" && isRecord(data) && Array.isArray(data.events)
-            ? data.events.map((item) => isRecord(item) ? item.key : null).filter((key): key is string => typeof key === "string")
-            : Array.isArray(data) ? data.filter((key): key is string => typeof key === "string") : [];
-        } catch { discovered = []; }
+        const data = discoveryObject;
+        discovered = kind === "event" && isRecord(data) && Array.isArray(data.events)
+          ? data.events.map((item) => isRecord(item) ? item.key : null).filter((key): key is string => typeof key === "string")
+          : Array.isArray(data) ? data.filter((key): key is string => typeof key === "string") : [];
       }
-      const prefix = kind === "event" ? `registry/runtime-events/${year}` : "registry/runtime-teams/";
-      const runtimeKeys: string[] = [];
-      if (env.DB) {
-        let cursorToken: string | undefined;
-        do {
-          const page = await createDiscoveryServiceClient(env).list({ prefix, limit: 1000, ...(cursorToken ? { cursor: cursorToken } : {}) });
-          for (const key of page.keys) {
-            const runtimeKey = key.slice(prefix.length).replace(/\.json$/, "");
-            if (runtimeKey && (kind === "team" || runtimeKey.startsWith(String(year)))) runtimeKeys.push(runtimeKey);
-          }
-          cursorToken = page.truncated ? page.cursor : undefined;
-        } while (cursorToken);
-      }
-      const keys = [...new Set([...discovered, ...runtimeKeys])].filter((key) => key.toLowerCase().includes(query)).sort();
-      return Response.json({ kind, year, query, total: keys.length, cursor,
-        discovery_ready: discovered.length > 0, next_cursor: cursor + limit < keys.length ? cursor + limit : null,
-        keys: keys.slice(cursor, cursor + limit) }, { headers: { "Cache-Control": "no-store" } });
+      const discoveryReady = discovered.length > 0;
+      const discoveredPage = discovered.filter((key) =>
+        key.toLowerCase().startsWith(searchPrefix) && (!cursorKey || key > cursorKey));
+      const runtimePrefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
+      const markerPrefix = runtimePrefix + searchPrefix;
+      const markerCursor = cursorKey ? runtimePrefix + cursorKey + ".json" : undefined;
+      const runtimePage = env.DB
+        ? await createDiscoveryServiceClient(env).list({
+            prefix: markerPrefix,
+            limit,
+            ...(markerCursor ? { cursor: markerCursor } : {}),
+          })
+        : { keys: [], truncated: false };
+      const runtimeKeys = runtimePage.keys
+        .map((key) => key.slice(runtimePrefix.length).replace(/\.json$/, ""))
+        .filter((key) => key && key.toLowerCase().startsWith(searchPrefix));
+      const merged = [...new Set([...discoveredPage, ...runtimeKeys])].sort();
+      const keys = merged.slice(0, limit);
+      const hasMore = merged.length > limit || runtimePage.truncated;
+      const nextCursor = hasMore && keys.length > 0 ? keys[keys.length - 1]! : null;
+      return Response.json({
+        kind, year, query, cursor: cursorKey, next_cursor: nextCursor,
+        discovery_ready: discoveryReady, keys,
+      }, { headers: { "Cache-Control": "no-store" } });
     }
 
     if (url.pathname === "/internal/admin/entity" && request.method === "GET") {
