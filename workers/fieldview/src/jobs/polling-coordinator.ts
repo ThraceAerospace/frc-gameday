@@ -10,6 +10,7 @@ import { selectThisWeekEvents, selectPollingCandidates, selectBudgetedKeys, sele
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
 import { utcProjectionWeekWindow } from "./weekly-projection.ts";
 import { AnalyticsExecutionRepository } from "./analytics-executions.ts";
+import { loadEventAnalyticsRecoveryRegistry } from "./event-analytics-recovery-registry.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
 type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow; EVENT_SEASON_READINESS?: Workflow };
@@ -610,22 +611,9 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     // the weekly active-event projection.
     let eventAnalyticsRecoveryEventsDeferred = 0;
     if (this.env.EVENT_RUNTIME) {
-      const eventRegistryObjects = await step.do("load-event-analytics-recovery-registry", async () => {
-        const keys: string[] = [];
-        let cursor: string | undefined;
-        for (let page = 0; page < 10; page += 1) {
-          const result = await store().list({
-            prefix: "registry/runtime-events/" + discovery.year,
-            limit: 1000,
-            ...(cursor ? { cursor } : {}),
-          });
-          keys.push(...result.keys);
-          if (!result.truncated) return keys;
-          if (!result.cursor) throw new Error("Event analytics recovery registry pagination lost its cursor");
-          cursor = result.cursor;
-        }
-        throw new Error("Event analytics recovery registry exceeds the bounded 10,000-record scan");
-      });
+      const eventRegistryObjects = await step.do("load-event-analytics-recovery-registry", async () =>
+        loadEventAnalyticsRecoveryRegistry(store(), discovery.year, scheduledAt),
+      );
       const registeredEventKeys = [...new Set(eventRegistryObjects.map((key) =>
         key.slice("registry/runtime-events/".length).replace(/\.json$/, ""),
       ).filter((key) => new RegExp("^" + discovery.year + "[a-zA-Z0-9_-]+$").test(key)))];
