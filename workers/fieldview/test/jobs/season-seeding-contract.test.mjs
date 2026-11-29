@@ -89,3 +89,23 @@ test("event and team baseline workflows permit bounded parallel batches", () => 
   assert.equal((wrangler.match(/concurrency = \{ limit = 4 \}/g) ?? []).length >= 2, true,
     "event and team batches must run with bounded concurrency");
 });
+
+
+test("season readiness checks only the requested runtime registration markers", () => {
+  const helperStart = readiness.indexOf("async function ensureRegistered(");
+  const helperEnd = readiness.indexOf("\nasync function runSeasonReadiness(", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = readiness.slice(helperStart, helperEnd);
+
+  assert.match(helper, /Promise\.all\(keys\.map\(async \(key\)/);
+  assert.match(helper, /store\.get\(prefix \+ key \+ "\.json"\)/);
+  assert.doesNotMatch(helper, /\.list\(/);
+  assert.match(helper, /return \[\.\.\.registered\]/);
+
+  const runStart = readiness.indexOf("async function runSeasonReadiness(");
+  const runEnd = readiness.indexOf("export class EventSeasonReadinessWorkflow", runStart);
+  const run = readiness.slice(runStart, runEnd);
+  assert.match(run, /const registeredKeys = await ensureRegistered\(env, kind, keys, year, step\)/);
+  assert.doesNotMatch(run, /registeredKeys\(env, kind\)/);
+  assert.doesNotMatch(run, /const registry = await/);
+});
