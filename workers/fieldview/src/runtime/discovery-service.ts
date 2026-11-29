@@ -67,9 +67,11 @@ export class DiscoveryService {
   private async putValues(
     entries: ReadonlyArray<readonly [string, string]>,
     deletes: ReadonlyArray<string> = [],
+    knownPrevious: ReadonlyMap<string, string | undefined> = new Map(),
   ): Promise<void> {
     const previous = await Promise.all(entries.map(([key]) =>
-      needsPreviousRecord(key) ? this.storage.get<string>(key) : Promise.resolve(undefined)));
+      knownPrevious.has(key) ? Promise.resolve(knownPrevious.get(key))
+        : needsPreviousRecord(key) ? this.storage.get<string>(key) : Promise.resolve(undefined)));
     if (this.storage.putMany) {
       await this.storage.putMany(entries, deletes);
     } else {
@@ -284,7 +286,7 @@ export class DiscoveryService {
       await this.putValues([
         [`registry/events/${year}.json`, JSON.stringify(previous.events.map((item) => item.key))],
         [key, JSON.stringify(refreshed)],
-      ]);
+      ], [], new Map([[key, previousRaw]]));
       return Response.json({
         year, count: previous.events.length, checkedAt,
         generation: previous.updatedAt, chunkCount, needsChunking: false,
