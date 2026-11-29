@@ -1,7 +1,7 @@
 export interface D1RecordStorage {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
-  list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number }): Promise<Map<string, T>>;
+  list<T = unknown>(options?: { prefix?: string; startAfter?: string; startBefore?: string; endBefore?: string; descending?: boolean; limit?: number }): Promise<Map<string, T>>;
   delete(key: string): Promise<boolean>;
   /** Atomically upsert and delete records in one D1 batch when supported. */
   putMany?(entries: ReadonlyArray<readonly [string, string]>, deletes?: ReadonlyArray<string>): Promise<void>;
@@ -69,49 +69,37 @@ class D1RecordRepository implements D1RecordStorage {
       .bind(key, recordTypeForKey(key), serialized, now, now).run();
   }
 
-  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
+  async list<T = unknown>(options: { prefix?: string; startAfter?: string; startBefore?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
     const prefix = options.prefix ?? "";
     const limit = Math.max(1, Math.min(1001, options.limit ?? 1000));
-    const cursor = options.startAfter ?? "";
-    const endBefore = options.endBefore;
+    const conditions: string[] = [];
+    const bindings: unknown[] = [];
+    if (prefix) {
+      conditions.push("record_key >= ?");
+      bindings.push(prefix);
+      const upperBound = prefixSuccessor(prefix);
+      if (upperBound) {
+        conditions.push("record_key < ?");
+        bindings.push(upperBound);
+      }
+    }
+    if (options.endBefore) {
+      conditions.push("record_key < ?");
+      bindings.push(options.endBefore);
+    }
+    if (options.startAfter) {
+      conditions.push("record_key > ?");
+      bindings.push(options.startAfter);
+    }
+    if (options.startBefore) {
+      conditions.push("record_key < ?");
+      bindings.push(options.startBefore);
+    }
     const order = options.descending ? "DESC" : "ASC";
-    const upperBound = prefix ? prefixSuccessor(prefix) : undefined;
-    const query = prefix && upperBound && endBefore
-      ? `SELECT record_key, value_json FROM ${this.table}
-        WHERE record_key >= ? AND record_key < ? AND record_key < ? AND record_key > ?
-        ORDER BY record_key ${order} LIMIT ?`
-      : upperBound
-        ? `SELECT record_key, value_json FROM ${this.table}
-          WHERE record_key >= ? AND record_key < ? AND record_key > ?
-          ORDER BY record_key ${order} LIMIT ?`
-        : prefix && endBefore
-          ? `SELECT record_key, value_json FROM ${this.table}
-            WHERE record_key >= ? AND record_key < ? AND record_key > ?
-            ORDER BY record_key ${order} LIMIT ?`
-          : prefix
-            ? `SELECT record_key, value_json FROM ${this.table}
-              WHERE record_key >= ? AND record_key > ?
-              ORDER BY record_key ${order} LIMIT ?`
-            : endBefore
-              ? `SELECT record_key, value_json FROM ${this.table}
-                WHERE record_key < ? AND record_key > ?
-                ORDER BY record_key ${order} LIMIT ?`
-              : `SELECT record_key, value_json FROM ${this.table}
-                WHERE record_key > ?
-                ORDER BY record_key ${order} LIMIT ?`;
-    const statement = this.db.prepare(query);
-    const bound = prefix && upperBound && endBefore
-      ? statement.bind(prefix, upperBound, endBefore, cursor, limit)
-      : upperBound
-        ? statement.bind(prefix, upperBound, cursor, limit)
-        : prefix && endBefore
-          ? statement.bind(prefix, endBefore, cursor, limit)
-          : prefix
-            ? statement.bind(prefix, cursor, limit)
-            : endBefore
-              ? statement.bind(endBefore, cursor, limit)
-              : statement.bind(cursor, limit);
-    const result = await bound.all<{ record_key: string; value_json: string }>();
+    const query = `SELECT record_key, value_json FROM ${this.table}
+      ${conditions.length ? "WHERE " + conditions.join(" AND ") : ""}
+      ORDER BY record_key ${order} LIMIT ?`;
+    const result = await this.db.prepare(query).bind(...bindings, limit).all<{ record_key: string; value_json: string }>();
     return new Map<string, T>((result.results ?? []).map((row: { record_key: string; value_json: string }): [string, T] => [row.record_key, row.value_json as unknown as T]));
   }
 
