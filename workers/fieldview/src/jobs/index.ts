@@ -944,8 +944,8 @@ export default {
         });
       }
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 25) || 25));
-      const page = await store.list({ prefix: `admin/workflow-runs/index/${type}/`, limit: 1000 });
-      const entries = page.keys.slice(-limit).reverse();
+      const page = await store.list({ prefix: `admin/workflow-runs/index/${type}/`, limit: 1000, descending: true });
+      const entries = page.keys.slice(0, limit);
       const runs = (await mapWithConcurrency(entries, 5, async (entry) => {
         const object = await store.get<Record<string, unknown>>(entry);
         if (!object) return null;
