@@ -50,7 +50,7 @@ type Overview = {
 };
 type InventoryPage = { cursor: string | null; next_cursor: string | null; keys: string[]; year?: number; discovery_ready?: boolean };
 type SeasonIngest = {
-  year: number; status: "not_started" | "running" | "paused" | "completed" | "completed_with_errors" | "cancelled"; history_count?: number;
+  year: number; status: "not_started" | "running" | "paused" | "completed" | "completed_with_errors" | "cancelled";
   phase?: string;
   readiness_workflows?: Array<{ kind: "team" | "event"; workflow_id: string; ok: boolean; error?: string | null }>;
   errors?: Array<{ key: string; detail: string; at: number }>;
@@ -71,7 +71,7 @@ type SeasonPreview = {
   year: number; ready: boolean; runtime_ready?: boolean; ready_reason?: string | null; events: number; teams: number; team_pages: number;
   event_resources_per_event?: number; team_resources_per_team?: number;
   planned_resource_requests?: number; request_interval_ms?: number; estimated_minimum_duration_ms?: number;
-  estimate_note?: string; existing_job?: SeasonIngest | null; history_count?: number;
+  estimate_note?: string; existing_job?: SeasonIngest | null;
 };
 type CoverageAudit = {
   year: number; status: "not_started" | "running" | "paused" | "completed" | "stale" | "failed" | "cancelled"; discovery_ready?: boolean;
