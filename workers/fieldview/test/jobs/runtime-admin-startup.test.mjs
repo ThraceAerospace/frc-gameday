@@ -29,7 +29,7 @@ test("event-team seeding bootstraps EventRuntime before it fans out participant 
   const teamFanout = seed.indexOf('step.do("dispatch-event-team-batch-"');
   assert.ok(bootstrap >= 0 && refresh > bootstrap && participants > refresh && teamFanout > participants);
   assert.match(seed, /EventRuntime bootstrap returned HTTP/);
-  assert.match(seed, /EventRuntime refresh/);
+  assert.match(seed, /event_refresh: eventRefresh/);
 });
 
 test("RuntimeAdminWorkflow retains its latest in-memory record if a D1 read misses", () => {
