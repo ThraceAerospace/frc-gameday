@@ -34,10 +34,12 @@ test("event analytics recovery registry advances a bounded cursor and wraps at t
   const store = createStore(keys);
   const read = () => loadEventAnalyticsRecoveryRegistry(store, 2026, 2);
 
-  assert.deepEqual(await read(), keys.slice(0, 2));
-  assert.deepEqual(await read(), keys.slice(2, 4));
-  assert.deepEqual(await read(), keys.slice(4));
-  assert.deepEqual(await read(), keys.slice(0, 2));
+  assert.deepEqual((await read()).keys, keys.slice(0, 2));
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 2)).hasMore, true);
+  assert.deepEqual((await read()).keys, keys.slice(2, 4));
+  assert.deepEqual((await read()).keys, keys.slice(4));
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 2)).hasMore, false);
+  assert.deepEqual((await read()).keys, keys.slice(0, 2));
 
   const cursorKey = "system/event-analytics-recovery-cursors/2026.json";
   assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, keys[1]);
@@ -57,7 +59,7 @@ test("event analytics recovery registry resets a stale cursor without losing the
     cursor: "registry/runtime-events/2026zzz.json",
   }));
 
-  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1), keys.slice(0, 1));
+  assert.deepEqual((await loadEventAnalyticsRecoveryRegistry(store, 2026, 1)).keys, keys.slice(0, 1));
   assert.equal(store.calls.length, 2);
   assert.equal(store.calls[0].cursor, "registry/runtime-events/2026zzz.json");
   assert.equal(store.calls[1].cursor, undefined);
@@ -72,7 +74,7 @@ test("event analytics recovery registry clears a stale cursor when the registry 
     updated_at: 500,
   }));
 
-  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1), []);
+  assert.deepEqual((await loadEventAnalyticsRecoveryRegistry(store, 2026, 1)).keys, []);
   assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, null);
   assert.equal(store.calls.length, 2);
 });
@@ -83,7 +85,7 @@ test("event analytics recovery registry does not write a cursor for a single-pag
     "registry/runtime-events/2026event-b.json",
   ]);
 
-  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).length, 2);
-  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).length, 2);
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).keys.length, 2);
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).keys.length, 2);
   assert.equal(store.records.size, 0);
 });
