@@ -14,7 +14,7 @@ test("admin overview derives team count from the current-season directory withou
 
   assert.match(route, /registry\/teams\/\$\{year\}\.json/);
   assert.match(route, /team_count: teams\?\.teamCount/);
-  assert.match(route, /teams: teamRegistry\.length/);
+  assert.doesNotMatch(route, /teams: teamRegistry\.length/);
   assert.doesNotMatch(route, /registry\/runtime-teams\//);
   assert.doesNotMatch(route, /runtimeKeys\("team"\)/);
 });
