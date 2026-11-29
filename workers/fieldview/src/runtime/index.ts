@@ -872,7 +872,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       }
       const runtimeKeys = async (kind: "event" | "team") => {
         if (!env.DB) return [] as string[];
-        const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
+        const prefix = kind === "event" ? `registry/runtime-events/${year}` : "registry/runtime-teams/";
         const keys: string[] = [];
         let cursor: string | undefined;
         do {
