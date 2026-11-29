@@ -34,12 +34,18 @@ test("event analytics recovery registry advances a bounded cursor and wraps at t
   const store = createStore(keys);
   const read = () => loadEventAnalyticsRecoveryRegistry(store, 2026, 2);
 
-  assert.deepEqual((await read()).keys, keys.slice(0, 2));
-  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 2)).hasMore, true);
-  assert.deepEqual((await read()).keys, keys.slice(2, 4));
-  assert.deepEqual((await read()).keys, keys.slice(4));
-  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 2)).hasMore, false);
-  assert.deepEqual((await read()).keys, keys.slice(0, 2));
+  const first = await read();
+  assert.deepEqual(first.keys, keys.slice(0, 2));
+  assert.equal(first.hasMore, true);
+  const second = await read();
+  assert.deepEqual(second.keys, keys.slice(2, 4));
+  assert.equal(second.hasMore, true);
+  const third = await read();
+  assert.deepEqual(third.keys, keys.slice(4));
+  assert.equal(third.hasMore, false);
+  const wrapped = await read();
+  assert.deepEqual(wrapped.keys, keys.slice(0, 2));
+  assert.equal(wrapped.hasMore, true);
 
   const cursorKey = "system/event-analytics-recovery-cursors/2026.json";
   assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, keys[1]);
