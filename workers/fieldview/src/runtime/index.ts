@@ -877,7 +877,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         do {
           const page = await createDiscoveryServiceClient(env).list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
           for (const key of page.keys) {
-            const runtimeKey = key.slice(prefix.length).replace(/\\.json$/, "");
+            const runtimeKey = key.slice(prefix.length).replace(/\.json$/, "");
             if (runtimeKey && runtimeKey.startsWith(String(year))) eventRuntimeKeys.push(runtimeKey);
           }
           cursor = page.truncated ? page.cursor : undefined;
