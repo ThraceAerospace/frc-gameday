@@ -5,9 +5,9 @@ import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.
 const MAX_LIST_LIMIT = 1000;
 
 function needsPreviousRecord(key: string): boolean {
-  return /^discovery\\/teams\\/\\d{4}\\.json$/.test(key) ||
-    /^discovery\\/events\\/\\d{4}\\.json$/.test(key) ||
-    /^admin\\/coverage-audits\\/\\d{4}\\.json$/.test(key);
+  return /^discovery\/teams\/\d{4}\.json$/.test(key) ||
+    /^discovery\/events\/\d{4}\.json$/.test(key) ||
+    /^admin\/coverage-audits\/\d{4}\.json$/.test(key);
 }
 
 /** System-wide TBA discovery and catalog owner; entity-scoped canonical state remains runtime-owned. */
