@@ -3,6 +3,7 @@ import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
 import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
+import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
 
 interface RuntimeAdminEnvironment extends RuntimeEnvironment {
@@ -169,6 +170,15 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
   ): Promise<RuntimeAdminRecord> {
     const eventKey = p.eventKey!;
     if (!validEvent(eventKey)) throw new Error("Invalid event key");
+    // Acquire the event metadata + participant roster once, then publish that
+    // exact bundle into EventRuntime before any team history fan-out begins.
+    const bootstrap = await step.do("acquire-event-runtime-baseline", async () =>
+      acquireRuntimeBootstrap(this.env, "event", eventKey, p.year, p.workflowId + ":event"));
+    await step.do("bootstrap-event-runtime-baseline", async () => {
+      const response = await dispatch(this.env, "event", eventKey, "bootstrap", { ...bootstrap }, p.year);
+      if (!response.ok) throw new Error("EventRuntime bootstrap returned HTTP " + response.status);
+      return response.json();
+    });
     let teamKeys: string[] = [];
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const result = await step.do("event-participants-" + attempt, async () => {
