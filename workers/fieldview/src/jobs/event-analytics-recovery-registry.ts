@@ -18,7 +18,7 @@ export async function loadEventAnalyticsRecoveryRegistry(
   store: DiscoveryServiceClient,
   year: number,
   pageSize = DEFAULT_PAGE_SIZE,
-): Promise<string[]> {
+): Promise<{ keys: string[]; hasMore: boolean }> {
   const prefix = "registry/runtime-events/" + year;
   const cursorKey = "system/event-analytics-recovery-cursors/" + year + ".json";
   const stored = await store.get<RecoveryCursorRecord>(cursorKey);
@@ -53,5 +53,5 @@ export async function loadEventAnalyticsRecoveryRegistry(
     } satisfies RecoveryCursorRecord));
   }
 
-  return result.keys;
+  return { keys: result.keys, hasMore: result.truncated };
 }
