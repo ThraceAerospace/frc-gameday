@@ -28,30 +28,28 @@ async function readJson<T>(env: SeasonEnvironment, key: string): Promise<T | nul
   return object;
 }
 
-async function registeredKeys(env: SeasonEnvironment, kind: RefreshKind): Promise<Set<string>> {
-  const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
-  const keys = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await createDiscoveryServiceClient(env).list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
-    for (const key of page.keys) keys.add(key.slice(prefix.length).replace(/\.json$/, ""));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return keys;
-}
-
 async function ensureRegistered(
   env: SeasonEnvironment,
   kind: RefreshKind,
   keys: string[],
   year: number,
   step: WorkflowStep,
-): Promise<void> {
+): Promise<string[]> {
   const namespace = kind === "event" ? env.EVENT_RUNTIME : env.TEAM_RUNTIME;
   if (!namespace) throw new Error(kind + " runtime namespace is unavailable");
   const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
-  const existing = await step.do(kind + "-read-runtime-registration-markers", () => registeredKeys(env, kind));
-  const missing = [...new Set(keys)].filter((key) => !existing.has(key));
+  const store = createDiscoveryServiceClient(env);
+  const registered = new Set(await step.do(kind + "-read-runtime-registration-markers", async () => {
+    const results = await Promise.all(keys.map(async (key) => {
+      try {
+        return await store.get(prefix + key + ".json") !== null ? key : null;
+      } catch {
+        return null;
+      }
+    }));
+    return results.filter((key): key is string => key !== null);
+  }));
+  const missing = [...new Set(keys)].filter((key) => !registered.has(key));
   for (let offset = 0; offset < missing.length; offset += 10) {
     const chunk = missing.slice(offset, offset + 10);
     await step.do(kind + "-register-runtime-chunk-" + offset, async () => {
@@ -66,11 +64,13 @@ async function ensureRegistered(
           },
         }));
         if (!response.ok) throw new Error(kind + " runtime registration failed for " + key + " (HTTP " + response.status + ")");
-        await createDiscoveryServiceClient(env).put(prefix + key + ".json", JSON.stringify({ year, registered_at: Date.now() }));
+        await store.put(prefix + key + ".json", JSON.stringify({ year, registered_at: Date.now() }));
       }
       return { registered: chunk.length };
     });
+    for (const key of chunk) registered.add(key);
   }
+  return [...registered];
 }
 
 async function runSeasonReadiness(
@@ -201,9 +201,8 @@ async function runSeasonReadiness(
     });
     return summary;
   }
-  await ensureRegistered(env, kind, keys, year, step);
-  const registry = await registeredKeys(env, kind);
-  const registered = keys.filter((key) => registry.has(key));
+  const registeredKeys = await ensureRegistered(env, kind, keys, year, step);
+  const registered = keys.filter((key) => registeredKeys.includes(key));
   if (registered.length !== keys.length) throw new Error("Not all discovered " + kind + " runtimes were registered");
 
   const results: Array<{
