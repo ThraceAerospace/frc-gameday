@@ -26,7 +26,7 @@ function createD1() {
               if (!table) throw new Error("Unsupported all query: " + sql);
               const where = sql.match(/WHERE (.*?) ORDER BY/s)?.[1] ?? "";
               let valueIndex = 0;
-              const predicates = [...where.matchAll(/record_key (>=|<=|>|<|=) \\?/g)].map((match) => {
+              const predicates = [...where.matchAll(/record_key (>=|<=|>|<|=) \?/g)].map((match) => {
                 const operator = match[1];
                 const bound = values[valueIndex++];
                 return (key) => operator === ">=" ? key >= bound
