@@ -4,9 +4,13 @@ import { AnalyticsExecutionRepository } from "../../src/jobs/analytics-execution
 
 function createStorage() {
   const records = new Map();
+  const gets = [];
+  const lists = [];
   return {
     records,
-    async get(key) { return records.get(key); },
+    gets,
+    lists,
+    async get(key) { gets.push(key); return records.get(key); },
     async put(key, value) { records.set(key, value); },
     async delete(key) { return records.delete(key); },
     async putMany(entries, deletes = []) {
@@ -16,9 +20,10 @@ function createStorage() {
       records.clear();
       for (const [key, value] of next) records.set(key, value);
     },
-    async list({ prefix = "", limit = 1000 } = {}) {
+    async list({ prefix = "", endBefore, limit = 1000 } = {}) {
+      lists.push({ prefix, endBefore, limit });
       return new Map([...records.entries()]
-        .filter(([key]) => key.startsWith(prefix))
+        .filter(([key]) => key.startsWith(prefix) && (!endBefore || key < endBefore))
         .sort(([a], [b]) => a.localeCompare(b))
         .slice(0, limit));
     },
@@ -142,4 +147,34 @@ test("failed atomic batch leaves both the ledger and recovery index unchanged", 
   storage.putMany = async () => { throw new Error("D1 batch failed"); };
   await assert.rejects(repository.start(input()), /D1 batch failed/);
   assert.equal(storage.records.size, 0);
+});
+
+test("analytics execution recovery reads exclude future-due index entries in D1", async () => {
+  const storage = createStorage();
+  const repository = new AnalyticsExecutionRepository(storage);
+  const now = 1700000000000;
+
+  await repository.start(input({
+    executionId: "due",
+    eventKey: "2026due",
+    retryKey: "due",
+    workflowId: "due-workflow",
+    now: now - 20 * 60_000,
+  }));
+  await repository.start(input({
+    executionId: "future",
+    eventKey: "2026future",
+    retryKey: "future",
+    workflowId: "future-workflow",
+    now: now - 5 * 60_000,
+  }));
+
+  storage.gets.length = 0;
+  const records = await repository.list(1000, now);
+
+  assert.deepEqual(records.map((record) => record.execution_id), ["due"]);
+  assert.deepEqual(storage.gets, [AnalyticsExecutionRepository.key("due")]);
+  assert.equal(storage.lists.length, 1);
+  assert.equal(storage.lists[0].endBefore,
+    "system/analytics-execution-recovery/0001700000000001/");
 });
