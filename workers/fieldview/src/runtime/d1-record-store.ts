@@ -21,6 +21,24 @@ function recordTypeForKey(key: string): string {
   return key.split("/").slice(0, 2).join("/") || "root";
 }
 
+/**
+ * Return the smallest Unicode string that sorts after every string beginning
+ * with prefix. UTF-8 byte order used by SQLite's default BINARY collation
+ * preserves Unicode code-point order, so this creates an indexable range.
+ * Undefined is only possible for a prefix made entirely of U+10FFFF.
+ */
+function prefixSuccessor(prefix: string): string | undefined {
+  const points = Array.from(prefix, (character) => character.codePointAt(0)!);
+  for (let index = points.length - 1; index >= 0; index -= 1) {
+    if (points[index] < 0x10ffff) {
+      let next = points[index] + 1;
+      if (next >= 0xd800 && next <= 0xdfff) next = 0xe000;
+      return String.fromCodePoint(...points.slice(0, index), next);
+    }
+  }
+  return undefined;
+}
+
 /** Shared implementation for one of the two logical record repositories. */
 class D1RecordRepository implements D1RecordStorage {
   private readonly db: D1DatabaseLike;
@@ -55,10 +73,25 @@ class D1RecordRepository implements D1RecordStorage {
     const prefix = options.prefix ?? "";
     const limit = Math.max(1, Math.min(1001, options.limit ?? 1000));
     const cursor = options.startAfter ?? "";
-    const result = await this.db.prepare(`SELECT record_key, value_json FROM ${this.table}
-      WHERE substr(record_key, 1, ?) = ? AND record_key > ?
-      ORDER BY record_key LIMIT ?`)
-      .bind(prefix.length, prefix, cursor, limit).all<{ record_key: string; value_json: string }>();
+    const upperBound = prefix ? prefixSuccessor(prefix) : undefined;
+    const query = upperBound
+      ? `SELECT record_key, value_json FROM ${this.table}
+        WHERE record_key >= ? AND record_key < ? AND record_key > ?
+        ORDER BY record_key LIMIT ?`
+      : prefix
+        ? `SELECT record_key, value_json FROM ${this.table}
+          WHERE record_key >= ? AND record_key > ?
+          ORDER BY record_key LIMIT ?`
+        : `SELECT record_key, value_json FROM ${this.table}
+          WHERE record_key > ?
+          ORDER BY record_key LIMIT ?`;
+    const statement = this.db.prepare(query);
+    const bound = upperBound
+      ? statement.bind(prefix, upperBound, cursor, limit)
+      : prefix
+        ? statement.bind(prefix, cursor, limit)
+        : statement.bind(cursor, limit);
+    const result = await bound.all<{ record_key: string; value_json: string }>();
     return new Map<string, T>((result.results ?? []).map((row: { record_key: string; value_json: string }): [string, T] => [row.record_key, row.value_json as unknown as T]));
   }
 
