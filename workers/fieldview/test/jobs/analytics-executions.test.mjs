@@ -149,7 +149,7 @@ test("failed atomic batch leaves both the ledger and recovery index unchanged", 
   assert.equal(storage.records.size, 0);
 });
 
-test("analytics execution recovery reads exclude future-due index entries in D1", async () => {
+test("analytics execution recovery reads exclude future-due index entries", async () => {
   const storage = createStorage();
   const repository = new AnalyticsExecutionRepository(storage);
   const now = 1700000000000;
