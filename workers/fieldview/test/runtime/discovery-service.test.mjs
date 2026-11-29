@@ -5,10 +5,12 @@ import { createDiscoveryServiceClient } from "../../src/jobs/discovery-client.ts
 
 function createState() {
   const values = new Map();
+  const getCalls = [];
   return {
     values,
+    getCalls,
     storage: {
-      async get(key) { return values.get(key); },
+      async get(key) { getCalls.push(key); return values.get(key); },
       async put(key, value) { values.set(key, value); },
       async delete(key) { return values.delete(key); },
       async list(options = {}) {
@@ -49,6 +51,14 @@ test("DiscoveryServiceClient paginates D1 record keys with an exclusive cursor",
   const second = await store.list({ prefix: "registry/events/", limit: 1, cursor: first.cursor });
   assert.deepEqual(second.keys, ["registry/events/2027.json"]);
   assert.equal(second.truncated, false);
+});
+
+test("ordinary discovery page writes skip the previous-value read", async () => {
+  const state = createState();
+  const store = new DiscoveryService(state.storage);
+  await store.putRecord("discovery/team-pages/2026/300/0.json", "[\"frc3461\"]");
+  assert.deepEqual(state.getCalls, []);
+  assert.deepEqual(JSON.parse(state.values.get("discovery/team-pages/2026/300/0.json")), ["frc3461"]);
 });
 
 test("publishing a new team generation removes superseded team pages", async () => {
