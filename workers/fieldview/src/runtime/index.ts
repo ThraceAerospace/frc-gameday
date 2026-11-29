@@ -882,34 +882,13 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
           multiplexer = response.ok ? await response.json() : { status: response.status };
         } catch (error) { multiplexer = { error: error instanceof Error ? error.message : String(error) }; }
       }
-      const eventRuntimeKeys: string[] = [];
-      if (env.DB && year !== null) {
-        const prefix = `registry/runtime-events/${year}`;
-        let cursor: string | undefined;
-        do {
-          const page = await createDiscoveryServiceClient(env).list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
-          for (const key of page.keys) {
-            const runtimeKey = key.slice(prefix.length).replace(/\.json$/, "");
-            if (runtimeKey && runtimeKey.startsWith(String(year))) eventRuntimeKeys.push(runtimeKey);
-          }
-          cursor = page.truncated ? page.cursor : undefined;
-        } while (cursor);
-      }
-      const eventRegistryObject = year === null ? null : await createDiscoveryServiceClient(env).get<string[]>(`registry/events/${year}.json`);
-      const teamRegistryObject = year === null ? null : await createDiscoveryServiceClient(env).get<string[]>(`registry/teams/${year}.json`);
-      const eventRegistry = eventRegistryObject ?? [];
-      const teamRegistry = teamRegistryObject ?? [];
       return Response.json({
         generated_at: new Date().toISOString(),
         current_season: { year, status: !events ? "missing" :
           Date.now() - (events.checkedAt ?? events.updatedAt ?? 0) > 36 * 60 * 60_000 ? "stale" : "available",
-          event_count: events?.events?.length ?? 0, team_count: teams?.teamCount ?? (teamRegistry.length > 0 ? teamRegistry.length : null),
+          event_count: events?.events?.length ?? null, team_count: teams?.teamCount ?? null,
           updated_at: events?.updatedAt ?? null, checked_at: events?.checkedAt ?? null },
         events: [], teams: [], multiplexer, truncated: false,
-        inventory: {
-          events: new Set([...(eventRegistry ?? []), ...(events?.events ?? []).flatMap((item) =>
-            isRecord(item) && typeof item.key === "string" ? [item.key] : []), ...eventRuntimeKeys]).size,
-        },
       });
     }
 
