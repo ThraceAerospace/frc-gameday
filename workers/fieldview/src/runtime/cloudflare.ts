@@ -18,7 +18,7 @@ export interface KVNamespaceLike {
 export interface DurableObjectTransactionLike {
   get<T = unknown>(key: string): Promise<T | undefined>;
   put<T = unknown>(key: string, value: T): Promise<void>;
-  list<T = unknown>(options?: { prefix?: string; startAfter?: string; limit?: number }): Promise<Map<string, T>>;
+  list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number }): Promise<Map<string, T>>;
   delete(key: string): Promise<boolean>;
 }
 
