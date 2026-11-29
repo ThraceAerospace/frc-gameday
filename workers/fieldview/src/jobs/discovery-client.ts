@@ -4,7 +4,7 @@ import { DiscoveryService } from "../runtime/discovery-service.ts";
 export interface DiscoveryServiceClient {
   get<T = unknown>(key: string): Promise<T | null>;
   put(key: string, value: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string; endBefore?: string; limit?: number }): Promise<{ keys: string[]; truncated: boolean; cursor?: string }>;
+  list(options?: { prefix?: string; cursor?: string; endBefore?: string; descending?: boolean; limit?: number }): Promise<{ keys: string[]; truncated: boolean; cursor?: string }>;
   catalog(action: string, input?: Record<string, unknown>): Promise<Response>;
 }
 
@@ -28,6 +28,7 @@ export function createDiscoveryServiceClient(env: RuntimeEnvironment): Discovery
         prefix,
         ...(options.cursor ? { startAfter: options.cursor } : {}),
         ...(options.endBefore ? { endBefore: options.endBefore } : {}),
+        ...(options.descending ? { descending: true } : {}),
         limit: limit + 1,
       });
       const keys = [...entries.keys()];
