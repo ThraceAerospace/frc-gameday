@@ -612,7 +612,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     let eventAnalyticsRecoveryEventsDeferred = 0;
     if (this.env.EVENT_RUNTIME) {
       const eventRegistryObjects = await step.do("load-event-analytics-recovery-registry", async () =>
-        loadEventAnalyticsRecoveryRegistry(store(), discovery.year, scheduledAt),
+        loadEventAnalyticsRecoveryRegistry(store(), discovery.year),
       );
       const registeredEventKeys = [...new Set(eventRegistryObjects.map((key) =>
         key.slice("registry/runtime-events/".length).replace(/\.json$/, ""),
