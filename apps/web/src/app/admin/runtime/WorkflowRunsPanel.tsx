@@ -191,7 +191,7 @@ export default function WorkflowRunsPanel({ authenticated, year, requestedType }
       <div className="mt-4 grid grid-cols-1 gap-6">
         <div className="min-w-0">
           <h3 className="mb-2 text-sm font-semibold">Recent execution history ({runs.total} shown)</h3>
-          {runs.has_more && <p className="mb-2 text-xs text-[var(--fv-muted)]">Showing the most recent runs; older history is available in storage.</p>}
+          {runs.has_more && <p className="mb-2 text-xs text-[var(--fv-muted)]">Showing the most recent runs.</p>}
           <div className="space-y-2">
             {runs.runs.length === 0 && <p className="rounded-lg border border-dashed border-[var(--fv-border)] p-3 text-sm text-[var(--fv-muted)]">No {label(type).toLowerCase()} runs recorded yet.</p>}
             {runs.runs.map((run) => (
