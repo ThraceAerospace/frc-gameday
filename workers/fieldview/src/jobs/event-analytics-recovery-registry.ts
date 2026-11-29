@@ -24,10 +24,11 @@ export async function loadEventAnalyticsRecoveryRegistry(
   const prefix = "registry/runtime-events/" + year;
   const cursorKey = "system/event-analytics-recovery-cursors/" + year + ".json";
   const stored = await store.get<RecoveryCursorRecord>(cursorKey);
-  let cursor = stored && stored.year === year &&
+  const storedCursor = stored && stored.year === year &&
     typeof stored.cursor === "string" && stored.cursor.startsWith(prefix)
     ? stored.cursor
     : undefined;
+  let cursor = storedCursor;
 
   let result = await store.list({
     prefix,
@@ -47,7 +48,7 @@ export async function loadEventAnalyticsRecoveryRegistry(
   }
 
   const nextCursor = result.truncated ? result.cursor! : null;
-  if (result.keys.length > 0 || cursor !== (nextCursor ?? undefined)) {
+  if (result.keys.length > 0 || storedCursor !== (nextCursor ?? undefined)) {
     await store.put(cursorKey, JSON.stringify({
       year,
       cursor: nextCursor,
