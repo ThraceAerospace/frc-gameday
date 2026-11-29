@@ -91,9 +91,13 @@ class D1RecordRepository implements D1RecordStorage {
             ? `SELECT record_key, value_json FROM ${this.table}
               WHERE record_key >= ? AND record_key > ?
               ORDER BY record_key LIMIT ?`
-            : `SELECT record_key, value_json FROM ${this.table}
-              WHERE record_key > ?
-              ORDER BY record_key LIMIT ?`;
+            : endBefore
+              ? `SELECT record_key, value_json FROM ${this.table}
+                WHERE record_key < ? AND record_key > ?
+                ORDER BY record_key LIMIT ?`
+              : `SELECT record_key, value_json FROM ${this.table}
+                WHERE record_key > ?
+                ORDER BY record_key LIMIT ?`;
     const statement = this.db.prepare(query);
     const bound = prefix && upperBound && endBefore
       ? statement.bind(prefix, upperBound, endBefore, cursor, limit)
@@ -103,7 +107,9 @@ class D1RecordRepository implements D1RecordStorage {
           ? statement.bind(prefix, endBefore, cursor, limit)
           : prefix
             ? statement.bind(prefix, cursor, limit)
-            : statement.bind(cursor, limit);
+            : endBefore
+              ? statement.bind(endBefore, cursor, limit)
+              : statement.bind(cursor, limit);
     const result = await bound.all<{ record_key: string; value_json: string }>();
     return new Map<string, T>((result.results ?? []).map((row: { record_key: string; value_json: string }): [string, T] => [row.record_key, row.value_json as unknown as T]));
   }
