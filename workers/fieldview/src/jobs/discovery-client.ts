@@ -26,7 +26,7 @@ export function createDiscoveryServiceClient(env: RuntimeEnvironment): Discovery
       const limit = options.limit ?? 1000;
       const entries = await service.listRecords({
         prefix,
-        ...(options.cursor ? { startAfter: options.cursor } : {}),
+        ...(options.cursor ? (options.descending ? { startBefore: options.cursor } : { startAfter: options.cursor }) : {}),
         ...(options.endBefore ? { endBefore: options.endBefore } : {}),
         ...(options.descending ? { descending: true } : {}),
         limit: limit + 1,
