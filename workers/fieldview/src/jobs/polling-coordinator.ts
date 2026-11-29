@@ -610,11 +610,13 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     // This bounded registry pass also recovers completed events after they leave
     // the weekly active-event projection.
     let eventAnalyticsRecoveryEventsDeferred = 0;
+    let eventAnalyticsRecoveryRegistryHasMore = false;
     if (this.env.EVENT_RUNTIME) {
-      const eventRegistryObjects = await step.do("load-event-analytics-recovery-registry", async () =>
+      const eventRegistryPage = await step.do("load-event-analytics-recovery-registry", async () =>
         loadEventAnalyticsRecoveryRegistry(store(), discovery.year, MAX_PENDING_ANALYTICS_RECOVERY_EVENTS_PER_RUN),
       );
-      const registeredEventKeys = [...new Set(eventRegistryObjects.map((key) =>
+      eventAnalyticsRecoveryRegistryHasMore = eventRegistryPage.hasMore;
+      const registeredEventKeys = [...new Set(eventRegistryPage.keys.map((key) =>
         key.slice("registry/runtime-events/".length).replace(/\.json$/, ""),
       ).filter((key) => new RegExp("^" + discovery.year + "[a-zA-Z0-9_-]+$").test(key)))];
       const uncheckedEventKeys = registeredEventKeys.filter((key) => !analyticsStateCheckedEventKeys.has(key));
@@ -781,6 +783,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       event_analytics_recovery_checks_failed: eventAnalyticsRecoveryChecksFailed,
       event_analytics_recovery_requests: eventAnalyticsRecoveryRequests,
       event_analytics_recovery_events_deferred_by_budget: eventAnalyticsRecoveryEventsDeferred,
+      event_analytics_recovery_registry_has_more: eventAnalyticsRecoveryRegistryHasMore,
       team_registry_checks_processed: teamRegistryChecksProcessed,
       team_registry_checks_deferred_by_budget: teamRegistryChecksDeferredByBudget,
       team_readiness_checks_processed: teamReadinessChecksProcessed,
