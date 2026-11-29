@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EventRuntime, eventResourceEndpoints } from "../../src/runtime/event-runtime.ts";
-import { TeamRuntime, teamResourceEndpoints } from "../../src/runtime/team-runtime.ts";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
+import { EventRuntime } from "../../src/runtime/event-runtime.ts";
+import { TeamRuntime } from "../../src/runtime/team-runtime.ts";
+import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
+import { FRC_COLORS_ENDPOINTS } from "../../../../packages/providers/frc-colors/src/endpoints.ts";
 import { createEndpointState } from "../../src/runtime/endpoint-state.ts";
 
 class MemoryStorage {
@@ -49,20 +50,15 @@ test("EventRuntime accepts and idempotently republishes a workflow bootstrap", a
   const key = "2027boot";
   const acquiredAt = Date.now();
   const storage = new MemoryStorage();
-  const eventEndpoint = eventResourceEndpoints(key)[0];
+  const eventEndpoint = TBA_ENDPOINTS.event(key);
   const event = {
     key, name: "Bootstrap Test", year: 2027,
     start_date: "2027-04-01", end_date: "2027-04-03",
     timezone: "America/New_York", event_type: 0,
   };
-  const endpoints = [
-    ...eventResourceEndpoints(key),
-    STATBOTICS_ENDPOINTS.matches({ event: key }, 1000, 0),
-  ];
+  const endpoints = [eventEndpoint, TBA_ENDPOINTS.eventTeams(key)];
   const resources = endpoints.map((endpoint) => resource(
-    endpoint,
-    endpoint === eventEndpoint ? event : endpoint.endsWith("/oprs") ? {} : [],
-    acquiredAt,
+    endpoint, endpoint === eventEndpoint ? event : [], acquiredAt,
   ));
   const bundle = {
     version: 1, bootstrap_id: "event-bootstrap-1", kind: "event",
@@ -101,10 +97,12 @@ test("EventRuntime accepts and idempotently republishes a workflow bootstrap", a
 test("TeamRuntime accepts and idempotently republishes a year-scoped bootstrap", async () => {
   const key = "frc3461", year = 2027, acquiredAt = Date.now();
   const storage = new MemoryStorage();
-  const endpoints = teamResourceEndpoints(key, year).map((item) => item.endpoint);
+  const endpoints = [
+    TBA_ENDPOINTS.team(key), TBA_ENDPOINTS.teamEvents(key, year), FRC_COLORS_ENDPOINTS.team(3461),
+  ];
   const resources = endpoints.map((endpoint, index) => resource(
     endpoint,
-    index === 0 ? { key, team_number: 3461, name: "Bootstrap Team" } : index === 4 || index === 6 ? {} : [],
+    index === 0 ? { key, team_number: 3461, name: "Bootstrap Team" } : index === 1 ? [] : {},
     acquiredAt,
   ));
   const bundle = {
@@ -144,10 +142,12 @@ test("TeamRuntime accepts and idempotently republishes a year-scoped bootstrap",
 test("TeamRuntime rejects a bootstrap older than a webhook update", async () => {
   const key = "frc3461", year = 2027, acquiredAt = Date.now();
   const storage = new MemoryStorage();
-  const endpoints = teamResourceEndpoints(key, year).map((item) => item.endpoint);
+  const endpoints = [
+    TBA_ENDPOINTS.team(key), TBA_ENDPOINTS.teamEvents(key, year), FRC_COLORS_ENDPOINTS.team(3461),
+  ];
   const resources = endpoints.map((endpoint, index) => resource(
     endpoint,
-    index === 0 ? { key, team_number: 3461, name: "Workflow Team" } : index === 4 || index === 6 ? {} : [],
+    index === 0 ? { key, team_number: 3461, name: "Workflow Team" } : index === 1 ? [] : {},
     acquiredAt,
   ));
   const firstEndpoint = endpoints[0];
