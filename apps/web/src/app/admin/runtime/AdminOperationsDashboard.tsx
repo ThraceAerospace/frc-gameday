@@ -48,7 +48,7 @@ type Overview = {
   multiplexer: { connected_sockets: number | null; clients: number; subscriptions: Array<{ topic: string; clients: number }> } | null;
   inventory?: { events: number }; truncated: boolean;
 };
-type InventoryPage = { total: number; cursor: number; next_cursor: number | null; keys: string[]; year?: number; discovery_ready?: boolean };
+type InventoryPage = { cursor: string | null; next_cursor: string | null; keys: string[]; year?: number; discovery_ready?: boolean };
 type SeasonIngest = {
   year: number; status: "not_started" | "running" | "paused" | "completed" | "completed_with_errors" | "cancelled"; history_count?: number;
   phase?: string;
@@ -126,7 +126,8 @@ export default function AdminOperationsDashboard() {
   const [coverageAudit, setCoverageAudit] = useState<CoverageAudit | null>(null);
   const [seasonIngest, setSeasonIngest] = useState<SeasonIngest | null>(null);
   const [seasonPreview, setSeasonPreview] = useState<SeasonPreview | null>(null);
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([]);
   const [entity, setEntity] = useState<Entity | null>(null);
   const [eventTeamSeed, setEventTeamSeed] = useState<EventTeamSeed | null>(null);
   const [teamSeedJob, setTeamSeedJob] = useState<TeamSeedJob | null>(null);
@@ -181,11 +182,12 @@ export default function AdminOperationsDashboard() {
     return () => { active = false; };
   }, []);
 
-  const loadInventory = useCallback(async (nextCursor = 0) => {
+  const loadInventory = useCallback(async (nextCursor: string | null = null) => {
     if (!authenticated) return;
     setLoading(true);
     try {
-      const params = new URLSearchParams({ inventory: kind, q: query, cursor: String(nextCursor), limit: "50", year: String(year) });
+      const params = new URLSearchParams({ inventory: kind, q: query, limit: "50", year: String(year) });
+      if (nextCursor) params.set("cursor", nextCursor);
       const response = await fetch("/internal/admin/proxy?" + params, { headers: requestHeaders, cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Unable to search inventory");
@@ -442,7 +444,8 @@ export default function AdminOperationsDashboard() {
 
   useEffect(() => {
     if (!authenticated || (tab !== "events" && tab !== "teams")) return;
-    const timer = window.setTimeout(() => void loadInventory(0), 250);
+    setCursorHistory([]);
+    const timer = window.setTimeout(() => void loadInventory(null), 250);
     return () => window.clearTimeout(timer);
   }, [authenticated, tab, kind, query, loadInventory]);
 
@@ -633,10 +636,10 @@ export default function AdminOperationsDashboard() {
     </section>}
 
     {(tab === "events" || tab === "teams") && !selected && <section className="mt-6 space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">{tab === "events" ? "Event directory" : "Team directory"}</h2><p className="mt-1 text-xs text-[var(--fv-muted)]">Search the full registered inventory and open an individual command center.</p></div><div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 text-xs text-[var(--fv-muted)]">Season <input aria-label="Inventory season year" type="number" min="1992" max="2200" value={year || ""} onChange={(event) => { setYear(Number(event.target.value)); setYearInitialized(true); }} className="w-24 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-2 py-2 text-sm text-[var(--fv-text)]" /></label><input aria-label="Search inventory" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tab === "events" ? "Search event key…" : "Search team key…"} className="w-64 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-sm" /><button disabled={!year} onClick={() => void loadInventory(0)} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm disabled:opacity-50">Search</button></div></div>
-      <Panel><div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold">{page?.total ?? 0} matching registered {kind}s</p><p className="text-xs text-[var(--fv-muted)]">Season {year} · 50 per page</p></div>{page && !page.discovery_ready && <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 px-3 py-2"><p className="text-xs text-amber-700">No {year} discovery snapshot is cached yet. Results include only previously registered runtime objects.</p><button disabled={busy} onClick={async () => { await dispatch("system", "discover-year", undefined, undefined, year); await loadInventory(0); }} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Discover {year} season</button></div>}<div className="mt-3 divide-y divide-[var(--fv-border)]">{(page?.keys ?? []).map((key) => {
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">{tab === "events" ? "Event directory" : "Team directory"}</h2><p className="mt-1 text-xs text-[var(--fv-muted)]">Search the full registered inventory and open an individual command center.</p></div><div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 text-xs text-[var(--fv-muted)]">Season <input aria-label="Inventory season year" type="number" min="1992" max="2200" value={year || ""} onChange={(event) => { setYear(Number(event.target.value)); setYearInitialized(true); }} className="w-24 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-2 py-2 text-sm text-[var(--fv-text)]" /></label><input aria-label="Search inventory" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tab === "events" ? "Event key prefix…" : "Team number or key prefix…"} className="w-64 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-sm" /><button disabled={!year} onClick={() => { setCursorHistory([]); void loadInventory(null); }} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm disabled:opacity-50">Search</button></div></div>
+      <Panel><div className="flex items-center justify-between gap-3"><p className="text-sm font-semibold">{page?.keys.length ?? 0} matching registered {kind}s on this page</p><p className="text-xs text-[var(--fv-muted)]">Season {year} · 50 per page</p></div>{page && !page.discovery_ready && <div className="mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 px-3 py-2"><p className="text-xs text-amber-700">No {year} discovery snapshot is cached yet. Results include only previously registered runtime objects.</p><button disabled={busy} onClick={async () => { await dispatch("system", "discover-year", undefined, undefined, year); await loadInventory(null); }} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Discover {year} season</button></div>}<div className="mt-3 divide-y divide-[var(--fv-border)]">{(page?.keys ?? []).map((key) => {
         return <button key={key} onClick={() => void openEntity(kind, key, year)} className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-[var(--fv-brand-soft)]/30"><span><strong className="text-sm">{key}</strong><span className="ml-3 text-xs text-[var(--fv-muted)]">Open live {kind} state and provider health</span></span><span className="text-xs text-[var(--fv-brand)]">Inspect →</span></button>;
-      })}{!page?.keys.length && <p className="py-8 text-center text-sm text-[var(--fv-muted)]">No registered objects match this search.</p>}</div><div className="mt-3 flex items-center justify-between"><button disabled={cursor === 0 || loading} onClick={() => void loadInventory(Math.max(0, cursor - 50))} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-xs disabled:opacity-40">Previous</button><span className="text-xs text-[var(--fv-muted)]">{page ? page.cursor + 1 : 0}–{Math.min((page?.cursor ?? 0) + 50, page?.total ?? 0)} of {page?.total ?? 0}</span><button disabled={page?.next_cursor == null || loading} onClick={() => void loadInventory(page?.next_cursor ?? 0)} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-xs disabled:opacity-40">Next</button></div></Panel>
+      })}{!page?.keys.length && <p className="py-8 text-center text-sm text-[var(--fv-muted)]">No registered objects match this search.</p>}</div><div className="mt-3 flex items-center justify-between"><button disabled={cursorHistory.length === 0 || loading} onClick={() => { const previous = cursorHistory[cursorHistory.length - 1] ?? null; setCursorHistory((history) => history.slice(0, -1)); void loadInventory(previous); }} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-xs disabled:opacity-40">Previous</button><span className="text-xs text-[var(--fv-muted)]">Page {cursorHistory.length + 1} · {page?.keys.length ?? 0} results</span><button disabled={page?.next_cursor == null || loading} onClick={() => { if (page?.next_cursor == null) return; setCursorHistory((history) => [...history, cursor]); void loadInventory(page.next_cursor); }} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-xs disabled:opacity-40">Next</button></div></Panel>
     </section>}
 
     {selected && <section className="mt-6 space-y-4">
