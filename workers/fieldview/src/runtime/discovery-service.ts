@@ -99,7 +99,7 @@ export class DiscoveryService {
     await this.pruneSupersededRecord(key, previous, value);
   }
 
-  async listRecords(options: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number } = {}): Promise<Map<string, string>> {
+  async listRecords(options: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, string>> {
     return this.storage.list<string>(options);
   }
 
