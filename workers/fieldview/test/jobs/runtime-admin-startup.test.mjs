@@ -18,6 +18,18 @@ test("RuntimeAdminWorkflow can recover its initial record from its immutable Wor
   assert.doesNotMatch(ensure, /Runtime admin job record is missing/);
 });
 
+test("event-team seeding bootstraps EventRuntime before it fans out participant teams", () => {
+  assert.match(source, /acquireRuntimeBootstrap\(this\.env, "event", eventKey, p\.year/);
+  const seedStart = source.indexOf("private async seedEventTeams(");
+  const seedEnd = source.indexOf("private async ingestSeason(", seedStart);
+  const seed = source.slice(seedStart, seedEnd);
+  const bootstrap = seed.indexOf('step.do("bootstrap-event-runtime-baseline"');
+  const participants = seed.indexOf('step.do("event-participants-"');
+  const teamFanout = seed.indexOf('step.do("dispatch-event-team-batch-"');
+  assert.ok(bootstrap >= 0 && participants > bootstrap && teamFanout > participants);
+  assert.match(seed, /EventRuntime bootstrap returned HTTP/);
+});
+
 test("RuntimeAdminWorkflow retains its latest in-memory record if a D1 read misses", () => {
   assert.match(source, /let latest = initial;/);
   assert.match(source, /read<RuntimeAdminRecord>\(createDiscoveryServiceClient\(this\.env\), key\) \?\? latest/);
