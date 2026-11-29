@@ -26,7 +26,7 @@ async function recoverAnalyticsExecutions(
     return { scanned: 0, dispatched: 0, reconciled: 0, deferred: 0 };
   }
   const repository = AnalyticsExecutionRepository.fromEnvironment(env);
-  const records = await repository.list(1000);
+  const records = await repository.list(1000, now);
   let dispatched = 0;
   let reconciled = 0;
   let deferred = 0;
