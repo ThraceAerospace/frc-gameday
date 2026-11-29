@@ -24,18 +24,20 @@ function createD1() {
             async all() {
               const table = sql.match(/FROM (discovery_records|system_records)/)?.[1];
               if (!table) throw new Error("Unsupported all query: " + sql);
+              const where = sql.match(/WHERE (.*?) ORDER BY/s)?.[1] ?? "";
               let valueIndex = 0;
-              const lowerBound = sql.includes("record_key >= ?") ? values[valueIndex++] : undefined;
-              const lessThanCount = (sql.match(/record_key < \?/g) ?? []).length;
-              const upperBound = lessThanCount > 0 ? values[valueIndex++] : undefined;
-              const endBefore = lessThanCount > 1 ? values[valueIndex++] : undefined;
-              const cursor = sql.includes("record_key > ?") ? values[valueIndex++] : "";
+              const predicates = [...where.matchAll(/record_key (>=|<=|>|<|=) \\?/g)].map((match) => {
+                const operator = match[1];
+                const bound = values[valueIndex++];
+                return (key) => operator === ">=" ? key >= bound
+                  : operator === "<=" ? key <= bound
+                  : operator === ">" ? key > bound
+                  : operator === "<" ? key < bound
+                  : key === bound;
+              });
               const limit = values[valueIndex];
               const results = [...tables[table].entries()]
-                .filter(([key]) => (!lowerBound || key >= lowerBound)
-                  && (!upperBound || key < upperBound)
-                  && (!endBefore || key < endBefore)
-                  && key > cursor)
+                .filter(([key]) => predicates.every((predicate) => predicate(key)))
                 .sort(([a], [b]) => sql.includes("ORDER BY record_key DESC") ? b.localeCompare(a) : a.localeCompare(b))
                 .slice(0, limit)
                 .map(([record_key, row]) => ({ record_key, value_json: row.value_json }));
@@ -250,6 +252,16 @@ test("D1 record store returns newest prefixed records with a descending index sc
     "admin/workflow-runs/index/event-readiness/0000000000000003-c.json",
     "admin/workflow-runs/index/event-readiness/0000000000000002-b.json",
   ]);
+  const secondPage = await store.list({
+    prefix: "admin/workflow-runs/index/event-readiness/",
+    descending: true,
+    startBefore: [...result.keys()].at(-1),
+    limit: 2,
+  });
+  assert.deepEqual([...secondPage.keys()], [
+    "admin/workflow-runs/index/event-readiness/0000000000000001-a.json",
+  ]);
   const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
+  assert.match(sql, /record_key < \?/);
   assert.match(sql, /ORDER BY record_key DESC LIMIT \?/);
 });
