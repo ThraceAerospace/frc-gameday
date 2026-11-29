@@ -173,9 +173,11 @@ export class AnalyticsExecutionRepository {
   }
 
   /** Lists recoverable executions only; completed and exhausted history stays in the ledger. */
-  async list(limit = 1000): Promise<AnalyticsExecutionRecord[]> {
+  async list(limit = 1000, now = Date.now()): Promise<AnalyticsExecutionRecord[]> {
+    const endBefore = RECOVERY_PREFIX + String(now + 1).padStart(16, "0") + "/";
     const index = await this.storage.list<string>({
       prefix: RECOVERY_PREFIX,
+      endBefore,
       limit: Math.max(1, Math.min(1000, limit)),
     });
     const executionIds: string[] = [];
