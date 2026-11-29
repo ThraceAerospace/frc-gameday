@@ -32,7 +32,7 @@ test("event analytics recovery registry advances a bounded cursor and wraps at t
   const keys = Array.from({ length: 5 }, (_, index) =>
     "registry/runtime-events/2026event" + index + ".json");
   const store = createStore(keys);
-  const read = () => loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 2);
+  const read = () => loadEventAnalyticsRecoveryRegistry(store, 2026, 2);
 
   assert.deepEqual(await read(), keys.slice(0, 2));
   assert.deepEqual(await read(), keys.slice(2, 4));
@@ -55,10 +55,9 @@ test("event analytics recovery registry resets a stale cursor without losing the
   store.records.set(cursorKey, JSON.stringify({
     year: 2026,
     cursor: "registry/runtime-events/2026zzz.json",
-    updated_at: 500,
   }));
 
-  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 1), keys.slice(0, 1));
+  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1), keys.slice(0, 1));
   assert.equal(store.calls.length, 2);
   assert.equal(store.calls[0].cursor, "registry/runtime-events/2026zzz.json");
   assert.equal(store.calls[1].cursor, undefined);
@@ -73,7 +72,7 @@ test("event analytics recovery registry clears a stale cursor when the registry 
     updated_at: 500,
   }));
 
-  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 1), []);
+  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1), []);
   assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, null);
   assert.equal(store.calls.length, 2);
 });
