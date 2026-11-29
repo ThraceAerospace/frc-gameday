@@ -36,7 +36,7 @@ function createD1() {
                   && (!upperBound || key < upperBound)
                   && (!endBefore || key < endBefore)
                   && key > cursor)
-                .sort(([a], [b]) => a.localeCompare(b))
+                .sort(([a], [b]) => sql.includes("ORDER BY record_key DESC") ? b.localeCompare(a) : a.localeCompare(b))
                 .slice(0, limit)
                 .map(([record_key, row]) => ({ record_key, value_json: row.value_json }));
               return { results };
@@ -229,4 +229,27 @@ test("D1 record store applies an exclusive upper bound without a prefix", async 
   assert.deepEqual([...result.keys()], ["admin/a.json", "admin/b.json"]);
   const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
   assert.match(sql, /record_key < \? AND record_key > \?/);
+});
+
+test("D1 record store returns newest prefixed records with a descending index scan", async () => {
+  const db = createD1();
+  const store = new D1RecordStore(db);
+  for (const key of [
+    "admin/workflow-runs/index/event-readiness/0000000000000001-a.json",
+    "admin/workflow-runs/index/event-readiness/0000000000000002-b.json",
+    "admin/workflow-runs/index/event-readiness/0000000000000003-c.json",
+    "admin/workflow-runs/index/team-readiness/0000000000000004-d.json",
+  ]) await store.put(key, "{}");
+
+  const result = await store.list({
+    prefix: "admin/workflow-runs/index/event-readiness/",
+    descending: true,
+    limit: 2,
+  });
+  assert.deepEqual([...result.keys()], [
+    "admin/workflow-runs/index/event-readiness/0000000000000003-c.json",
+    "admin/workflow-runs/index/event-readiness/0000000000000002-b.json",
+  ]);
+  const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
+  assert.match(sql, /ORDER BY record_key DESC LIMIT \?/);
 });
