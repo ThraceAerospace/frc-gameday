@@ -6,7 +6,7 @@ const runtimeSource = await readFile(new URL("../../src/runtime/index.ts", impor
 const dashboardSource = await readFile(new URL("../../../../apps/web/src/app/admin/runtime/AdminOperationsDashboard.tsx", import.meta.url), "utf8");
 
 test("admin overview derives team count from the current-season directory without scanning global TeamRuntimes", () => {
-  const routeStart = runtimeSource.indexOf('if (url.pathname === "/internal/admin/dashboard"');
+  const routeStart = runtimeSource.indexOf('if (url.pathname === "/internal/admin/overview"');
   assert.ok(routeStart >= 0, "admin dashboard route must exist");
   const routeEnd = runtimeSource.indexOf("// District discovery is not implemented", routeStart);
   assert.ok(routeEnd > routeStart, "admin dashboard route boundary must exist");
@@ -21,5 +21,5 @@ test("admin overview derives team count from the current-season directory withou
 
 test("admin overview labels the count as discovered teams", () => {
   assert.match(dashboardSource, /\["Discovered teams", overview\?\.current_season\?\.team_count/);
-  assert.match(dashboardSource, /does not scan the global TeamRuntime registry/);
+  assert.match(dashboardSource, /does not scan global runtime registries/);
 });
