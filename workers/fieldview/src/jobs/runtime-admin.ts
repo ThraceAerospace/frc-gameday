@@ -83,7 +83,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
       const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key) ?? latest;
       if (current.status === "running") {
         const failed = {
-        ...current, status: "failed", phase: "failed", stage: "failed", updated_at: Date.now(),
+        ...current, status: "failed" as const, phase: "failed", stage: "failed", updated_at: Date.now(),
         ...(current.operation === "event-team-seed"
           ? { failed_teams: Math.max(0, current.total - (current.seeded_teams ?? 0)) } : {}),
         errors: [...current.errors, { key: p.workflowId, detail: detail.slice(0, 400), at: Date.now() }].slice(-100),
