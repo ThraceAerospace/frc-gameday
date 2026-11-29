@@ -55,8 +55,15 @@ test("DiscoveryServiceClient paginates D1 record keys with an exclusive cursor",
 
 test("ordinary discovery page writes skip the previous-value read", async () => {
   const state = createState();
-  const store = new DiscoveryService(state.storage);
-  await store.putRecord("discovery/team-pages/2026/300/0.json", "[\"frc3461\"]");
+  const store = new DiscoveryService(state.storage, {
+    TBA_API_KEY: "test-key",
+    fetcher: async () => Response.json(["frc3461"]),
+  });
+  const response = await store.fetch(new Request("https://store/catalog/discover-team-page", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ year: 2026, generation: 300, page: 0 }),
+  }));
+  assert.equal(response.status, 200);
   assert.deepEqual(state.getCalls, []);
   assert.deepEqual(JSON.parse(state.values.get("discovery/team-pages/2026/300/0.json")), ["frc3461"]);
 });
