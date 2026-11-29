@@ -891,7 +891,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         generated_at: new Date().toISOString(),
         current_season: { year, status: !events ? "missing" :
           Date.now() - (events.checkedAt ?? events.updatedAt ?? 0) > 36 * 60 * 60_000 ? "stale" : "available",
-          event_count: events?.events?.length ?? 0, team_count: teams?.teamCount ?? teamRegistry.length,
+          event_count: events?.events?.length ?? 0, team_count: teams?.teamCount ?? (teamRegistry.length > 0 ? teamRegistry.length : null),
           updated_at: events?.updatedAt ?? null, checked_at: events?.checkedAt ?? null },
         events: [], teams: [], multiplexer, truncated: false,
         inventory: {
