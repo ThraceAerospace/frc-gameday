@@ -5,21 +5,23 @@ import test from "node:test";
 const runtimeSource = await readFile(new URL("../../src/runtime/index.ts", import.meta.url), "utf8");
 const dashboardSource = await readFile(new URL("../../../../apps/web/src/app/admin/runtime/AdminOperationsDashboard.tsx", import.meta.url), "utf8");
 
-test("admin overview derives team count from the current-season directory without scanning global TeamRuntimes", () => {
+test("admin overview reads only current-season discovery manifests for inventory counts", () => {
   const routeStart = runtimeSource.indexOf('if (url.pathname === "/internal/admin/overview"');
-  assert.ok(routeStart >= 0, "admin dashboard route must exist");
+  assert.ok(routeStart >= 0, "admin overview route must exist");
   const routeEnd = runtimeSource.indexOf("// District discovery is not implemented", routeStart);
-  assert.ok(routeEnd > routeStart, "admin dashboard route boundary must exist");
+  assert.ok(routeEnd > routeStart, "admin overview route boundary must exist");
   const route = runtimeSource.slice(routeStart, routeEnd);
 
-  assert.match(route, /registry\/teams\/\$\{year\}\.json/);
+  assert.match(route, /discovery\/events\/\$\{year\}\.json/);
+  assert.match(route, /discovery\/teams\/\$\{year\}\.json/);
+  assert.match(route, /event_count: events\?\.events\?\.length/);
   assert.match(route, /team_count: teams\?\.teamCount/);
-  assert.doesNotMatch(route, /teams: teamRegistry\.length/);
-  assert.doesNotMatch(route, /registry\/runtime-teams\//);
-  assert.doesNotMatch(route, /runtimeKeys\("team"\)/);
+  assert.doesNotMatch(route, /registry\/runtime-(teams|events)\//);
+  assert.doesNotMatch(route, /\.list\(/);
 });
 
-test("admin overview labels the count as discovered teams", () => {
+test("admin overview labels both counts as discovered entities", () => {
+  assert.match(dashboardSource, /\["Discovered events", overview\?\.current_season\?\.event_count/);
   assert.match(dashboardSource, /\["Discovered teams", overview\?\.current_season\?\.team_count/);
   assert.match(dashboardSource, /does not scan global runtime registries/);
 });
