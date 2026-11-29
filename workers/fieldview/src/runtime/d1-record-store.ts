@@ -183,7 +183,7 @@ export class D1RecordStore implements D1RecordStorage {
       this.discovery.list<T>(options), this.system.list<T>(options),
     ]);
     const merged: Array<[string, T]> = [...discovery.entries(), ...system.entries()]
-      .sort(([a], [b]) => a.localeCompare(b));
+      .sort(([a], [b]) => options.descending ? b.localeCompare(a) : a.localeCompare(b));
     return new Map<string, T>(merged.slice(0, Math.max(1, options.limit ?? 1000)));
   }
 }
