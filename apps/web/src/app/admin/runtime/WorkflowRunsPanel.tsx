@@ -26,7 +26,7 @@ type WorkflowRun = {
   results?: RunResult[];
   error?: string | null;
 };
-type RunList = { runs: Array<Partial<WorkflowRun> & { workflow_id: string }>; total: number };
+type RunList = { runs: Array<Partial<WorkflowRun> & { workflow_id: string }>; total: number; has_more?: boolean };
 
 function timestamp(value?: number | null) {
   if (!value) return "—";
@@ -190,7 +190,8 @@ export default function WorkflowRunsPanel({ authenticated, year, requestedType }
       {weeklyMessage && <p role="status" className="mt-3 text-sm text-[var(--fv-muted)]">{weeklyMessage}{weeklyWorkflowStatus ? " Workflow status: " + weeklyWorkflowStatus + "." : ""}</p>}
       <div className="mt-4 grid grid-cols-1 gap-6">
         <div className="min-w-0">
-          <h3 className="mb-2 text-sm font-semibold">Execution history ({runs.total})</h3>
+          <h3 className="mb-2 text-sm font-semibold">Recent execution history ({runs.total} shown)</h3>
+          {runs.has_more && <p className="mb-2 text-xs text-[var(--fv-muted)]">Showing the most recent runs; older history is available in storage.</p>}
           <div className="space-y-2">
             {runs.runs.length === 0 && <p className="rounded-lg border border-dashed border-[var(--fv-border)] p-3 text-sm text-[var(--fv-muted)]">No {label(type).toLowerCase()} runs recorded yet.</p>}
             {runs.runs.map((run) => (
