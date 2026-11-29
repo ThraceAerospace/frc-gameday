@@ -217,3 +217,16 @@ test("D1 record store applies an exclusive upper bound within a prefix range", a
   const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
   assert.equal((sql.match(/record_key < \?/g) ?? []).length, 2);
 });
+
+test("D1 record store applies an exclusive upper bound without a prefix", async () => {
+  const db = createD1();
+  const store = new D1RecordStore(db);
+  for (const key of ["admin/a.json", "admin/b.json", "system/a.json"]) {
+    await store.put(key, "{}");
+  }
+
+  const result = await store.list({ endBefore: "system/", limit: 10 });
+  assert.deepEqual([...result.keys()], ["admin/a.json", "admin/b.json"]);
+  const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
+  assert.match(sql, /record_key < \? AND record_key > \?/);
+});
