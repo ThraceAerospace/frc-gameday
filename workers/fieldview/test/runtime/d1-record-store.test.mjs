@@ -24,20 +24,17 @@ function createD1() {
             async all() {
               const table = sql.match(/FROM (discovery_records|system_records)/)?.[1];
               if (!table) throw new Error("Unsupported all query: " + sql);
-              let lowerBound;
-              let upperBound;
-              let cursor;
-              let limit;
-              if (sql.includes("record_key < ?")) {
-                [lowerBound, upperBound, cursor, limit] = values;
-              } else if (sql.includes("record_key >= ?")) {
-                [lowerBound, cursor, limit] = values;
-              } else {
-                [cursor, limit] = values;
-              }
+              let valueIndex = 0;
+              const lowerBound = sql.includes("record_key >= ?") ? values[valueIndex++] : undefined;
+              const lessThanCount = (sql.match(/record_key < \?/g) ?? []).length;
+              const upperBound = lessThanCount > 0 ? values[valueIndex++] : undefined;
+              const endBefore = lessThanCount > 1 ? values[valueIndex++] : undefined;
+              const cursor = sql.includes("record_key > ?") ? values[valueIndex++] : "";
+              const limit = values[valueIndex];
               const results = [...tables[table].entries()]
                 .filter(([key]) => (!lowerBound || key >= lowerBound)
                   && (!upperBound || key < upperBound)
+                  && (!endBefore || key < endBefore)
                   && key > cursor)
                 .sort(([a], [b]) => a.localeCompare(b))
                 .slice(0, limit)
@@ -197,4 +194,26 @@ test("D1 record store reads durable records through a newly constructed reposito
     [...(await afterRestart.list({ prefix: "admin/runtime-jobs/" })).keys()],
     ["admin/runtime-jobs/job-1.json"],
   );
+});
+
+test("D1 record store applies an exclusive upper bound within a prefix range", async () => {
+  const db = createD1();
+  const store = new D1RecordStore(db);
+  for (const key of [
+    "system/analytics-execution-recovery/0000000000000001/a.json",
+    "system/analytics-execution-recovery/0000000000000002/b.json",
+    "system/analytics-execution-recovery/0000000000000003/c.json",
+  ]) await store.put(key, "{}");
+
+  const result = await store.list({
+    prefix: "system/analytics-execution-recovery/",
+    endBefore: "system/analytics-execution-recovery/0000000000000003/",
+    limit: 10,
+  });
+  assert.deepEqual([...result.keys()], [
+    "system/analytics-execution-recovery/0000000000000001/a.json",
+    "system/analytics-execution-recovery/0000000000000002/b.json",
+  ]);
+  const sql = db.queries.filter((query) => query.includes("FROM system_records")).at(-1);
+  assert.equal((sql.match(/record_key < \?/g) ?? []).length, 2);
 });
