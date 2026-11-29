@@ -171,6 +171,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
   ): Promise<RuntimeAdminRecord> {
     const eventKey = p.eventKey!;
     if (!validEvent(eventKey)) throw new Error("Invalid event key");
+    let latestRecord = initialRecord(p);
     // Acquire the event metadata + participant roster once, then publish that
     // exact bundle into EventRuntime before any team history fan-out begins.
     const bootstrap = await step.do("acquire-event-runtime-baseline", async () =>
@@ -193,7 +194,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
         failed_endpoints: Array.isArray(result.failed_endpoints) ? result.failed_endpoints : [],
       };
     });
-    await update({ phase: "refreshing-event-resources", event_refresh: eventRefresh });
+    latestRecord = await update({ phase: "refreshing-event-resources", event_refresh: eventRefresh }) ?? latestRecord;
     let teamKeys: string[] = [];
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const result = await step.do("event-participants-" + attempt, async () => {
@@ -206,7 +207,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
       await step.sleep("wait-event-participants-" + attempt, "30 seconds");
     }
     if (!teamKeys.length) throw new Error("Timed out waiting for event participant roster");
-    await update({ phase: "seeding-event-teams", total: teamKeys.length, team_keys: teamKeys });
+    latestRecord = await update({ phase: "seeding-event-teams", total: teamKeys.length, team_keys: teamKeys }) ?? latestRecord;
     let processed = 0;
     for (let offset = 0; offset < teamKeys.length; offset += 100) {
       const batch = teamKeys.slice(offset, offset + 100);
@@ -220,7 +221,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
         return results.length;
       });
       processed += batch.length;
-      await update({ processed, team_seed_requests_accepted: processed });
+      latestRecord = await update({ processed, team_seed_requests_accepted: processed }) ?? latestRecord;
     }
 
     // Seeding is not complete merely because the requests were accepted. Wait
@@ -252,10 +253,10 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
             }
           }
           processed = Math.min(teamKeys.length, offset + batch.length);
-          await update({
+          latestRecord = await update({
             processed, seeded_teams: processed - failedTeams.size, failed_teams: failedTeams.size,
             errors: jobErrors.slice(-100),
-          });
+          }) ?? latestRecord;
           break;
         }
         if (attempt === 179) throw new Error("Timed out waiting for participant team event histories");
@@ -294,7 +295,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
       });
       historicalRegistered += registeredInBatch;
     }
-    const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), recordKey(p.workflowId)) ?? latest;
+    const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), recordKey(p.workflowId)) ?? latestRecord;
     const completed = { ...current,
       status: failedTeams.size > 0 || eventRefresh.failed > 0 ? "completed_with_errors" as const : "completed" as const,
       phase: "complete", stage: "complete", event_key: eventKey, team_keys: teamKeys, cursor: processed,
