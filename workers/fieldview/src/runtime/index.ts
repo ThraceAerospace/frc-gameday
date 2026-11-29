@@ -897,7 +897,6 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         inventory: {
           events: new Set([...(eventRegistry ?? []), ...(events?.events ?? []).flatMap((item) =>
             isRecord(item) && typeof item.key === "string" ? [item.key] : []), ...eventRuntimeKeys]).size,
-          teams: teamRegistry.length,
         },
       });
     }
