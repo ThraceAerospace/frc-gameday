@@ -47,11 +47,25 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
   async run(event: WorkflowEvent<RuntimeAdminParameters>, step: WorkflowStep): Promise<RuntimeAdminRecord> {
     const p = event.payload;
     const key = recordKey(p.workflowId);
-    const initial = await step.do("load-runtime-admin-job", async () => read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key));
-    if (!initial) throw new Error("Runtime admin job record is missing");
+    const initial = await step.do("ensure-runtime-admin-job", async () => {
+      const store = createDiscoveryServiceClient(this.env);
+      const stored = await read<RuntimeAdminRecord>(store, key);
+      if (stored) {
+        if (stored.workflow_id !== p.workflowId || stored.operation !== p.operation || stored.year !== p.year) {
+          throw new Error("Runtime admin job record does not match workflow payload");
+        }
+        return stored;
+      }
+      // Workflow creation and D1 record visibility are not assumed to be atomic.
+      // The immutable Workflow payload is sufficient to recover the initial record.
+      const recovered = initialRecord(p);
+      await write(store, key, recovered);
+      return recovered;
+    });
+    let latest = initial;
     const update = async (patch: Partial<RuntimeAdminRecord>) => {
-      const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key);
-      if (!current || current.status !== "running") return current;
+      const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key) ?? latest;
+      if (current.status !== "running") return current;
       const next = {
         ...current, ...patch,
         ...(patch.phase === undefined ? {} : { stage: patch.phase }),
@@ -62,16 +76,21 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
         updated_at: Date.now(),
       };
       await write(createDiscoveryServiceClient(this.env), key, next);
+      latest = next;
       return next;
     };
     const fail = async (detail: string) => {
-      const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key);
-      if (current?.status === "running") await write(createDiscoveryServiceClient(this.env), key, {
+      const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), key) ?? latest;
+      if (current.status === "running") {
+        const failed = {
         ...current, status: "failed", phase: "failed", stage: "failed", updated_at: Date.now(),
         ...(current.operation === "event-team-seed"
           ? { failed_teams: Math.max(0, current.total - (current.seeded_teams ?? 0)) } : {}),
         errors: [...current.errors, { key: p.workflowId, detail: detail.slice(0, 400), at: Date.now() }].slice(-100),
-      });
+        };
+        await write(createDiscoveryServiceClient(this.env), key, failed);
+        latest = failed;
+      }
     };
     try {
       if (p.operation === "team-seed") return await this.seedTeam(p, step, update);
