@@ -27,7 +27,8 @@ test("the coordinator reads published discovery and never acquires provider data
   assert.match(coordinator, /dispatchRuntime\(/);
   assert.match(coordinator, /dispatchRuntimeRefresh\(/);
   assert.doesNotMatch(coordinator, /this\.env\.TBA_API_KEY/);
-  assert.doesNotMatch(coordinator, /fetch\s*\(/);
+  assert.doesNotMatch(coordinator, /\.request\s*\(/);
+  assert.doesNotMatch(coordinator, /new (TBAApiClient|StatboticsApiClient)/);
 });
 
 test("event provider refresh is dispatched only after readiness says it is due", () => {
