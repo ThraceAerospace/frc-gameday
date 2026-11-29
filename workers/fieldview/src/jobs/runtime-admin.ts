@@ -26,6 +26,7 @@ interface RuntimeAdminRecord {
   team_key?: string; event_key?: string; stage?: string; registered_events?: number;
   seeded_teams?: number; failed_teams?: number; historical_events_registered?: number;
   team_keys?: string[]; cursor?: number; active_team_key?: string | null; team_seed_requests_accepted?: number;
+  event_refresh?: { status: number; requested: number; succeeded: number; failed: number; failed_endpoints: string[] };
 }
 interface EventDirectory { year: number; events: Array<{ key: string; start_date: string; end_date: string; timezone: string }> }
 const json = (value: unknown) => JSON.stringify(value);
@@ -179,6 +180,20 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
       if (!response.ok) throw new Error("EventRuntime bootstrap returned HTTP " + response.status);
       return response.json();
     });
+    const eventRefresh = await step.do("refresh-event-runtime-resources", async () => {
+      const response = await dispatch(this.env, "event", eventKey, "refresh", {}, p.year);
+      const result = await response.json() as {
+        requested?: number; succeeded?: number; failed?: number; failed_endpoints?: string[];
+      };
+      return {
+        status: response.status,
+        requested: Number(result.requested ?? 0),
+        succeeded: Number(result.succeeded ?? 0),
+        failed: Number(result.failed ?? 0),
+        failed_endpoints: Array.isArray(result.failed_endpoints) ? result.failed_endpoints : [],
+      };
+    });
+    await update({ phase: "refreshing-event-resources", event_refresh: eventRefresh });
     let teamKeys: string[] = [];
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const result = await step.do("event-participants-" + attempt, async () => {
@@ -279,9 +294,9 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
       });
       historicalRegistered += registeredInBatch;
     }
-    const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), recordKey(p.workflowId));
-    const completed = { ...(current ?? initialRecord(p)),
-      status: failedTeams.size > 0 ? "completed_with_errors" as const : "completed" as const,
+    const current = await read<RuntimeAdminRecord>(createDiscoveryServiceClient(this.env), recordKey(p.workflowId)) ?? latest;
+    const completed = { ...current,
+      status: failedTeams.size > 0 || eventRefresh.failed > 0 ? "completed_with_errors" as const : "completed" as const,
       phase: "complete", stage: "complete", event_key: eventKey, team_keys: teamKeys, cursor: processed,
       seeded_teams: processed - failedTeams.size, failed_teams: failedTeams.size,
       historical_events_registered: historicalRegistered, errors: jobErrors.slice(-100),
