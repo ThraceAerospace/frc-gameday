@@ -99,7 +99,8 @@ test("D1 record store separates Discovery and System Records", async () => {
 });
 
 test("D1 record store lists with prefix and exclusive cursor", async () => {
-  const store = new D1RecordStore(createD1());
+  const db = createD1();
+  const store = new D1RecordStore(db);
   for (const key of ["registry/events/2026.json", "registry/events/2027.json", "registry/teams/2026.json"]) {
     await store.put(key, "{}");
   }
