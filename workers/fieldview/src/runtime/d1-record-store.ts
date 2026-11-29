@@ -164,7 +164,7 @@ export class D1RecordStore implements D1RecordStorage {
 
   delete(key: string): Promise<boolean> { return this.repository(key).delete(key); }
 
-  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
+  async list<T = unknown>(options: { prefix?: string; startAfter?: string; startBefore?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
     const prefix = options.prefix ?? "";
     if (prefix) return this.repository(prefix).list<T>(options);
     const [discovery, system] = await Promise.all([
