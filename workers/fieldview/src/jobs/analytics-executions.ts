@@ -29,7 +29,9 @@ export interface AnalyticsExecutionRecord {
 }
 
 const PREFIX = "system/analytics-executions/";
+const RECOVERY_PREFIX = "system/analytics-execution-recovery/";
 const MAX_ATTEMPTS = 2;
+const STALE_ANALYTICS_WORKFLOW_MS = 15 * 60_000;
 
 function validRecord(value: unknown): value is AnalyticsExecutionRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -47,7 +49,23 @@ function validRecord(value: unknown): value is AnalyticsExecutionRecord {
     ["running", "retry_scheduled", "completed", "failed"].includes(String(record.status));
 }
 
-/** Typed, bounded execution ledger over the System Records D1 table. */
+/** Earliest time at which the coordinator should inspect this nonterminal execution. */
+function recoveryDueAt(record: AnalyticsExecutionRecord): number | null {
+  if (record.status === "running") return record.updated_at + STALE_ANALYTICS_WORKFLOW_MS;
+  if (record.status === "retry_scheduled") return record.updated_at;
+  if (record.status === "failed" && record.attempt < MAX_ATTEMPTS &&
+      Number.isSafeInteger(record.next_retry_at)) return record.next_retry_at!;
+  return null;
+}
+
+function recoveryKey(record: AnalyticsExecutionRecord): string | null {
+  const dueAt = recoveryDueAt(record);
+  if (dueAt === null) return null;
+  return RECOVERY_PREFIX + String(dueAt).padStart(16, "0") + "/" +
+    encodeURIComponent(record.execution_id) + ".json";
+}
+
+/** Typed execution ledger with a compact index containing only recoverable work. */
 export class AnalyticsExecutionRepository {
   private readonly storage: D1RecordStorage;
 
@@ -101,7 +119,7 @@ export class AnalyticsExecutionRepository {
       attempt: Math.max(0, Math.min(MAX_ATTEMPTS, input.attempt)),
       status: "running",
     };
-    await this.write(record);
+    await this.write(record, previous ?? undefined);
     return record;
   }
 
@@ -115,7 +133,7 @@ export class AnalyticsExecutionRepository {
       next_retry_at: now,
       updated_at: now,
       completed_at: null,
-    });
+    }, current);
   }
 
   async complete(
@@ -137,7 +155,7 @@ export class AnalyticsExecutionRepository {
       retry_workflow_id: undefined,
       next_retry_at: undefined,
       error_class: undefined,
-    });
+    }, current);
   }
 
   async fail(executionId: string, error: unknown, expectedWorkflowId?: string, now = Date.now()): Promise<void> {
@@ -151,25 +169,51 @@ export class AnalyticsExecutionRepository {
       completed_at: delay === undefined ? now : null,
       ...(delay === undefined ? { next_retry_at: undefined } : { next_retry_at: now + delay }),
       error_class: error instanceof Error && error.name ? error.name.slice(0, 80) : "Error",
-    });
+    }, current);
   }
 
+  /** Lists recoverable executions only; completed and exhausted history stays in the ledger. */
   async list(limit = 1000): Promise<AnalyticsExecutionRecord[]> {
-    const records = await this.storage.list<string>({ prefix: PREFIX, limit: Math.max(1, Math.min(1000, limit)) });
-    const parsed: AnalyticsExecutionRecord[] = [];
-    for (const raw of records.values()) {
+    const index = await this.storage.list<string>({
+      prefix: RECOVERY_PREFIX,
+      limit: Math.max(1, Math.min(1000, limit)),
+    });
+    const executionIds: string[] = [];
+    for (const raw of index.values()) {
       if (typeof raw !== "string") continue;
       try {
-        const value: unknown = JSON.parse(raw);
-        if (validRecord(value)) parsed.push(value);
+        const marker = JSON.parse(raw) as { execution_id?: unknown };
+        if (typeof marker.execution_id === "string") executionIds.push(marker.execution_id);
       } catch {
-        // A malformed operational record is skipped; it cannot block bounded recovery.
+        // A malformed index entry is skipped; it cannot block bounded recovery.
       }
     }
-    return parsed.sort((a, b) => a.updated_at - b.updated_at || a.execution_id.localeCompare(b.execution_id));
+    const records = await Promise.all(executionIds.map((id) => this.get(id)));
+    return records.filter((record): record is AnalyticsExecutionRecord =>
+      record !== null && recoveryDueAt(record) !== null,
+    ).sort((a, b) =>
+      recoveryDueAt(a)! - recoveryDueAt(b)! || a.execution_id.localeCompare(b.execution_id),
+    );
   }
 
-  private async write(record: AnalyticsExecutionRecord): Promise<void> {
-    await this.storage.put(AnalyticsExecutionRepository.key(record.execution_id), JSON.stringify(record));
+  private async write(record: AnalyticsExecutionRecord, previous?: AnalyticsExecutionRecord): Promise<void> {
+    const previousIndexKey = previous ? recoveryKey(previous) : null;
+    const nextIndexKey = recoveryKey(record);
+    const entries: Array<readonly [string, string]> = [
+      [AnalyticsExecutionRepository.key(record.execution_id), JSON.stringify(record)],
+    ];
+    if (nextIndexKey) {
+      entries.push([nextIndexKey, JSON.stringify({ execution_id: record.execution_id })]);
+    }
+    const deletes = previousIndexKey && previousIndexKey !== nextIndexKey ? [previousIndexKey] : [];
+    if (this.storage.putMany) {
+      // D1 batches keep the primary ledger and recovery index transactionally consistent.
+      await this.storage.putMany(entries, deletes);
+      return;
+    }
+    // Isolated test adapters may not implement batching; production D1 always does.
+    await this.storage.put(entries[0][0], entries[0][1]);
+    for (const key of deletes) await this.storage.delete(key);
+    if (nextIndexKey) await this.storage.put(nextIndexKey, entries[1][1]);
   }
 }
