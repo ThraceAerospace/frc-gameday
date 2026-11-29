@@ -63,3 +63,17 @@ test("event analytics recovery registry resets a stale cursor without losing the
   assert.equal(store.calls[0].cursor, "registry/runtime-events/2026zzz.json");
   assert.equal(store.calls[1].cursor, undefined);
 });
+
+test("event analytics recovery registry clears a stale cursor when the registry is empty", async () => {
+  const store = createStore([]);
+  const cursorKey = "system/event-analytics-recovery-cursors/2026.json";
+  store.records.set(cursorKey, JSON.stringify({
+    year: 2026,
+    cursor: "registry/runtime-events/2026removed.json",
+    updated_at: 500,
+  }));
+
+  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 1), []);
+  assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, null);
+  assert.equal(store.calls.length, 2);
+});
