@@ -69,16 +69,17 @@ class D1RecordRepository implements D1RecordStorage {
       .bind(key, recordTypeForKey(key), serialized, now, now).run();
   }
 
-  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number } = {}): Promise<Map<string, T>> {
+  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
     const prefix = options.prefix ?? "";
     const limit = Math.max(1, Math.min(1001, options.limit ?? 1000));
     const cursor = options.startAfter ?? "";
     const endBefore = options.endBefore;
+    const order = options.descending ? "DESC" : "ASC";
     const upperBound = prefix ? prefixSuccessor(prefix) : undefined;
     const query = prefix && upperBound && endBefore
       ? `SELECT record_key, value_json FROM ${this.table}
         WHERE record_key >= ? AND record_key < ? AND record_key < ? AND record_key > ?
-        ORDER BY record_key LIMIT ?`
+        ORDER BY record_key ${order} LIMIT ?`
       : upperBound
         ? `SELECT record_key, value_json FROM ${this.table}
           WHERE record_key >= ? AND record_key < ? AND record_key > ?
@@ -175,7 +176,7 @@ export class D1RecordStore implements D1RecordStorage {
 
   delete(key: string): Promise<boolean> { return this.repository(key).delete(key); }
 
-  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number } = {}): Promise<Map<string, T>> {
+  async list<T = unknown>(options: { prefix?: string; startAfter?: string; endBefore?: string; descending?: boolean; limit?: number } = {}): Promise<Map<string, T>> {
     const prefix = options.prefix ?? "";
     if (prefix) return this.repository(prefix).list<T>(options);
     const [discovery, system] = await Promise.all([
