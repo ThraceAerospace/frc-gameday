@@ -76,3 +76,14 @@ test("event analytics recovery registry clears a stale cursor when the registry 
   assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, null);
   assert.equal(store.calls.length, 2);
 });
+
+test("event analytics recovery registry does not write a cursor for a single-page registry", async () => {
+  const store = createStore([
+    "registry/runtime-events/2026event-a.json",
+    "registry/runtime-events/2026event-b.json",
+  ]);
+
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).length, 2);
+  assert.equal((await loadEventAnalyticsRecoveryRegistry(store, 2026, 5)).length, 2);
+  assert.equal(store.records.size, 0);
+});
