@@ -5,7 +5,6 @@ const DEFAULT_PAGE_SIZE = 1000;
 interface RecoveryCursorRecord {
   year: number;
   cursor: string | null;
-  updated_at: number;
 }
 
 /**
@@ -18,7 +17,6 @@ interface RecoveryCursorRecord {
 export async function loadEventAnalyticsRecoveryRegistry(
   store: DiscoveryServiceClient,
   year: number,
-  now: number,
   pageSize = DEFAULT_PAGE_SIZE,
 ): Promise<string[]> {
   const prefix = "registry/runtime-events/" + year;
@@ -48,11 +46,10 @@ export async function loadEventAnalyticsRecoveryRegistry(
   }
 
   const nextCursor = result.truncated ? result.cursor! : null;
-  if (result.keys.length > 0 || storedCursor !== (nextCursor ?? undefined)) {
+  if (storedCursor !== (nextCursor ?? undefined)) {
     await store.put(cursorKey, JSON.stringify({
       year,
       cursor: nextCursor,
-      updated_at: now,
     } satisfies RecoveryCursorRecord));
   }
 
