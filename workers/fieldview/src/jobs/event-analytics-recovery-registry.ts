@@ -7,26 +7,32 @@ interface RecoveryCursorRecord {
   cursor: string | null;
 }
 
+export interface EventAnalyticsRecoveryRegistryPage {
+  keys: string[];
+  hasMore: boolean;
+  previousCursor: string | null;
+  nextCursor: string | null;
+}
+
 /**
  * Read one rotating page of the current-season EventRuntime registry.
  *
- * The durable keyset cursor avoids re-reading the entire season registry on
- * every coordinator invocation. Reaching the end wraps the next invocation
- * back to the beginning, so newly registered and older events remain covered.
+ * Cursor advancement is deliberately separate: the coordinator commits the
+ * next cursor only after every analytics-state check in this page succeeds.
  */
 export async function loadEventAnalyticsRecoveryRegistry(
   store: DiscoveryServiceClient,
   year: number,
   pageSize = DEFAULT_PAGE_SIZE,
-): Promise<{ keys: string[]; hasMore: boolean }> {
+): Promise<EventAnalyticsRecoveryRegistryPage> {
   const prefix = "registry/runtime-events/" + year;
   const cursorKey = "system/event-analytics-recovery-cursors/" + year + ".json";
   const stored = await store.get<RecoveryCursorRecord>(cursorKey);
   const storedCursor = stored && stored.year === year &&
     typeof stored.cursor === "string" && stored.cursor.startsWith(prefix)
     ? stored.cursor
-    : undefined;
-  let cursor = storedCursor;
+    : null;
+  let cursor = storedCursor ?? undefined;
 
   let result = await store.list({
     prefix,
@@ -45,13 +51,37 @@ export async function loadEventAnalyticsRecoveryRegistry(
     throw new Error("Event analytics recovery registry pagination lost its cursor");
   }
 
-  const nextCursor = result.truncated ? result.cursor! : null;
-  if (storedCursor !== (nextCursor ?? undefined)) {
-    await store.put(cursorKey, JSON.stringify({
-      year,
-      cursor: nextCursor,
-    } satisfies RecoveryCursorRecord));
-  }
+  return {
+    keys: result.keys,
+    hasMore: result.truncated,
+    previousCursor: storedCursor,
+    nextCursor: result.truncated ? result.cursor! : null,
+  };
+}
 
-  return { keys: result.keys, hasMore: result.truncated };
+/** Commit a page cursor only if no other coordinator invocation has advanced it. */
+export async function commitEventAnalyticsRecoveryRegistryCursor(
+  store: DiscoveryServiceClient,
+  year: number,
+  previousCursor: string | null,
+  nextCursor: string | null,
+): Promise<void> {
+  if (previousCursor === nextCursor) return;
+
+  const prefix = "registry/runtime-events/" + year;
+  const cursorKey = "system/event-analytics-recovery-cursors/" + year + ".json";
+  const current = await store.get<RecoveryCursorRecord>(cursorKey);
+  const currentCursor = current && current.year === year &&
+    (current.cursor === null ||
+      (typeof current.cursor === "string" && current.cursor.startsWith(prefix)))
+    ? current.cursor
+    : null;
+
+  // Another invocation already moved the cursor. Never overwrite its progress.
+  if (currentCursor !== previousCursor || currentCursor === nextCursor) return;
+
+  await store.put(cursorKey, JSON.stringify({
+    year,
+    cursor: nextCursor,
+  } satisfies RecoveryCursorRecord));
 }
