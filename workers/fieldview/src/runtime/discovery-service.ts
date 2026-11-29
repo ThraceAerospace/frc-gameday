@@ -4,6 +4,12 @@ import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 const MAX_LIST_LIMIT = 1000;
 
+function needsPreviousRecord(key: string): boolean {
+  return /^discovery\\/teams\\/\\d{4}\\.json$/.test(key) ||
+    /^discovery\\/events\\/\\d{4}\\.json$/.test(key) ||
+    /^admin\\/coverage-audits\\/\\d{4}\\.json$/.test(key);
+}
+
 /** System-wide TBA discovery and catalog owner; entity-scoped canonical state remains runtime-owned. */
 export class DiscoveryService {
   private readonly storage: D1RecordStorage;
@@ -62,7 +68,8 @@ export class DiscoveryService {
     entries: ReadonlyArray<readonly [string, string]>,
     deletes: ReadonlyArray<string> = [],
   ): Promise<void> {
-    const previous = await Promise.all(entries.map(([key]) => this.storage.get<string>(key)));
+    const previous = await Promise.all(entries.map(([key]) =>
+      needsPreviousRecord(key) ? this.storage.get<string>(key) : Promise.resolve(undefined)));
     if (this.storage.putMany) {
       await this.storage.putMany(entries, deletes);
     } else {
@@ -85,7 +92,7 @@ export class DiscoveryService {
     if (!key || key.length > 1024) throw new Error("Invalid discovery record key");
     if (new TextEncoder().encode(value).byteLength > 7_000_000) throw new Error("Discovery record exceeds the 7 MB safety limit");
     JSON.parse(value);
-    const previous = await this.storage.get<string>(key);
+    const previous = needsPreviousRecord(key) ? await this.storage.get<string>(key) : undefined;
     await this.storage.put(key, value);
     await this.pruneSupersededRecord(key, previous, value);
   }
