@@ -51,6 +51,7 @@ export interface RuntimeEnvironment {
     put<T = unknown>(key: string, value: T): Promise<void>;
     list<T = unknown>(options?: { prefix?: string; startAfter?: string; limit?: number }): Promise<Map<string, T>>;
     delete(key: string): Promise<boolean>;
+    putMany?(entries: ReadonlyArray<readonly [string, string]>, deletes?: ReadonlyArray<string>): Promise<void>;
   };
   /** Environment-specific KV namespace for non-authoritative projections. */
   KV_BINDING?: KVNamespaceLike;
