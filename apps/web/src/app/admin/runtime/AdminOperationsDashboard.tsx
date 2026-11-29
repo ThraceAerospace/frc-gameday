@@ -600,8 +600,8 @@ export default function AdminOperationsDashboard() {
           <h3 className="text-lg font-bold">2. Populate canonical data</h3>
           <p className="mt-1 text-xs leading-5 text-[var(--fv-muted)]">Directory discovery publishes the searchable inventory. Team and event readiness are dispatched separately after discovery and create runtime identities as needed.</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-[var(--fv-surface)] p-3"><p className="text-[10px] uppercase tracking-wide text-[var(--fv-muted)]">Events discovered</p><p className="mt-1 text-2xl font-bold">{overview?.current_season?.event_count ?? (seasonPreview?.events ?? "—")}</p></div>
-            <div className="rounded-xl bg-[var(--fv-surface)] p-3"><p className="text-[10px] uppercase tracking-wide text-[var(--fv-muted)]">Teams discovered</p><p className="mt-1 text-2xl font-bold">{overview?.current_season?.team_count ?? seasonPreview?.teams ?? "—"}</p></div>
+            <div className="rounded-xl bg-[var(--fv-surface)] p-3"><p className="text-[10px] uppercase tracking-wide text-[var(--fv-muted)]">Events discovered</p><p className="mt-1 text-2xl font-bold">{seasonPreview?.events ?? overview?.current_season?.event_count ?? "—"}</p></div>
+            <div className="rounded-xl bg-[var(--fv-surface)] p-3"><p className="text-[10px] uppercase tracking-wide text-[var(--fv-muted)]">Teams discovered</p><p className="mt-1 text-2xl font-bold">{seasonPreview?.teams ?? overview?.current_season?.team_count ?? "—"}</p></div>
           </div>
           <p className="mt-3 text-xs text-[var(--fv-muted)]">Selected ingestion season: <strong>{year || "not selected"}</strong></p>
           <button disabled={busy || !year} onClick={() => { setTab("home"); void previewSeasonIngest(); }} className="mt-4 rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm font-semibold disabled:opacity-40">Preview season readiness</button>
