@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadEventAnalyticsRecoveryRegistry } from "../../src/jobs/event-analytics-recovery-registry.ts";
+
+function createStore(keys) {
+  const records = new Map();
+  const calls = [];
+  return {
+    records,
+    calls,
+    async get(key) {
+      const value = records.get(key);
+      return value === undefined ? null : JSON.parse(value);
+    },
+    async put(key, value) {
+      records.set(key, value);
+    },
+    async list({ prefix = "", cursor, limit = 1000 } = {}) {
+      calls.push({ prefix, cursor, limit });
+      const all = keys.filter((key) => key.startsWith(prefix) && (!cursor || key > cursor)).sort();
+      const page = all.slice(0, limit);
+      return {
+        keys: page,
+        truncated: all.length > limit,
+        ...(all.length > limit && page.length ? { cursor: page[page.length - 1] } : {}),
+      };
+    },
+  };
+}
+
+test("event analytics recovery registry advances a bounded cursor and wraps at the end", async () => {
+  const keys = Array.from({ length: 5 }, (_, index) =>
+    "registry/runtime-events/2026event" + index + ".json");
+  const store = createStore(keys);
+  const read = () => loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 2);
+
+  assert.deepEqual(await read(), keys.slice(0, 2));
+  assert.deepEqual(await read(), keys.slice(2, 4));
+  assert.deepEqual(await read(), keys.slice(4));
+  assert.deepEqual(await read(), keys.slice(0, 2));
+
+  const cursorKey = "system/event-analytics-recovery-cursors/2026.json";
+  assert.equal(JSON.parse(store.records.get(cursorKey)).cursor, keys[1]);
+  assert.equal(store.calls.length, 4);
+  assert.ok(store.calls.every((call) => call.limit === 2));
+});
+
+test("event analytics recovery registry resets a stale cursor without losing the first page", async () => {
+  const keys = [
+    "registry/runtime-events/2026event-a.json",
+    "registry/runtime-events/2026event-b.json",
+  ];
+  const store = createStore(keys);
+  const cursorKey = "system/event-analytics-recovery-cursors/2026.json";
+  store.records.set(cursorKey, JSON.stringify({
+    year: 2026,
+    cursor: "registry/runtime-events/2026zzz.json",
+    updated_at: 500,
+  }));
+
+  assert.deepEqual(await loadEventAnalyticsRecoveryRegistry(store, 2026, 1000, 1), keys.slice(0, 1));
+  assert.equal(store.calls.length, 2);
+  assert.equal(store.calls[0].cursor, "registry/runtime-events/2026zzz.json");
+  assert.equal(store.calls[1].cursor, undefined);
+});
