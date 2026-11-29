@@ -68,6 +68,34 @@ test("ordinary discovery page writes skip the previous-value read", async () => 
   assert.deepEqual(JSON.parse(state.values.get("discovery/team-pages/2026/300/0.json")), ["frc3461"]);
 });
 
+test("unchanged event catalog refresh reuses the manifest read for pruning", async () => {
+  const state = createState();
+  const key = "discovery/events/2026.json";
+  await state.storage.put(key, JSON.stringify({
+    year: 2026, events: [{ key: "2026test" }], chunkCount: 1, chunkSize: 25,
+    etag: '"events-v1"', updatedAt: 200, checkedAt: 100,
+  }));
+  state.getCalls.length = 0;
+  const store = new DiscoveryService(state.storage, {
+    TBA_API_KEY: "test-key",
+    fetcher: async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      assert.equal(request.headers.get("If-None-Match"), '"events-v1"');
+      return new Response(null, { status: 304 });
+    },
+  });
+  const response = await store.fetch(new Request("https://store/catalog/discover-event-directory", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ year: 2026 }),
+  }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(state.getCalls, [key], "the precondition read must also supply the prior manifest to pruning");
+  assert.deepEqual(JSON.parse(state.values.get("registry/events/2026.json")), ["2026test"]);
+  const refreshed = JSON.parse(state.values.get(key));
+  assert.equal(refreshed.updatedAt, 200);
+  assert.ok(refreshed.checkedAt >= 100);
+});
+
 test("publishing a new team generation removes superseded team pages", async () => {
   const state = createState();
   await state.storage.put("discovery/team-pages/2026/100/0.json", "[]");
