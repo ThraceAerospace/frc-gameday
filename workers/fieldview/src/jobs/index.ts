@@ -944,27 +944,32 @@ export default {
         });
       }
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") ?? 25) || 25));
-      const page = await store.list({ prefix: `admin/workflow-runs/index/${type}/`, limit, descending: true });
-      const entries = page.keys;
-      const runs = (await mapWithConcurrency(entries, 5, async (entry) => {
-        const object = await store.get<Record<string, unknown>>(entry);
-        if (!object) return null;
-        const indexRecord = object ?? {};
+      const page = await store.list({
+        prefix: `admin/workflow-runs/index/${type}/`,
+        limit,
+        descending: true,
+        includeValues: true,
+      });
+      const entries = page.records ?? [];
+      const runs = (await mapWithConcurrency(entries, 5, async ({ key, value }) => {
+        const indexRecord = value && typeof value === "object" && !Array.isArray(value)
+          ? value as Record<string, unknown>
+          : {};
         const id = typeof indexRecord.workflow_id === "string" ? indexRecord.workflow_id : "";
-        const recordObject = id ? await store.get<Record<string, unknown>>(`admin/workflow-runs/${type}/${id}/record.json`) : null;
-        let record = recordObject ?? {};
-        if (id && ["running", "queued"].includes(String(record.status))) {
+        let record = indexRecord;
+        if (id && ["running", "queued"].includes(String(indexRecord.status))) {
           try {
             const binding = type === "event-readiness" ? env.EVENT_SEASON_READINESS : env.TEAM_SEASON_READINESS;
             const workflowStatus = (await binding.get(id).then((instance) => instance.status())).status;
-            if (workflowStatus === "errored" || workflowStatus === "terminated") {
-              record = { ...record, status: workflowStatus === "errored" ? "failed" : "cancelled",
-                updated_at: Date.now(), completed_at: Date.now(),
-                ...(workflowStatus === "errored" ? { error: "Cloudflare Workflow execution failed; inspect the Workflow instance for details." } : {}) };
-              await store.put(`admin/workflow-runs/${type}/${id}/record.json`, JSON.stringify(record));
+            if (["complete", "completed", "errored", "terminated"].includes(workflowStatus)) {
+              const status = workflowStatus === "errored" ? "failed"
+                : workflowStatus === "terminated" ? "cancelled" : "completed";
+              record = { ...indexRecord, status, updated_at: Date.now(),
+                completed_at: indexRecord.completed_at ?? Date.now() };
+              await store.put(key, JSON.stringify(record));
             }
             record = { ...record, workflow_status: workflowStatus };
-          } catch { /* Retain the durable run record if the Workflow status API is temporarily unavailable. */ }
+          } catch { /* Retain the durable index record if the Workflow status API is temporarily unavailable. */ }
         }
         return { ...indexRecord, ...record };
       })).filter((run): run is Record<string, unknown> => run !== null);
