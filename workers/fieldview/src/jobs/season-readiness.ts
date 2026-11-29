@@ -39,7 +39,7 @@ async function ensureRegistered(
   if (!namespace) throw new Error(kind + " runtime namespace is unavailable");
   const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
   const store = createDiscoveryServiceClient(env);
-  const registered = new Set(await step.do(kind + "-read-runtime-registration-markers", async () => {
+  const registered = new Set(await step.do(kind + "-read-runtime-registration-markers-exact", async () => {
     const results = await Promise.all(keys.map(async (key) => {
       try {
         return await store.get(prefix + key + ".json") !== null ? key : null;
