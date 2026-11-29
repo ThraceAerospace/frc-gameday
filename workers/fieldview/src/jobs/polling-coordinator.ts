@@ -10,7 +10,7 @@ import { selectThisWeekEvents, selectPollingCandidates, selectBudgetedKeys, sele
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
 import { utcProjectionWeekWindow } from "./weekly-projection.ts";
 import { AnalyticsExecutionRepository } from "./analytics-executions.ts";
-import { loadEventAnalyticsRecoveryRegistry } from "./event-analytics-recovery-registry.ts";
+import { commitEventAnalyticsRecoveryRegistryCursor, loadEventAnalyticsRecoveryRegistry } from "./event-analytics-recovery-registry.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
 type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow; EVENT_SEASON_READINESS?: Workflow };
@@ -656,6 +656,17 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       );
       eventAnalyticsRecoveryChecksProcessed += analyticsStates.filter((item) => !item.failed).length;
       eventAnalyticsRecoveryChecksFailed += analyticsStates.filter((item) => item.failed).length;
+      if (analyticsStates.every((item) => !item.failed)) {
+        await step.do("advance-event-analytics-recovery-registry-cursor", async () => {
+          await commitEventAnalyticsRecoveryRegistryCursor(
+            store(),
+            discovery.year,
+            eventRegistryPage.previousCursor,
+            eventRegistryPage.nextCursor,
+          );
+          return { advanced: eventRegistryPage.previousCursor !== eventRegistryPage.nextCursor };
+        });
+      }
       for (const item of analyticsStates) {
         if (!item.due || !item.revisionPart) continue;
         const previous = eventAnalyticsRequests.get(item.eventKey);
