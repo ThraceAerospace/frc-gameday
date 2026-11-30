@@ -102,18 +102,26 @@ test("team season analytics refresh dispatch calls only the explicit TeamRuntime
 
 test("event snapshot dispatch is a read-only GET to the published EventState projection", async () => {
   let captured;
+  const markers = new Map();
   const env = {
     RUNTIME_ADMIN_TOKEN: "test-token",
     EVENT_RUNTIME: namespace(async (request, id) => {
       captured = { id, method: request.method, url: new URL(request.url) };
       return Response.json({ event_key: "2026rikin", teams: [{ key: "frc10063" }] });
     }),
+    DISCOVERY_STORAGE: {
+      async get(key) { return markers.get(key); },
+      async put(key, value) { markers.set(key, value); },
+      async list() { return new Map(); },
+      async delete(key) { return markers.delete(key); },
+    },
   };
   const response = await dispatchRuntime(env, "event", "2026rikin", "snapshot", {}, 2026);
   assert.equal(response.status, 200);
   assert.equal(captured.id, "2026rikin");
   assert.equal(captured.method, "GET");
   assert.equal(captured.url.pathname, "/snapshot");
+  assert.equal(markers.size, 0, "read-only snapshot dispatch must not write runtime registry markers");
 });
 
 test("readiness dispatch sends inspection-only requests to both runtime types", async () => {
