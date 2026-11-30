@@ -163,7 +163,7 @@ export default function AdminOperationsDashboard() {
   }, []);
 
   const loadInventory = useCallback(async (nextCursor: string | null = null) => {
-    if (!authenticated) return;
+    if (!authenticated || !Number.isInteger(year) || year < 1992 || year > 2200) return;
     setLoading(true);
     try {
       const params = new URLSearchParams({ inventory: kind, q: query, limit: "50", year: String(year) });
@@ -192,7 +192,7 @@ export default function AdminOperationsDashboard() {
   }, [requestHeaders, year]);
 
   const loadCoverageAudit = useCallback(async (targetYear = year) => {
-    if (!authenticated) return;
+    if (!authenticated || !Number.isInteger(targetYear) || targetYear < 1992 || targetYear > 2200) return;
     try {
       const response = await fetch("/internal/admin/proxy?coverageAudit=" + targetYear, { headers: requestHeaders, cache: "no-store" });
       const body = await response.json();
@@ -231,7 +231,7 @@ export default function AdminOperationsDashboard() {
   }, [authenticated, requestHeaders]);
 
   const loadDiscoveryJob = useCallback(async (targetYear = year) => {
-    if (!authenticated) return;
+    if (!authenticated || !Number.isInteger(targetYear) || targetYear < 1992 || targetYear > 2200) return;
     try {
       const params = new URLSearchParams({ discoveryJob: String(targetYear) });
       const response = await fetch("/internal/admin/proxy?" + params, { headers: requestHeaders, cache: "no-store" });
@@ -374,6 +374,7 @@ export default function AdminOperationsDashboard() {
 
   useEffect(() => {
     if (!authenticated || selected) return;
+    void refresh(true);
     const timer = window.setInterval(() => void refresh(true), 60_000);
     return () => window.clearInterval(timer);
   }, [authenticated, refresh, selected]);
