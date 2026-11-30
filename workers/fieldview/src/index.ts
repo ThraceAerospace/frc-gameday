@@ -15,6 +15,7 @@ type RuntimeWorkerEnvironment = RuntimeEnvironment & JobsEnvironment;
  */
 export default {
   scheduled(controller: { scheduledTime: number; cron?: string }, env: RuntimeWorkerEnvironment, context: { waitUntil(promise: Promise<unknown>): void }): void {
+    if (env.FIELDVIEW_PREVIEW_MODE === "read-only") return;
     const scheduledAt = controller.scheduledTime;
     if (controller.cron === "0 16 * * 1") {
       if (!env.WEEKLY_EVENT_PROJECTION) {
