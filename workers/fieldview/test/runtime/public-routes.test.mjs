@@ -580,7 +580,7 @@ test("public event analytics route exposes the persisted analytics publication",
   );
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
-  assert.equal(response.headers.get("Access-Control-Expose-Headers"), "X-FieldView-Snapshot-Version, X-FieldView-Analytics-Version");
+  assert.equal(response.headers.get("Access-Control-Expose-Headers"), "ETag, X-FieldView-Snapshot-Version, X-FieldView-Analytics-Version");
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.equal((await response.json()).ok, true);
   const forwarded = calls.find((call) => call.operation === "fetch");
