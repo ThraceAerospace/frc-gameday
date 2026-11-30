@@ -668,6 +668,32 @@ test("TeamRuntime season analytics GET is read-only and explicit refresh persist
   assert.deepEqual(await afterEviction.json(), publishedResult);
   assert.equal(providerCalls, 0);
   assert.equal(eventRuntimeCalls, 0);
+
+  // A source revision that changes while the aggregate is being built must
+  // prevent the stale result from replacing the last committed publication.
+  const cacheKey = "team-season-analytics:" + year;
+  const previousPublication = storage.values.get(cacheKey);
+  storage.values.set("team-event-revision:" + eventKey, 2);
+  const originalGet = storage.get.bind(storage);
+  let raced = false;
+  storage.get = async (key) => {
+    const value = await originalGet(key);
+    if (key === "team-event-state:" + eventKey + ":inputs" && !raced) {
+      raced = true;
+      storage.values.set("team-event-revision:" + eventKey, 3);
+    }
+    return value;
+  };
+  const racingRuntime = new TeamRuntime({ storage }, env(async () => {
+    throw new Error("revision validation must not fetch providers");
+  }), teamKey);
+  const racingRefresh = await racingRuntime.fetch(new Request(
+    "https://team-runtime/season-analytics/refresh?year=" + year,
+    { method: "POST", headers: { Authorization: "Bearer admin", "X-FieldView-Team-Key": teamKey } },
+  ));
+  assert.equal(racingRefresh.status, 409);
+  assert.equal(storage.values.get(cacheKey), previousPublication,
+    "a stale build cannot overwrite the last committed analytics publication");
 });
 
 
