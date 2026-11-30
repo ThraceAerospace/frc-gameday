@@ -42,3 +42,11 @@ test("event-wide Team Investigation rebuild is a durable runtime admin job", () 
   assert.match(jobsSource, /"team-season-analytics"/);
   assert.match(jobsSource, /operation === "team-season-analytics"/);
 });
+
+test("rebuilt admin dashboard does not expose retired alarm-task compatibility controls", () => {
+  assert.doesNotMatch(dashboardSource, /legacy task|polling/i);
+  assert.match(dashboardSource, /Overview/);
+  assert.match(dashboardSource, /Runtime directory/);
+  assert.match(dashboardSource, /Season workflows/);
+  assert.match(dashboardSource, /Realtime multiplexer/);
+});
