@@ -4,6 +4,7 @@ import test from "node:test";
 
 const runtimeSource = await readFile(new URL("../../src/runtime/index.ts", import.meta.url), "utf8");
 const dashboardSource = await readFile(new URL("../../../../apps/web/src/app/admin/runtime/AdminOperationsDashboard.tsx", import.meta.url), "utf8");
+const jobsSource = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
 
 test("admin overview reads only current-season discovery manifests for inventory counts", () => {
   const routeStart = runtimeSource.indexOf('if (url.pathname === "/internal/admin/overview"');
@@ -32,4 +33,12 @@ test("Team Investigation cache rebuild is an explicit supported admin operation"
   assert.match(dashboardSource, /seasonAnalytics: eventKey/);
   assert.match(runtimeSource, /internal\/admin\/team-season-analytics/);
   assert.match(runtimeSource, /team-season-analytics/);
+});
+
+test("event-wide Team Investigation rebuild is a durable runtime admin job", () => {
+  assert.match(runtimeSource, /body\.kind==="event"&&body\.action==="season-analytics-refresh-teams"/);
+  assert.match(runtimeSource, /operation: "team-season-analytics"/);
+  assert.match(runtimeSource, /seasonAnalytics\?"/);
+  assert.match(jobsSource, /"team-season-analytics"/);
+  assert.match(jobsSource, /operation === "team-season-analytics"/);
 });
