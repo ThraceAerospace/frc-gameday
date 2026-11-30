@@ -993,6 +993,10 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         if (!/^[0-9]{4}[a-zA-Z0-9_-]+$/.test(eventKey)) {
           return Response.json({ error: "Invalid event key" }, { status: 400 });
         }
+        const discovery = createDiscoveryServiceClient(env);
+        const runtimeMarker = discovery ? await discovery.get(`registry/runtime-teams/${canonicalTeamKey}.json`) : null;
+        if (!runtimeMarker) return Response.json({ error: "Team state is not ready" }, { status: 404 });
+        if (!env.TEAM_RUNTIME) return Response.json({ error: "Team runtime is not bound" }, { status: 503 });
         const stub = env.TEAM_RUNTIME.get(env.TEAM_RUNTIME.idFromName(canonicalTeamKey));
         const response = await stub.fetch(new Request("https://team-runtime/event-state" + url.search, {
           method: "GET",
