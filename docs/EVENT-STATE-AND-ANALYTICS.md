@@ -24,10 +24,10 @@ The browser performs an HTTP snapshot read before opening the shared Multiplexer
 
 - Event snapshot notifications carry the updated EventState data.
 - Team-event updates carry the changed patch/data and its owning scope.
-- Analytics notifications carry the committed analytics publication.
 - Messages include identity and ordering/revision metadata so the SharedWorker can reject duplicates or out-of-order updates.
 - A revision-only invalidation is not a valid update.
-- The SharedWorker applies data-bearing messages to its in-memory cache and fans them out to subscribed clients.
+- The SharedWorker applies event and team data-bearing messages to its in-memory cache and fans them out to subscribed clients.
+- Analytics views read the committed EventRuntime analytics publication over HTTP (`GET /events/{eventKey}/analytics`) and refresh it only on page load or explicit user refresh. They do not subscribe to the Multiplexer or open a WSS connection solely for analytics.
 - Notifications, acknowledgements, gaps, disconnects, and reconnects never cause a hidden HTTP snapshot or analytics refetch. Reconnect restores subscriptions only.
 
 A new page/client read or an explicit user refresh may request another HTTP snapshot. The browser does not persist normalized snapshots in IndexedDB.
