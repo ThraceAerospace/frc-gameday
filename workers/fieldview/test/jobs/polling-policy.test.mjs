@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectPollingCandidates, selectBudgetedKeys, selectBudgetedItems, isEventAnalyticsRecoveryDue } from "../../src/jobs/polling-policy.ts";
+import { selectPollingCandidates, selectThisWeekEvents, selectBudgetedKeys, selectBudgetedItems, isEventAnalyticsRecoveryDue } from "../../src/jobs/polling-policy.ts";
 
 const now = Date.parse("2026-11-24T18:00:00Z");
 const events = [
@@ -123,4 +123,14 @@ test("initial event acquisition excludes entities already handled by active poll
     discovered, Date.parse("2026-11-26T12:00:00Z"), 2, 0, new Set(["2026a"]),
   );
   assert.deepEqual(selected.map((item) => item.key), ["2026b", "2026c"]);
+});
+
+
+test("returns no polling candidates when every projected event is completed or expired", () => {
+  const current = Date.parse("2026-11-30T12:00:00Z");
+  const noEligibleEvents = [
+    { key: "2026completed", start_date: "2026-11-20", end_date: "2026-11-22", timezone: "UTC" },
+    { key: "2026expired", start_date: "2026-11-01", end_date: "2026-11-02", timezone: "UTC" },
+  ];
+  assert.deepEqual(selectThisWeekEvents(noEligibleEvents, current), []);
 });
