@@ -449,6 +449,25 @@ export class EventAnalyticsWorkflow extends WorkflowEntrypoint<EventAnalyticsEnv
         " publication acknowledgement returned HTTP " + failedAcknowledgement.status);
     }
 
+    // Event-level publication and acknowledgement invalidate each team's
+    // season aggregate. Rebuild it only after every result is acknowledged so
+    // Team Investigation can remain a read-only consumer of the published cache.
+    const seasonAnalyticsOutcomes = await step.do("publish-team-season-analytics", {
+      retries: { limit: 3, delay: "10 seconds", backoff: "exponential" },
+    }, async () => mapLimit(teamResults, 6, async (result) => {
+      const response = await teamNamespace.get(teamNamespace.idFromName(result.team_key)).fetch(
+        new Request("https://team-runtime/season-analytics/refresh?year=" + year, {
+          method: "POST",
+          headers: headers(this.env, "X-FieldView-Team-Key", result.team_key),
+        }),
+      );
+      if (!response.ok) {
+        throw new Error("TeamRuntime " + result.team_key +
+          " season analytics publication returned HTTP " + response.status);
+      }
+      return { team_key: result.team_key, status: response.status };
+    }));
+
     return {
       event_key: eventKey,
       event_source_revision: eventInput.event_source_revision,
@@ -457,6 +476,7 @@ export class EventAnalyticsWorkflow extends WorkflowEntrypoint<EventAnalyticsEnv
       retained_team_result_count: teamResults.length - recalculated.length,
       published_team_result_count: teamResults.length,
       acknowledged_team_result_count: acknowledgementOutcomes.length,
+      season_analytics_published_team_count: seasonAnalyticsOutcomes.length,
       event_publication: publicationResult.body,
     };
   }
