@@ -55,6 +55,8 @@ export interface RuntimeEnvironment {
   };
   /** Environment-specific KV namespace for non-authoritative projections. */
   KV_BINDING?: KVNamespaceLike;
+  /** Worker Preview mode; "read-only" disables all admin mutations and Workflow dispatch. */
+  FIELDVIEW_PREVIEW_MODE?: string;
   TBA_API_KEY: string;
   /** Official Statbotics API when available; currently the configured testing mirror is retained while official service is unavailable. */
   STATBOTICS_API_BASE_URL?: string;
