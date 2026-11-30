@@ -44,7 +44,7 @@ test("team season analytics recovery uses the published event roster and explici
   const end = source.indexOf("private async ingestSeason(", start);
   assert.ok(start >= 0 && end > start, "the durable recovery operation must exist");
   const operation = source.slice(start, end);
-  assert.match(operation, /dispatch\(this\.env, "event", eventKey, "state"/);
+  assert.match(operation, /dispatch\(this\.env, "event", eventKey, "snapshot"/);
   assert.match(operation, /state\.teams/);
   assert.match(operation, /dispatch\(this\.env, "team", teamKey, "season-analytics-refresh"/);
   assert.match(operation, /rebuild-team-season-analytics-/);
