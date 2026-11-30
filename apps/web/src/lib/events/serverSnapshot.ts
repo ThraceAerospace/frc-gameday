@@ -1,4 +1,4 @@
-import type { FieldViewEvent, FieldViewEventState, FieldViewTeam, FieldViewTeamState } from "@fieldview/domain";
+import type { FieldViewEvent, FieldViewEventState, FieldViewTeamState } from "@fieldview/domain";
 
 type RuntimeFetchInit = RequestInit & {
   next?: { revalidate?: number; tags?: string[] };
