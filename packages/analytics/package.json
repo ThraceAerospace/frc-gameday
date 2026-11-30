@@ -1,0 +1,29 @@
+{
+  "name": "@fieldview/analytics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./calculations": "./src/calculations.ts",
+    "./types": "./src/types.ts",
+    "./definitions": "./src/definitions.ts",
+    "./audit": "./src/audit.ts",
+    "./match-flags": "./src/match-flags.ts",
+    "./season-diagnostics": "./src/season-diagnostics.ts",
+    "./invalidation": "./src/invalidation.ts",
+    "./engine": "./src/engine.ts",
+    "./operations": "./src/operations.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@fieldview/provider-tba": "0.1.0",
+    "@fieldview/provider-statbotics": "0.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}

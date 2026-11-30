@@ -13,12 +13,15 @@
 # testing
 /coverage
 
-# next.js
+# next.js (root and workspace apps)
 /.next/
+**/.next/
 /out/
+**/out/
 
 # production
 /build
+/packages/*/dist/
 
 # misc
 .DS_Store
@@ -30,8 +33,15 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# Environment files and secrets
 .env*
+
+# Local Cloudflare Worker secrets (Wrangler loads this automatically).
+workers/fieldview/.dev.vars
+
+# Generated Cloudflare administrator assets and Tailwind output
+workers/fieldview/admin-assets/
+apps/admin-cloudflare/src/generated.css
 
 # vercel
 .vercel
@@ -39,3 +49,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Cloudflare Wrangler local state
+.wrangler/
+.secrets.production

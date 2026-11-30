@@ -1,70 +1,72 @@
 # FieldView
 
-FieldView is a data application for FIRST Robotics Competition. Its first-class web application makes competition data accessible and understandable through live event views, team/event information, and server-calculated analytics.
+FieldView is a data application for FIRST Robotics Competition. It acquires upstream competition data, stores provider resources in Cloudflare Durable Objects, derives normalized FieldView state on demand, and serves that state to web and realtime clients.
 
-The priority is trustworthy data: acquiring it, reconciling it, deriving useful information from it, and presenting it clearly.
+## Architecture at a glance
 
-## Product surfaces
+- **Web application:** Next.js in `apps/web`, hosted on Vercel. Vercel hosts the frontend; it is not a provider-data, persistence, orchestration, webhook, or realtime backend.
+- **Runtime:** one environment-neutral Cloudflare Worker named `runtime`, implemented in `workers/fieldview` and configured by its single `wrangler.toml`. Production uses top-level configuration. Branch and pull-request validation uses Cloudflare Workers Preview URLs and Preview bindings, not Wrangler named environments.
+- **Runtime ownership:** one EventRuntime Durable Object owns each event; one TeamRuntime owns each team. Each runtime owns its provider requests, validators, endpoint records, reconciliation, persistence, freshness, and publications for its scope.
+- **Durable provider data:** provider endpoint responses and acquisition metadata are the canonical durable inputs. EventState and TeamState are normalized, client-facing projections built from those records when read; they are not persisted.
+- **Initialization:** a Workflow may perform a one-time, bounded provider acquisition when a runtime is first registered/created, to ensure reliable initial hydration. After bootstrap, provider acquisition and refresh belong to the owning runtime.
+- **Reads:** public snapshot reads are read-only. They do not fetch providers, start workflows, mutate readiness, or write Durable Object storage. A cold read derives the projection from durable provider endpoint records; an optional in-memory projection cache is disposable.
+- **Orchestration:** Cloudflare Workflows own durable multi-step jobs such as discovery, first-time runtime initialization, season ingestion, analytics, and administrative operations. The Worker-level polling coordinator selects eligible runtime identities and dispatches bounded refresh commands; it does not proxy provider requests.
+- **Realtime:** clients obtain an HTTP snapshot first, then subscribe through the single Multiplexer-owned `/stream` WebSocket. Notifications carry the changed state data (or the committed analytics publication), not merely a revision/invalidation. The SharedWorker applies ordered updates in memory. Notifications, gaps, and reconnects do not trigger hidden HTTP refetches.
+- **Storage:** Durable Object SQLite owns runtime-scoped canonical provider records and runtime data. D1 owns discovery and operational/system records. KV is limited to small, non-authoritative projections and pointers. R2, Redis, and Cloudflare Queues are not part of the architecture.
+- **Webhooks:** TBA sends directly to the Worker's `/webhooks/tba` ingress. There is no Vercel relay or Redis Pub/Sub layer.
+- **Remote display:** RemoteSessionRuntime owns remote-session signaling over Durable Object WebSockets.
 
-- **Events and teams** — browse current-season events, teams, and districts.
-- **Event pages** — view event information and competition context.
-- **Gameday** — compose live event views in the Tile View / Multiview surface, including match schedules, rankings, team tracking, and webcast presentation.
-- **Insights** — inspect match predictions, event analytics, team comparisons, and evidence for human scouting review.
-- **Remote display** — control a shared viewing session from a controller and present its state on connected displays.
+## Repository layout
 
-## Current architecture
+- `apps/web` — Next.js frontend and reusable UI/domain consumers.
+- `apps/admin-cloudflare` — Cloudflare Worker admin asset build.
+- `workers/fieldview/src/runtime` — HTTP routing, Durable Objects, provider-resource ownership, snapshot projection, realtime multiplexing, webhook ingress, and remote sessions.
+- `workers/fieldview/src/jobs` — Workflows, discovery/season orchestration, polling coordination, analytics jobs, and runtime initialization.
+- `packages/domain` — canonical FieldView domain objects, normalized client-facing contracts, and domain rules.
+- `packages/providers/*` — provider clients, generated schemas, and transport-specific behavior.
+- `packages/analytics` — reusable analytics calculations independent of UI and runtime transport.
 
-### Data acquisition
+## Local development
 
-- The Blue Alliance is the authoritative source for official event schedules, match results, teams, rankings, and OPR/DPR/CCWM data.
-- TBA requests pass through `src/lib/tba/client.ts` and `src/lib/tba/service.ts`, with Redis-backed response caching, ETag validation, and upstream `Cache-Control` freshness.
-- TBA webhooks authenticate through `X-TBA-HMAC`, attempt to update existing cached match data, and publish event-scoped updates through Redis Pub/Sub and `/api/ws`. Cache coherence is not yet complete across standalone/team-scoped matches and dependent status/alliance/OPR resources; see the [application audit](docs/APPLICATION-AUDIT.md).
-- Statbotics and FRC Colors are enrichment providers behind server-side clients/services. The current Statbotics runtime host and its mismatch with the project's official-provider requirement are recorded in the [application audit](docs/APPLICATION-AUDIT.md).
-
-### Live event state
-
-The normal browser live path uses one origin-wide SharedWorker to own the event WebSocket and one `EventState` per active event. Tabs receive snapshots through MessagePorts. EventState owns event acquisition and reconciliation; its current snapshot exposes only coarse global loading/error/WebSocket-stale state rather than per-resource freshness/failure metadata. If SharedWorker is unavailable, the client uses a per-tab fallback (whose WebSocket idle teardown remains incomplete; see the audit).
-
-Remote displays consume controller-published snapshots and do not create independent event acquisition paths.
-
-### Event Analytics
-
-Event Analytics calculations and orchestration live on the server under `src/lib/insights/`. The current dashboard retrieves an `EventAnalytics` snapshot through `/api/insights/event/<event>`; that HTTP lifecycle is separate from the SharedWorker-owned EventState lifecycle. The versioned EventAnalytics envelope is an initial compatibility contract, not yet a fully provider-independent DTO.
-
-See [EVENT-STATE-AND-ANALYTICS.md](docs/EVENT-STATE-AND-ANALYTICS.md) for the current lifecycle and intended integration sequence.
-
-### Event timezone
-
-All event-related dates and times displayed by FieldView must use the event's IANA timezone. For multi-event views, each event uses its own timezone.
-
-## Development
+Install dependencies:
 
 ```bash
-npm install
+npm ci
+```
+
+Copy the Worker local variables template and start the Worker:
+
+```bash
+cp workers/fieldview/.dev.vars.example workers/fieldview/.dev.vars
+npm run dev:worker
+```
+
+Start the web application separately:
+
+```bash
 npm run dev
+```
+
+Worker secrets belong in `workers/fieldview/.dev.vars`. Frontend variables belong in the Vercel project configuration. Do not put Worker secrets in browser-visible variables or create an additional root environment file.
+
+## Validation
+
+Use the repository scripts as the source of truth:
+
+```bash
+npm run typecheck
+npm test
 npm run lint
 npm run build
 ```
 
-TBA and Statbotics types are generated from their upstream OpenAPI documents. The `predev` and `prebuild` lifecycle scripts regenerate both type sets automatically. To run either generator directly:
+Before production cutover, validate the clean Preview resource baseline, first-time runtime bootstrap, read-time projections and zero-write reads, polling, analytics, data-bearing realtime updates, webhook authentication, and remote-session signaling. Passing repository CI is necessary but does not replace deployed Preview integration testing.
 
-```bash
-npm run generate:tba-types
-npm run generate:statbotics-types
-```
+## Architecture references
 
-Do not commit secrets. The application uses environment configuration for Redis, TBA authentication/webhook verification, and optional provider/runtime overrides.
-
-There is currently no dedicated test script in `package.json`; lint/build validation and focused automated data-contract tests remain part of stabilization work.
-
-## Documentation
-
-- [Application audit](docs/APPLICATION-AUDIT.md) — verified implementation map, findings, and follow-up priorities.
-- [Architecture](docs/ARCHITECTURE.md) — current boundaries and target architecture.
-- [EventState and EventAnalytics lifecycle](docs/EVENT-STATE-AND-ANALYTICS.md) — live state, analytics acquisition, contract, and integration plan.
-- [Analytics redesign](docs/ANALYTICS-REDESIGN.md) — metric definitions, baselines, and limitations.
-- [Color system](docs/COLOR-SYSTEM.md) — brand and semantic color roles.
-- [TBA API typing](docs/TBA-TYPES.md) — generated and application-facing TBA types.
-- [Statbotics API typing](docs/STATBOTICS-TYPES.md) — generated and application-facing Statbotics types.
-
-Repository agent instructions are in [AGENTS.md](AGENTS.md). `CLAUDE.md` points to the same instructions.
+- [Architecture overview](docs/ARCHITECTURE.md)
+- [Runtime and data lifecycle](docs/development/FIELDVIEW-RUNTIME.md)
+- [Cloudflare deployment model](docs/development/CLOUDFLARE-ENVIRONMENTS.md)
+- [EventState and analytics contracts](docs/EVENT-STATE-AND-ANALYTICS.md)
+- [Architecture decisions](docs/architecture/decisions/)
+- [Production integration and cutover gate](docs/architecture/MIGRATION-PLAN.md)
