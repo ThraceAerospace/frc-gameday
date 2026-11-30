@@ -56,36 +56,6 @@ type Overview = {
   truncated: boolean;
 };
 type InventoryPage = { cursor: string | null; next_cursor: string | null; keys: string[]; year?: number; discovery_ready?: boolean };
-type SeasonIngest = {
-  year: number; status: "not_started" | "running" | "paused" | "completed" | "completed_with_errors" | "cancelled";
-  phase?: string;
-  readiness_workflows?: Array<{ kind: "team" | "event"; workflow_id: string; ok: boolean; error?: string | null }>;
-  errors?: Array<{ key: string; detail: string; at: number }>;
-  team_cursor?: number; team_total?: number; team_resource_cursor?: number; team_resources_per_team?: number;
-  event_cursor?: number; event_total?: number; event_resource_cursor?: number; event_resources_per_event?: number; team_snapshot_revision?: number; next_due_at?: number | null;
-  counts?: {
-    teams_discovered?: number; events_discovered?: number; readiness_workflows_dispatched?: number;
-    teams_complete: number; teams_partial: number; teams_failed: number;
-    event_state_complete: number; event_state_partial: number; event_state_missing: number; event_state_failed: number;
-    event_analytics_succeeded: number; event_analytics_partial: number; event_analytics_waiting: number; event_analytics_missing: number; event_analytics_failed: number;
-    event_cohort_complete: number; event_cohort_partial: number; event_cohort_discovering: number; event_cohort_missing: number;
-    requests_attempted: number; requests_succeeded: number; requests_failed: number; requests_retried: number;
-    requests_skipped: number; requests_unavailable: number; requests_deferred: number;
-  };
-  recent_errors?: Array<{ kind: string; key: string; detail: string; at: number }>;
-};
-type SeasonPreview = {
-  year: number; ready: boolean; runtime_ready?: boolean; ready_reason?: string | null; events: number; teams: number; team_pages: number;
-  event_resources_per_event?: number; team_resources_per_team?: number;
-  planned_resource_requests?: number; request_interval_ms?: number; estimated_minimum_duration_ms?: number;
-  estimate_note?: string; existing_job?: SeasonIngest | null;
-};
-type CoverageAudit = {
-  year: number; status: "not_started" | "running" | "paused" | "completed" | "stale" | "failed" | "cancelled"; discovery_ready?: boolean;
-  started_at?: number; updated_at?: number; cursor?: number; processed?: number; total?: number; remaining?: number;
-  counts?: { events_total: number; events_happened: number; events_active: number; events_upcoming: number; events_invalid_dates: number; teams_total: number; team_pages: number; event_runtime_missing: number; team_runtime_missing: number; event_state_complete: number; event_state_partial: number; event_state_stale: number; event_state_missing: number; event_state_failed: number; event_analytics_succeeded: number; event_analytics_partial: number; event_analytics_stale: number; event_analytics_waiting: number; event_analytics_missing: number; event_analytics_failed: number; event_cohort_complete: number; event_cohort_partial: number; event_cohort_discovering: number; event_cohort_missing: number; team_snapshot_complete: number; team_snapshot_partial: number; team_snapshot_missing: number; team_snapshot_failed: number; event_resources_incomplete: number; team_resources_incomplete: number; read_errors: number };
-};
-
 function Panel({ children }: { children: ReactNode }) {
   return <section className="rounded-2xl border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] p-4 sm:p-5">{children}</section>;
 }
@@ -130,9 +100,6 @@ export default function AdminOperationsDashboard() {
   const [year, setYear] = useState(0);
   const [yearInitialized, setYearInitialized] = useState(false);
   const [page, setPage] = useState<InventoryPage | null>(null);
-  const [coverageAudit, setCoverageAudit] = useState<CoverageAudit | null>(null);
-  const [seasonIngest, setSeasonIngest] = useState<SeasonIngest | null>(null);
-  const [seasonPreview, setSeasonPreview] = useState<SeasonPreview | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([]);
   const [entity, setEntity] = useState<Entity | null>(null);
@@ -142,11 +109,6 @@ export default function AdminOperationsDashboard() {
   const [discoveryJob, setDiscoveryJob] = useState<DiscoveryJob | null>(null);
   const [selected, setSelected] = useState<{ kind: Kind; key: string; year: number } | null>(null);
   const [tab, setTab] = useState<"overview" | "runtimes" | "workflows" | "system">("overview");
-  const [bootstrapMode, setBootstrapMode] = useState<"current" | "historical">("current");
-  const [bootstrapYear, setBootstrapYear] = useState("");
-  const [seedKind, setSeedKind] = useState<Kind>("event");
-  const [seedKey, setSeedKey] = useState("");
-  const [seedYear, setSeedYear] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -203,74 +165,6 @@ export default function AdminOperationsDashboard() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Inventory search failed"); }
     finally { setLoading(false); }
   }, [authenticated, kind, query, year, requestHeaders]);
-
-  const loadCoverageAudit = useCallback(async () => {
-    if (!authenticated) return;
-    try {
-      const response = await fetch("/internal/admin/proxy?coverageAudit=" + year, { headers: requestHeaders, cache: "no-store" });
-      const body = await response.json();
-      if (response.ok) setCoverageAudit(body as CoverageAudit);
-    } catch { /* Keep the last known audit result visible. */ }
-  }, [authenticated, year, requestHeaders]);
-
-  const loadSeasonIngest = useCallback(async () => {
-    if (!authenticated) return;
-    try {
-      const response = await fetch("/internal/admin/proxy?seasonIngest=" + year, { headers: requestHeaders, cache: "no-store" });
-      const body = await response.json();
-      if (response.ok) setSeasonIngest(body as SeasonIngest);
-    } catch { /* Preserve the last known durable job state. */ }
-  }, [authenticated, year, requestHeaders]);
-
-  const previewSeasonIngest = useCallback(async () => {
-    if (!authenticated) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const response = await fetch("/internal/admin/proxy", {
-        method: "POST", headers: { ...requestHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "system", action: "season-ingest-preview", year }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Unable to preview season readiness");
-      setSeasonPreview(body as SeasonPreview);
-      if (body.existing_job) setSeasonIngest(body.existing_job as SeasonIngest);
-      setMessage("Season inventory preview loaded. Review the discovered counts before dispatching readiness.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Season preview failed"); }
-    finally { setBusy(false); }
-  }, [authenticated, requestHeaders, year]);
-
-  const controlSeasonIngest = useCallback(async () => {
-    if (!authenticated) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const response = await fetch("/internal/admin/proxy", {
-        method: "POST", headers: { ...requestHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "system", action: "season-ingest-start", year, confirm: true }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Season readiness dispatch failed");
-      setSeasonIngest(body as SeasonIngest);
-      setMessage("Team and event season readiness workflows were dispatched.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Season readiness dispatch failed"); }
-    finally { setBusy(false); }
-  }, [authenticated, requestHeaders, year]);
-
-  const runCoverageAudit = useCallback(async () => {
-    if (!authenticated) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      const action = coverageAudit?.year === year && (coverageAudit.status === "running" || coverageAudit.status === "paused") ? "coverage-audit-continue" : "coverage-audit-start";
-      const response = await fetch("/internal/admin/proxy", {
-        method: "POST", headers: { ...requestHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "system", action, year }),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Coverage audit failed");
-      setCoverageAudit(body as CoverageAudit);
-      setMessage("Coverage audit Workflow accepted. It will inspect the full season in durable batches while you continue using the dashboard.");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Coverage audit failed"); }
-    finally { setBusy(false); }
-  }, [authenticated, requestHeaders, year, coverageAudit]);
 
   const openEntity = useCallback(async (entityKind: Kind, key: string, entityYear = year) => {
     setSelected({ kind: entityKind, key, year: entityYear });
@@ -452,31 +346,6 @@ export default function AdminOperationsDashboard() {
   }, [authenticated, refresh, selected]);
 
   useEffect(() => {
-    if (!authenticated) return;
-    void loadCoverageAudit();
-  }, [authenticated, loadCoverageAudit]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    void loadSeasonIngest();
-    setSeasonPreview(null);
-  }, [authenticated, loadSeasonIngest]);
-
-  useEffect(() => {
-    if (!authenticated || seasonIngest?.status !== "running") return;
-    const timer = window.setInterval(() => void loadSeasonIngest(), 10_000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, seasonIngest?.status, loadSeasonIngest]);
-
-  // A running audit is durable, but advancing it is an explicit operator action.
-  // Poll only its read-only status; never start another batch automatically.
-  useEffect(() => {
-    if (!authenticated || coverageAudit?.status !== "running") return;
-    const timer = window.setInterval(() => void loadCoverageAudit(), 5_000);
-    return () => window.clearInterval(timer);
-  }, [authenticated, coverageAudit?.year, coverageAudit?.status, loadCoverageAudit]);
-
-  useEffect(() => {
     if (!authenticated || tab !== "runtimes") return;
     setCursorHistory([]);
     const timer = window.setTimeout(() => void loadInventory(null), 250);
@@ -506,7 +375,6 @@ export default function AdminOperationsDashboard() {
   }, [openEntity, year]);
 
   const resources = endpointRows(entity?.state);
-  const tasks = entity?.state?.polling ?? [];
   const isEvent = selected?.kind === "event";
 
   if (!authenticated) return <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-5 py-12">
