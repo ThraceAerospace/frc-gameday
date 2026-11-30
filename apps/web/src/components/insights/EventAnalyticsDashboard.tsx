@@ -87,12 +87,13 @@ function teamNumberLink(teamNumber:number):ReactNode {
   return <Link href={`/team/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber}</Link>;
 }
 
-export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, teamStates, analyticsPublication, onRefresh }: {
+export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, teamStates, analyticsPublication, refreshing, onRefresh }: {
   eventKey: string;
   eventName: string;
   eventState: FieldViewEventState;
   teamStates: FieldViewTeamEventState[];
   analyticsPublication: CanonicalAnalyticsPublication | undefined;
+  refreshing: boolean;
   onRefresh: () => void | Promise<void>;
 }) {
   const [teamStateForFocus, setTeamStateForFocus] = useState<FieldViewTeamEventState | null>(null);
@@ -105,7 +106,7 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
     [eventState, teamStates, analyticsPublication],
   );
   const [tab, setTab] = useState<Tab>("overview");
-  const loading = !data && (!analyticsPublication || analyticsPublication.status === "pending" || analyticsPublication.status === "running" || (analyticsPublication.status === "succeeded" && !analyticsPublication.publication));
+  const loading = refreshing;
   const error = !data && analyticsPublication?.status === "failed"
     ? "Event analytics are temporarily unavailable. The last successful publication is not available yet."
     : !data && analyticsPublication?.status === "succeeded" && !analyticsPublication.publication
@@ -213,8 +214,8 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
             </p> : null}
           </div>;
         })() : <div aria-live="polite">
-          <p className="text-sm font-semibold text-slate-900">Loading event analytics</p>
-          <p className="mt-0.5 text-xs text-slate-600">Retrieving the event schedule, teams, rankings, and available model records in parallel.</p>
+          <p className="text-sm font-semibold text-slate-900">{refreshing ? "Loading event analytics" : "Analytics publication not available yet"}</p>
+          <p className="mt-0.5 text-xs text-slate-600">{refreshing ? "Reading the event snapshot and published analytics over HTTP." : analyticsPublication?.status === "pending" || analyticsPublication?.status === "running" ? "The server-side analytics job is still running. Refresh to check for its next publication." : "No analytics snapshot has been published yet. Refresh to check again."}</p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full w-1/3 animate-pulse rounded-full bg-[var(--fv-brand)]" /></div>
         </div>}
       </div>
