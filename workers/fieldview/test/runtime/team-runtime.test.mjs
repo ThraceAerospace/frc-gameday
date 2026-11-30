@@ -534,7 +534,7 @@ test("TeamRuntime calculates and persists its own TeamEventState", async () => {
 });
 
 
-test("TeamRuntime season analytics GET is read-only and explicit refresh caches the aggregate in memory", async () => {
+test("TeamRuntime season analytics GET is read-only and explicit refresh persists a revision-checked aggregate", async () => {
   const storage = new MemoryStorage(), teamKey = "frc3461", year = new Date().getUTCFullYear();
   storage.values.set("team-key", teamKey);
   const eventResource = teamResourceEndpoints(teamKey, year).find((resource) =>
