@@ -189,7 +189,7 @@ export class Multiplexer extends DurableObjectBase {
   ): Promise<{ ok: boolean }> {
     // Validate before mutating subscription indexes or touching an EventRuntime.
     const marker = await createDiscoveryServiceClient(this.env).get(
-      \`registry/runtime-events/\${subscription.event_key}.json\`,
+      `registry/runtime-events/${subscription.event_key}.json`,
     ).catch(() => null);
     if (!marker) return { ok: false };
     const changed = await this.state.storage.transaction(async (tx) => {
