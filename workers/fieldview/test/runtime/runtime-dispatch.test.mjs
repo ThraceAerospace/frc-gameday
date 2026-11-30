@@ -100,6 +100,22 @@ test("team season analytics refresh dispatch calls only the explicit TeamRuntime
   assert.equal(providerCalls, 0, "analytics cache rebuild must not acquire provider resources");
 });
 
+test("event snapshot dispatch is a read-only GET to the published EventState projection", async () => {
+  let captured;
+  const env = {
+    RUNTIME_ADMIN_TOKEN: "test-token",
+    EVENT_RUNTIME: namespace(async (request, id) => {
+      captured = { id, method: request.method, url: new URL(request.url) };
+      return Response.json({ event_key: "2026rikin", teams: [{ key: "frc10063" }] });
+    }),
+  };
+  const response = await dispatchRuntime(env, "event", "2026rikin", "snapshot", {}, 2026);
+  assert.equal(response.status, 200);
+  assert.equal(captured.id, "2026rikin");
+  assert.equal(captured.method, "GET");
+  assert.equal(captured.url.pathname, "/snapshot");
+});
+
 test("readiness dispatch sends inspection-only requests to both runtime types", async () => {
   const captured = [];
   let markerWrites = 0;
