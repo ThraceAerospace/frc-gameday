@@ -645,8 +645,29 @@ test("TeamRuntime season analytics GET is read-only and explicit refresh caches 
   assert.equal(publishedResult.analyzedEventCount, 1);
   assert.equal(publishedResult.events[0].status, "ready");
   assert.equal(eventRuntimeCalls, 0, "season analytics must not read another runtime's state");
-  assert.equal(storage.values.has("team-season-analytics:" + year), false,
-    "the derived season aggregate is kept in memory, not written during a read");
+  assert.equal(storage.values.has("team-season-analytics:" + year), true,
+    "the purpose-specific analytics publication must survive Durable Object eviction");
+  const evictedRuntime = new TeamRuntime({ storage }, {
+    ...env(async () => {
+      providerCalls += 1;
+      throw new Error("season analytics reads must not fetch providers after eviction");
+    }),
+    EVENT_RUNTIME: {
+      idFromName: (key) => key,
+      get: () => ({ fetch: async () => {
+        eventRuntimeCalls += 1;
+        throw new Error("season analytics must not read EventRuntime after eviction");
+      } }),
+    },
+  }, teamKey);
+  const afterEviction = await evictedRuntime.fetch(new Request(
+    "https://team-runtime/season-analytics?year=" + year,
+    { headers: { "X-FieldView-Team-Key": teamKey } },
+  ));
+  assert.equal(afterEviction.status, 200);
+  assert.deepEqual(await afterEviction.json(), publishedResult);
+  assert.equal(providerCalls, 0);
+  assert.equal(eventRuntimeCalls, 0);
 });
 
 
