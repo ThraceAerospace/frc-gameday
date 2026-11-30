@@ -23,6 +23,17 @@ Until a separate Workflow executor can be isolated without introducing another W
 
 Do not add `[previews.workflows.bindings]` entries pointing at Production Workflows.
 
+## Vercel Preview runtime URL
+
+The Next.js build resolves `NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL` from Vercel's system environment:
+
+- Production deployments keep the configured Production runtime URL.
+- Vercel Preview deployments use `VERCEL_GIT_COMMIT_REF` to select the matching Cloudflare Worker Preview stable URL: `https://<branch-name>-runtime.frc-fieldview.workers.dev`.
+- Branch names are normalized to lowercase DNS-safe slugs (non-alphanumeric runs become hyphens).
+- If Vercel does not provide a branch name, Preview runtime resolution fails closed to an empty URL rather than falling back to Production.
+
+This is build-time configuration, so every Vercel deployment gets the runtime origin for the branch that triggered that deployment. Cloudflare's Preview deployment URL with the random deployment ID is not used; use the stable Preview URL for the branch.
+
 ## Deploy this branch Preview
 
 From the repository root, after checking out `fieldview-architecture-migration`:
