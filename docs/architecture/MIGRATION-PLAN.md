@@ -143,5 +143,10 @@ The following are still deployment/integration gates rather than code-only chang
 - Correct the Cloudflare Access Preview application so it protects admin paths only, not the entire Preview Worker hostname.
 - Run an authenticated Cloudflare Preview integration pass covering public routes, WSS, workflows, and the Vercel Preview runtime URL.
 - Model and load-test total Workflow steps and per-instance subrequests against the account's actual plan limits.
-- Configure edge-level rate limiting for remote pairing attempts and evaluate TURN relay support.
+- Configure edge-level rate limiting for remote pairing attempts and evaluate higher-entropy pairing codes; the twelve-hour role claim prevents immediate takeover but does not replace brute-force protection.
+- Evaluate TURN relay support; the current WebRTC peer configuration only has STUN fallback.
+- Add provider request deadlines so stalled upstream requests cannot hold Workflow steps indefinitely.
+- Batch or cap D1 prefix cleanup. The current cleanup path can issue up to 1,000 individual deletes and silently retain old records when cleanup fails.
+- Model the polling coordinator's maximum daily Workflow steps against the Free plan's 3,000-step/day allowance, as well as the per-instance subrequest limit; current code has no enforced aggregate step budget.
+- Review legacy Vercel environment variables/secrets after confirming the migration cutover and removing any no-longer-used credentials.
 - Review the historical commits containing the removed diagnostic captures; deleting them from the branch tip does not rewrite Git history.
