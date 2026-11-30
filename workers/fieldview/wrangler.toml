@@ -112,8 +112,12 @@ binding = "POLLING_COORDINATOR"
 class_name = "PollingCoordinatorWorkflow"
 concurrency = { limit = 1 }
 
-# Production-only Workflow binding. Intentionally omitted from [previews.workflows.bindings]:
-# Cloudflare Previews cannot provision isolated Workflow instances and must not call production Workflows.
+# Production-only Workflow bindings. Intentionally omitted from [previews.workflows.bindings].
+# Cloudflare binds Preview Workflow references to existing deployments; it does not create
+# per-Preview Workflow instances. Binding any Workflow owned by "runtime" would execute
+# with Production's D1/KV/DO bindings. Preview therefore runs in read-only mode until a
+# separately isolated Workflow executor can be provisioned without changing the one-Worker
+# deployment architecture. Runtime routes reject Preview mutations and Jobs dispatches.
 [[workflows]]
 name = "event-analytics"
 binding = "EVENT_ANALYTICS_WORKFLOW"
@@ -141,6 +145,9 @@ binding = "KV_BINDING"
 id = "19ef5d5221654ab4bac0c8118c35ad8b"
 
 [previews.vars]
+# Preview is intentionally read-only until isolated Workflow execution is available.
+# Never bind Preview to Workflows owned by the production runtime Worker.
+FIELDVIEW_PREVIEW_MODE = "read-only"
 # Preview Access app identity; administrator allowlist is a Preview Base secret.
 CF_ACCESS_TEAM_DOMAIN = "round-rice-3b7b.cloudflareaccess.com"
 CF_ACCESS_AUD = "a30d89715c2a6857ab19db7d65de9b42061d6262c14e3ef3033d09424c6e3572"
