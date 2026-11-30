@@ -268,8 +268,6 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     const configuredEventInterval = Number(this.env.EVENT_ACTIVE_INTERVAL_MS ?? 5 * 60_000);
     const eventRotationInterval = Number.isFinite(configuredEventInterval) && configuredEventInterval > 0
       ? configuredEventInterval : 5 * 60_000;
-
-    let eventBaselineDispatch: Record<string, unknown> | null = null;
     if (pollTeams && this.env.EVENT_SEASON_READINESS) {
       const baselineSeason = await step.do("load-current-season-for-daily-baseline", async () =>
         readJson<CurrentSeason>(store(), "discovery/current-season.json"));
