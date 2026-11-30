@@ -95,6 +95,11 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
   analyticsPublication: CanonicalAnalyticsPublication | undefined;
   onRefresh: () => void | Promise<void>;
 }) {
+  const [teamStateForFocus, setTeamStateForFocus] = useState<FieldViewTeamEventState | null>(null);
+  const teamStates = useMemo(
+    () => teamStateForFocus ? [teamStateForFocus] : [],
+    [teamStateForFocus],
+  );
   const data = useMemo(
     () => toEventAnalyticsDashboardData(eventState, teamStates, analyticsPublication),
     [eventState, teamStates, analyticsPublication],
@@ -113,6 +118,31 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
   const [matchAnalysisLoading, setMatchAnalysisLoading] = useState(false);
   const [matchAnalysisError, setMatchAnalysisError] = useState<string | null>(null);
   const [matchAnalysisRefreshKey, setMatchAnalysisRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!teamFocus || !data?.event.year) {
+      setTeamStateForFocus(null);
+      return;
+    }
+    let active = true;
+    setTeamStateForFocus(null);
+    const runtimeOrigin = process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL;
+    if (!runtimeOrigin) return;
+    const url = new URL(
+      `/teams/frc${teamFocus}/event-state?year=${data.event.year}&event_key=${encodeURIComponent(eventKey)}`,
+      runtimeOrigin,
+    );
+    fetch(url, { cache: "no-store" }).then(async (response) => {
+      if (!response.ok) return null;
+      const result = await response.json() as FieldViewTeamEventState;
+      return result.team_key === `frc${teamFocus}` && result.event_key === eventKey ? result : null;
+    }).then((result) => {
+      if (active) setTeamStateForFocus(result);
+    }).catch(() => {
+      if (active) setTeamStateForFocus(null);
+    });
+    return () => { active = false; };
+  }, [teamFocus, data?.event.year, eventKey]);
 
   useEffect(() => {
     if (!teamA || !data?.event.year) {
