@@ -688,7 +688,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         return response;
       }
       if (kind === "team") {
-        if (!["refresh", "seed"].includes(action)) return Response.json({ error: "Unsupported team operation" }, { status: 400 });
+        if (!["refresh", "seed", "season-analytics-refresh"].includes(action)) return Response.json({ error: "Unsupported team operation" }, { status: 400 });
         if (!env.TEAM_RUNTIME) return Response.json({ error: "Team runtime is not bound" }, { status: 503 });
         const year = body.year === undefined ? new Date().getUTCFullYear() : Number(body.year);
         if (!Number.isInteger(year) || year < 1992 || year > new Date().getUTCFullYear() + 1) {
@@ -703,7 +703,8 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
           }));
         }
         const stub = env.TEAM_RUNTIME.get(env.TEAM_RUNTIME.idFromName(teamKey));
-        const response = await stub.fetch(new Request("https://team-runtime/refresh?year=" + year, {
+        const runtimePath = action === "season-analytics-refresh" ? "season-analytics/refresh?year=" + year : "refresh?year=" + year;
+        const response = await stub.fetch(new Request("https://team-runtime/" + runtimePath, {
           method: "POST",
           headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN, "X-FieldView-Team-Key": teamKey },
         }));
