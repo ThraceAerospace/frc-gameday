@@ -80,6 +80,7 @@ export async function dispatchRuntime(
   const stub = env.EVENT_RUNTIME.get(env.EVENT_RUNTIME.idFromName(key));
   const paths: Record<string, string> = {
     participants: "participants",
+    snapshot: "snapshot",
     readiness: "readiness",
     bootstrap: "bootstrap",
     state: "state",
@@ -91,7 +92,7 @@ export async function dispatchRuntime(
   };
   const path = paths[action];
   if (!path) return Response.json({ error: "Unsupported event runtime dispatch" }, { status: 400 });
-  const method = action === "state" || action === "analytics" || action === "analytics-state" ? "GET" : "POST";
+  const method = action === "state" || action === "snapshot" || action === "analytics" || action === "analytics-state" ? "GET" : "POST";
   // Bootstrap bundles carry their own identity contract. Preserve kind/key/year
   // for validation by the Durable Object; other commands retain the compact body
   // contract and do not receive dispatch metadata.
