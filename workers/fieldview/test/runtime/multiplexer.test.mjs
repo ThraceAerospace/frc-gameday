@@ -154,6 +154,7 @@ test("analytics topic subscriptions receive independent publication revisions", 
     acceptWebSocket(socket) { sockets.push(socket); },
     getWebSockets() { return sockets; },
   }, {
+    DISCOVERY_STORAGE: { async get(key) { return key.startsWith("registry/runtime-events/") ? "{}" : undefined; } },
     RUNTIME_ADMIN_TOKEN: "service-secret",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => Response.json({}) }) },
     webSocketPairFactory: () => pair,
