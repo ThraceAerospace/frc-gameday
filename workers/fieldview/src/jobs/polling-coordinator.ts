@@ -220,6 +220,56 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     const pollTeams = event.payload?.pollTeams === true;
     const store = () => createDiscoveryServiceClient(this.env);
     let eventBaselineDispatch: Record<string, unknown> | null = null;
+
+    const discovery = await step.do("load-current-season-and-week-projection", async () => {
+      const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
+      if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
+        throw new Error("The authoritative TBA current-season discovery record is unavailable");
+      }
+      const projection = await readJson<WeekProjection>(
+        store(),
+        "projections/events-this-week/current.json",
+      );
+      const expectedWeek = utcProjectionWeekWindow(scheduledAt);
+      if (!projection || projection.schemaVersion !== 1 || projection.year !== current.year ||
+          projection.weekStart !== expectedWeek.weekStart || projection.weekEnd !== expectedWeek.weekEnd ||
+          !Number.isSafeInteger(projection.evaluatedAt) ||
+          projection.evaluatedAt > scheduledAt + 5 * 60_000 || !Number.isFinite(projection.checkedAt) ||
+          !Array.isArray(projection.events)) {
+        throw new Error("The canonical events-this-week projection is missing, stale, or incomplete; refresh weekly event discovery");
+      }
+      return { year: current.year, projectionRunAt: projection.evaluatedAt, events: projection.events };
+    });
+
+    const projectionEvents = discovery.events.filter((item) =>
+      item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
+    const allThisWeekEvents = selectThisWeekEvents(projectionEvents, scheduledAt);
+
+    // A polling run with no upcoming or active event has no event/team work to
+    // perform. Return before daily baseline seeding and analytics recovery scans:
+    // those can each dispatch or inspect hundreds of records despite there being
+    // nothing eligible for routine polling today.
+    if (allThisWeekEvents.length === 0) {
+      return {
+        status: "no_active_events",
+        reason: "no_active_events",
+        scheduled_at: scheduledAt,
+        current_season: discovery.year,
+        week_projection_run_at: discovery.projectionRunAt,
+        weekly_event_candidates_total: projectionEvents.length,
+        eligible_events: 0,
+        daily_team_poll: pollTeams,
+        event_baseline_dispatch: null,
+        analytics_recovery_skipped: true,
+        results: [],
+      };
+    }
+
+    const configuredEventInterval = Number(this.env.EVENT_ACTIVE_INTERVAL_MS ?? 5 * 60_000);
+    const eventRotationInterval = Number.isFinite(configuredEventInterval) && configuredEventInterval > 0
+      ? configuredEventInterval : 5 * 60_000;
+
+    let eventBaselineDispatch: Record<string, unknown> | null = null;
     if (pollTeams && this.env.EVENT_SEASON_READINESS) {
       const baselineSeason = await step.do("load-current-season-for-daily-baseline", async () =>
         readJson<CurrentSeason>(store(), "discovery/current-season.json"));
@@ -249,32 +299,6 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       recoverAnalyticsExecutions(this.env, scheduledAt),
     );
 
-    const discovery = await step.do("load-current-season-and-week-projection", async () => {
-      const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
-      if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
-        throw new Error("The authoritative TBA current-season discovery record is unavailable");
-      }
-      const projection = await readJson<WeekProjection>(
-        store(),
-        "projections/events-this-week/current.json",
-      );
-      const expectedWeek = utcProjectionWeekWindow(scheduledAt);
-      if (!projection || projection.schemaVersion !== 1 || projection.year !== current.year ||
-          projection.weekStart !== expectedWeek.weekStart || projection.weekEnd !== expectedWeek.weekEnd ||
-          !Number.isSafeInteger(projection.evaluatedAt) ||
-          projection.evaluatedAt > scheduledAt + 5 * 60_000 || !Number.isFinite(projection.checkedAt) ||
-          !Array.isArray(projection.events)) {
-        throw new Error("The canonical events-this-week projection is missing, stale, or incomplete; refresh weekly event discovery");
-      }
-      return { year: current.year, projectionRunAt: projection.evaluatedAt, events: projection.events };
-    });
-
-    const projectionEvents = discovery.events.filter((item) =>
-      item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
-    const allThisWeekEvents = selectThisWeekEvents(projectionEvents, scheduledAt);
-    const configuredEventInterval = Number(this.env.EVENT_ACTIVE_INTERVAL_MS ?? 5 * 60_000);
-    const eventRotationInterval = Number.isFinite(configuredEventInterval) && configuredEventInterval > 0
-      ? configuredEventInterval : 5 * 60_000;
     const eventRotationSlot = Math.floor(scheduledAt / eventRotationInterval);
     const eventTargetKeys = new Set(selectBudgetedItems(
       allThisWeekEvents, MAX_EVENT_CANDIDATES_PER_RUN, eventRotationSlot,
