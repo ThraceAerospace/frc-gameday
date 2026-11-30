@@ -24,7 +24,7 @@ test("admin overview reads only current-season discovery manifests for inventory
 test("admin overview labels both counts as discovered entities", () => {
   assert.match(dashboardSource, /\["Discovered events", overview\?\.current_season\?\.event_count/);
   assert.match(dashboardSource, /\["Discovered teams", overview\?\.current_season\?\.team_count/);
-  assert.match(dashboardSource, /does not scan global runtime registries/);
+  assert.match(dashboardSource, /Inspection-only summary of the published discovery directory/);
 });
 
 test("Team Investigation cache rebuild is an explicit supported admin operation", () => {
