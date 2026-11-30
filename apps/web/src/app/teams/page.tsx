@@ -38,7 +38,7 @@ export default async function TeamsPage() {
                 {formatTeamNumber(team.key)}
               </p>
               <p className="mt-1 truncate text-sm font-semibold text-[var(--fv-text)]">
-                {team.nickname || team.name || "Team"}
+                {team.nickname || team.name || `Team ${formatTeamNumber(team.key)}`}
               </p>
               <p className="mt-1 truncate text-xs text-[var(--fv-muted)]">
                 {team.city}
