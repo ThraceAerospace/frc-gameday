@@ -166,22 +166,48 @@ export async function getCanonicalEventDiscovery(
   }
 }
 
+export type CanonicalTeamDirectoryEntry = {
+  key: string;
+  team_number: number;
+  nickname?: string | null;
+  name?: string | null;
+  city?: string | null;
+  state_prov?: string | null;
+};
+
 export async function getCanonicalTeamDiscovery(
   year: number,
   fetcher: typeof fetch = fetch,
-): Promise<FieldViewTeam[] | null> {
+): Promise<CanonicalTeamDirectoryEntry[] | null> {
   const baseUrl = process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL;
   if (!baseUrl || !Number.isSafeInteger(year)) return null;
   try {
     const url = new URL(`/teams/discovery?year=${year}`, baseUrl);
     const response = await fetchCanonicalRuntime("team-discovery", url, fetcher);
     if (!response.ok) return null;
-    const payload = await readCanonicalJson<{ year?: number; teams?: unknown }>("team-discovery", response);
-    if (payload.year !== year || !Array.isArray(payload.teams)) return null;
-    if (!payload.teams.every((team) =>
+    const payload = await readCanonicalJson<{
+      year?: number;
+      teams?: unknown;
+      team_keys?: unknown;
+    }>("team-discovery", response);
+    if (payload.year !== year) return null;
+
+    // The runtime's published discovery contract is a compact key directory.
+    // Team profile metadata is acquired separately by TeamRuntime, so do not
+    // reject the directory just because this response has no profile objects.
+    if (Array.isArray(payload.team_keys)) {
+      if (!payload.team_keys.every((key) =>
+        typeof key === "string" && /^frc[0-9]+$/.test(key))) return null;
+      return payload.team_keys.map((key) => ({
+        key,
+        team_number: Number(key.slice(3)),
+      }));
+    }
+
+    if (!Array.isArray(payload.teams) || !payload.teams.every((team) =>
       typeof team === "object" && team !== null &&
       typeof (team as { key?: unknown }).key === "string")) return null;
-    return payload.teams as FieldViewTeam[];
+    return payload.teams as CanonicalTeamDirectoryEntry[];
   } catch {
     return null;
   }
