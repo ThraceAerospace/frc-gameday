@@ -607,7 +607,7 @@ export default {
       if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
-      const operationValues = ["team-seed", "event-team-seed", "season-ingest"] as const;
+      const operationValues = ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"] as const;
       const body: unknown = request.method === "POST" ? await request.json().catch(() => null) : null;
       const value = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
       const operation = String(request.method === "GET" ? url.searchParams.get("operation") : value.operation) as RuntimeAdminParameters["operation"];
@@ -617,8 +617,8 @@ export default {
       const teamKey = String(request.method === "GET" ? url.searchParams.get("team_key") ?? "" : value.team_key ?? "");
       const eventKey = String(request.method === "GET" ? url.searchParams.get("event_key") ?? "" : value.event_key ?? "");
       if (operation === "team-seed" && !/^frc\d+$/.test(teamKey)) return Response.json({ error: "A valid team_key is required" }, { status: 400 });
-      if (operation === "event-team-seed" && (!/^[a-zA-Z0-9_-]+$/.test(eventKey) || !eventKey.startsWith(String(year)))) return Response.json({ error: "A valid event_key and matching year are required" }, { status: 400 });
-      const subject = operation === "team-seed" ? teamKey : operation === "event-team-seed" ? eventKey : String(year);
+      if ((operation === "event-team-seed" || operation === "team-season-analytics") && (!/^[a-zA-Z0-9_-]+$/.test(eventKey) || !eventKey.startsWith(String(year)))) return Response.json({ error: "A valid event_key and matching year are required" }, { status: 400 });
+      const subject = operation === "team-seed" ? teamKey : operation === "event-team-seed" || operation === "team-season-analytics" ? eventKey : String(year);
       const indexKey = `admin/runtime-job-index/${operation}/${subject}.json`;
       let pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
       if (request.method === "GET") {
@@ -690,7 +690,7 @@ export default {
       const workflowId = `runtime-admin-${operation}-${subject}-${requestedAt}`;
       const params: RuntimeAdminParameters = { operation, workflowId, year, requestedAt,
         ...(operation === "team-seed" ? { teamKey } : {}),
-        ...(operation === "event-team-seed" ? { eventKey } : {}) };
+        ...(operation === "event-team-seed" || operation === "team-season-analytics" ? { eventKey } : {}) };
       const initial = {
         workflow_id: workflowId, operation, year, status: "running", phase: "queued", stage: "queued",
         processed: 0, total: 0, started_at: requestedAt, updated_at: requestedAt, counts: {}, errors: [],
@@ -698,7 +698,7 @@ export default {
         ...(operation === "event-team-seed" ? {
           event_key: eventKey, team_keys: [], cursor: 0, active_team_key: null,
           seeded_teams: 0, failed_teams: 0, historical_events_scheduled: 0,
-        } : {}),
+        } : operation === "team-season-analytics" ? { event_key: eventKey, team_keys: [], counts: { teams_total: 0, season_analytics_published: 0, season_analytics_failed: 0 } } : {}),
       };
       await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(initial));
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
