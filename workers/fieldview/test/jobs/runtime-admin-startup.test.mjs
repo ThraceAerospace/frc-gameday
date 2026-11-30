@@ -38,3 +38,16 @@ test("RuntimeAdminWorkflow retains its latest in-memory record if a D1 read miss
   assert.match(source, /latest = next;/);
   assert.match(source, /latest = failed;/);
 });
+
+test("team season analytics recovery uses the published event roster and explicit TeamRuntime cache commands", () => {
+  const start = source.indexOf("private async rebuildTeamSeasonAnalytics(");
+  const end = source.indexOf("private async ingestSeason(", start);
+  assert.ok(start >= 0 && end > start, "the durable recovery operation must exist");
+  const operation = source.slice(start, end);
+  assert.match(operation, /dispatch\(this\.env, "event", eventKey, "state"/);
+  assert.match(operation, /state\.teams/);
+  assert.match(operation, /dispatch\(this\.env, "team", teamKey, "season-analytics-refresh"/);
+  assert.match(operation, /rebuild-team-season-analytics-/);
+  assert.match(operation, /completed_with_errors/);
+  assert.doesNotMatch(operation, /acquireRuntimeBootstrap|participants/);
+});
