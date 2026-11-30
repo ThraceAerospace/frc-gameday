@@ -1,12 +1,21 @@
 "use client";
 
-import {
-  useCanonicalEventAnalytics,
-  useCanonicalEventSnapshot,
-  useCanonicalRuntimeStatus,
-} from "@/lib/events";
+import { useCallback, useEffect, useState } from "react";
 import type { FieldViewEventState } from "@fieldview/domain";
+import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
 import EventAnalyticsDashboard from "./EventAnalyticsDashboard";
+
+function pendingPublication(eventKey: string): CanonicalAnalyticsPublication {
+  return {
+    event_key: eventKey,
+    revision: 0,
+    status: "pending",
+    due_at: null,
+    calculated_at: null,
+    source_revision: null,
+    publication: null,
+  };
+}
 
 export default function EventAnalyticsSurface({
   eventKey,
@@ -17,19 +26,67 @@ export default function EventAnalyticsSurface({
   eventName: string;
   initialSnapshot: FieldViewEventState;
 }) {
-  const liveSnapshot = useCanonicalEventSnapshot(eventKey);
-  const analyticsPublication = useCanonicalEventAnalytics(eventKey);
-  const websocketStatus = useCanonicalRuntimeStatus(eventKey);
+  const [eventState, setEventState] = useState(initialSnapshot);
+  const [analyticsPublication, setAnalyticsPublication] = useState<CanonicalAnalyticsPublication>();
+
+  const load = useCallback(async () => {
+    const runtimeOrigin = process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL;
+    if (!runtimeOrigin) {
+      setAnalyticsPublication({
+        ...pendingPublication(eventKey),
+        status: "failed",
+      });
+      return;
+    }
+
+    try {
+      const [snapshotResponse, analyticsResponse] = await Promise.all([
+        fetch(new URL(`/events/${encodeURIComponent(eventKey)}/snapshot`, runtimeOrigin), {
+          cache: "no-store",
+        }),
+        fetch(new URL(`/events/${encodeURIComponent(eventKey)}/analytics`, runtimeOrigin), {
+          cache: "no-store",
+        }),
+      ]);
+
+      if (snapshotResponse.ok) {
+        const snapshot = await snapshotResponse.json() as FieldViewEventState;
+        if (snapshot.event_key === eventKey) setEventState(snapshot);
+      }
+
+      if (analyticsResponse.status === 404) {
+        setAnalyticsPublication(pendingPublication(eventKey));
+      } else if (analyticsResponse.ok) {
+        const publication = await analyticsResponse.json() as CanonicalAnalyticsPublication;
+        if (publication.event_key === eventKey && Number.isSafeInteger(publication.revision)) {
+          setAnalyticsPublication(publication);
+        }
+      } else {
+        setAnalyticsPublication({
+          ...pendingPublication(eventKey),
+          status: "failed",
+        });
+      }
+    } catch {
+      setAnalyticsPublication({
+        ...pendingPublication(eventKey),
+        status: "failed",
+      });
+    }
+  }, [eventKey]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <EventAnalyticsDashboard
       eventKey={eventKey}
       eventName={eventName}
-      eventState={liveSnapshot?.snapshot.state ?? initialSnapshot}
-      teamStates={liveSnapshot?.snapshot.team_states ?? []}
+      eventState={eventState}
+      teamStates={[]}
       analyticsPublication={analyticsPublication}
-      websocketStatus={websocketStatus}
-      websocketStale={false}
+      onRefresh={load}
     />
   );
 }
