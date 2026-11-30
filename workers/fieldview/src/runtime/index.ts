@@ -253,7 +253,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
    :ingest?"/internal/admin/season-ingest?year="+encodeURIComponent(ingest)
    :coverage?"/internal/admin/coverage-audit?year="+encodeURIComponent(coverage)
    :kind&&key?"/internal/admin/entity?kind="+encodeURIComponent(kind)+"&key="+encodeURIComponent(key)+"&year="+encodeURIComponent(year!)
-   :inventory?"/internal/admin/inventory?"+new URLSearchParams({kind:inventory,q:q.get("q")??"",cursor:q.get("cursor")??"0",limit:q.get("limit")??"50",year:year!})
+   :inventory?"/internal/admin/inventory?"+new URLSearchParams({kind:inventory,q:q.get("q")??"",...(q.has("cursor")?{cursor:q.get("cursor")!}:{}),limit:q.get("limit")??"50",year:year!})
    :"/internal/admin/overview";
   return runtimeFetch(new Request(new URL(target,url.origin),{headers:request.headers}),env,context);
  }
