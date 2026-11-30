@@ -1664,7 +1664,7 @@ export class EventRuntime extends DurableObjectBase {
       resource: "event-snapshot",
       change: "snapshot",
       event_key: this.eventKey,
-      version: projection.version,
+      version,
       data: { state: projection.state },
     };
     if (await this.storage.get<boolean>("multiplexer:shared") !== true || !this.env.MULTIPLEXER) return;
