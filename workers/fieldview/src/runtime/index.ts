@@ -976,7 +976,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
     const teamAction = teamParts[3];
     const validTeamRoute = teamParts.length === 4 && teamParts[1] === "teams" &&
       /^[a-zA-Z0-9_-]+$/.test(teamKey ?? "") &&
-      (teamAction === "snapshot" || teamAction === "season-analytics");
+      (teamAction === "snapshot" || teamAction === "season-analytics" || teamAction === "event-state");
     if (validTeamRoute && request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: {
         "Access-Control-Allow-Origin": "*",
@@ -988,6 +988,21 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
     if (validTeamRoute && request.method === "GET") {
       if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
       const canonicalTeamKey = /^\d+$/.test(teamKey) ? "frc" + teamKey : teamKey;
+      if (teamAction === "event-state") {
+        const eventKey = url.searchParams.get("event_key") ?? "";
+        if (!/^[0-9]{4}[a-zA-Z0-9_-]+$/.test(eventKey)) {
+          return Response.json({ error: "Invalid event key" }, { status: 400 });
+        }
+        const stub = env.TEAM_RUNTIME.get(env.TEAM_RUNTIME.idFromName(canonicalTeamKey));
+        const response = await stub.fetch(new Request("https://team-runtime/event-state" + url.search, {
+          method: "GET",
+          headers: { "X-FieldView-Team-Key": canonicalTeamKey },
+        }));
+        const headers = new Headers(response.headers);
+        headers.set("Access-Control-Allow-Origin", "*");
+        headers.set("Cache-Control", "no-store");
+        return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+      }
       if (teamAction === "season-analytics") {
         const year = url.searchParams.has("year") ? Number(url.searchParams.get("year")) : new Date().getUTCFullYear();
         if (!Number.isInteger(year) || year < 1992 || year > new Date().getUTCFullYear() + 1) {
