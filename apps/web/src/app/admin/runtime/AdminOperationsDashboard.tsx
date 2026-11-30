@@ -41,6 +41,13 @@ type EventTeamSeed = {
   failedTeams?: number; historicalEventsScheduled?: number; errors?: Array<{ team_key: string; detail: string }>;
   updatedAt?: number;
 };
+type TeamSeasonAnalyticsJob = {
+  workflow_id?: string; event_key: string; year: number;
+  status: "running" | "completed" | "completed_with_errors" | "failed" | "not_started";
+  team_keys?: string[]; processed?: number; total?: number;
+  counts?: { teams_total?: number; season_analytics_published?: number; season_analytics_failed?: number };
+  errors?: Array<{ key: string; detail: string; at?: number }>;
+};
 type Overview = {
   generated_at: string;
   current_season?: { year: number | null; status: "missing" | "stale" | "available"; event_count: number | null; team_count: number | null; updated_at: number | null; checked_at: number | null };
@@ -130,6 +137,7 @@ export default function AdminOperationsDashboard() {
   const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([]);
   const [entity, setEntity] = useState<Entity | null>(null);
   const [eventTeamSeed, setEventTeamSeed] = useState<EventTeamSeed | null>(null);
+  const [teamSeasonAnalyticsJob, setTeamSeasonAnalyticsJob] = useState<TeamSeasonAnalyticsJob | null>(null);
   const [teamSeedJob, setTeamSeedJob] = useState<TeamSeedJob | null>(null);
   const [discoveryJob, setDiscoveryJob] = useState<DiscoveryJob | null>(null);
   const [selected, setSelected] = useState<{ kind: Kind; key: string; year: number } | null>(null);
@@ -287,6 +295,16 @@ export default function AdminOperationsDashboard() {
     } catch { /* The next dashboard refresh will retry the status read. */ }
   }, [authenticated, requestHeaders]);
 
+  const loadTeamSeasonAnalyticsJob = useCallback(async (eventKey: string, eventYear: number) => {
+    if (!authenticated) return;
+    try {
+      const params = new URLSearchParams({ seasonAnalytics: eventKey, year: String(eventYear) });
+      const response = await fetch("/internal/admin/proxy?" + params, { headers: requestHeaders, cache: "no-store" });
+      const body = await response.json();
+      if (response.ok) setTeamSeasonAnalyticsJob(body as TeamSeasonAnalyticsJob);
+    } catch { /* Retain the last known durable job status. */ }
+  }, [authenticated, requestHeaders]);
+
   const loadTeamSeedJob = useCallback(async (teamKey: string, teamYear: number) => {
     if (!authenticated) return;
     try {
@@ -338,12 +356,15 @@ export default function AdminOperationsDashboard() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Operation failed");
       if (entityKind === "event" && action === "seed-event-teams") setEventTeamSeed(body as EventTeamSeed);
+      if (entityKind === "event" && action === "season-analytics-refresh-teams") setTeamSeasonAnalyticsJob(body as TeamSeasonAnalyticsJob);
       if (entityKind === "team" && action === "seed" && key) setTeamSeedJob(body as TeamSeedJob);
       if (entityKind === "system" && action === "discover-year") setDiscoveryJob(body as DiscoveryJob);
       void refresh(true);
       if (entityKind !== "system" && key) void openEntity(entityKind, key, operationYear ?? selected?.year ?? year);
       const label = action.replaceAll("-", " ");
-      setMessage(action === "discover-year"
+      setMessage(action === "season-analytics-refresh-teams"
+        ? "Team Investigation cache rebuild accepted. The durable job is rebuilding cached analytics for this event’s participants."
+        : action === "discover-year"
         ? label + " accepted. The discovery Workflow will publish the selected season's directories."
         : ["refresh", "resource-refresh", "statbotics-refresh", "seed", "season-analytics-refresh"].includes(action)
           ? label + " completed. The runtime fetched and reconciled its own resources."
@@ -401,9 +422,20 @@ export default function AdminOperationsDashboard() {
   }, [authenticated, discoveryJob?.status, discoveryJob?.mode, discoveryJob?.year, loadDiscoveryJob]);
 
   useEffect(() => {
-    if (!authenticated || selected?.kind !== "event") { setEventTeamSeed(null); return; }
+    if (!authenticated || selected?.kind !== "event") {
+      setEventTeamSeed(null);
+      setTeamSeasonAnalyticsJob(null);
+      return;
+    }
     void loadEventTeamSeed(selected.key, selected.year);
-  }, [authenticated, selected?.kind, selected?.key, selected?.year, loadEventTeamSeed]);
+    void loadTeamSeasonAnalyticsJob(selected.key, selected.year);
+  }, [authenticated, selected?.kind, selected?.key, selected?.year, loadEventTeamSeed, loadTeamSeasonAnalyticsJob]);
+
+  useEffect(() => {
+    if (!authenticated || selected?.kind !== "event" || teamSeasonAnalyticsJob?.status !== "running") return;
+    const timer = window.setInterval(() => void loadTeamSeasonAnalyticsJob(selected.key, selected.year), 3_000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, selected?.kind, selected?.key, selected?.year, teamSeasonAnalyticsJob?.status, loadTeamSeasonAnalyticsJob]);
 
   useEffect(() => {
     if (!authenticated || selected?.kind !== "event" || eventTeamSeed?.status !== "running") return;
