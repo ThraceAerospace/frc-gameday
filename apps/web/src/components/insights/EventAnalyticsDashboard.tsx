@@ -87,11 +87,10 @@ function teamNumberLink(teamNumber:number):ReactNode {
   return <Link href={`/team/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber}</Link>;
 }
 
-export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, teamStates, analyticsPublication, refreshing, onRefresh }: {
+export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, analyticsPublication, refreshing, onRefresh }: {
   eventKey: string;
   eventName: string;
   eventState: FieldViewEventState;
-  teamStates: FieldViewTeamEventState[];
   analyticsPublication: CanonicalAnalyticsPublication | undefined;
   refreshing: boolean;
   onRefresh: () => void | Promise<void>;
