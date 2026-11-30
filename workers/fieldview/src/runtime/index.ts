@@ -68,6 +68,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function jobsRequest(env: RuntimeEnvironment, request: Request): Promise<Response> {
+  if (env.FIELDVIEW_PREVIEW_MODE === "read-only") {
+    return Promise.resolve(Response.json({
+      error: "Workflow-backed operations are disabled in this read-only Worker Preview",
+      code: "preview_workflows_unavailable",
+    }, { status: 503, headers: { "Cache-Control": "no-store" } }));
+  }
   if (env.JOBS_REQUEST) return env.JOBS_REQUEST(request);
   return Promise.resolve(Response.json({ error: "Jobs module is unavailable" }, { status: 503 }));
 }
@@ -269,6 +275,21 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
 
 async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
+  // Preview Durable Objects, D1, and KV are isolated, but Cloudflare does not
+  // provision per-Preview Workflow instances. Fail closed before any route can
+  // mutate a runtime, dispatch a Workflow, or accept a TBA webhook.
+  const previewMutationPath = url.pathname.startsWith("/internal/admin/") ||
+    url.pathname.startsWith("/internal/workflows/") ||
+    url.pathname === "/internal/polling/refresh" ||
+    url.pathname === "/webhooks/tba";
+  if (env.FIELDVIEW_PREVIEW_MODE === "read-only" &&
+      request.method !== "GET" && request.method !== "HEAD" && request.method !== "OPTIONS" &&
+      previewMutationPath) {
+    return Response.json({
+      error: "Runtime mutations and Workflow dispatch are disabled in this read-only Worker Preview",
+      code: "preview_read_only",
+    }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
     if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405 });
     if (!(await isCloudflareAccessAdmin(request, env))) return new Response("Unauthorized", { status: 401 });
