@@ -105,7 +105,7 @@ export async function dispatchRuntime(
     method, headers,
     ...(method === "GET" ? {} : { body: JSON.stringify(payload) }),
   }));
-  if (response.ok && !["readiness", "state", "analytics", "analytics-state"].includes(action)) {
+  if (response.ok && !["readiness", "state", "snapshot", "analytics", "analytics-state"].includes(action)) {
     await registerRuntimeMarker(env, "event", key);
   }
   return response;
