@@ -125,3 +125,30 @@ test("canonical current-season reader uses the persisted TBA status value", asyn
   );
   assert.equal(invalid, null);
 });
+
+
+test("canonical team discovery accepts the runtime team_keys contract", async () => {
+  process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL = "https://runtime.example.test";
+  const { getCanonicalTeamDiscovery } = await import("./serverSnapshot.ts");
+  let requestedUrl = "";
+  const teams = await getCanonicalTeamDiscovery(2026, async (url) => {
+    requestedUrl = String(url);
+    return Response.json({
+      year: 2026,
+      team_keys: ["frc10063", "frc3461"],
+      team_count: 2,
+      updatedAt: 1796055159970,
+      checkedAt: 1796055159970,
+    });
+  });
+  assert.equal(requestedUrl, "https://runtime.example.test/teams/discovery?year=2026");
+  assert.deepEqual(teams, [
+    { key: "frc10063", team_number: 10063 },
+    { key: "frc3461", team_number: 3461 },
+  ]);
+
+  const malformed = await getCanonicalTeamDiscovery(2026, async () =>
+    Response.json({ year: 2026, team_keys: ["frc10063", "not-a-team"] }),
+  );
+  assert.equal(malformed, null);
+});
