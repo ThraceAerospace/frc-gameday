@@ -13,14 +13,12 @@ type Endpoint = {
   lastError?: string | null; last_error?: string | null;
   record_count?: number; included_count?: number; excluded_count?: number;
 };
-type Task = { endpoint: string; due_at: number; interval_ms: number | null; attempts: number; retry_on_failure?: boolean };
 type EntityState = {
   event_key?: string; team_key?: string;
   event_state?: { status?: string; generated_at?: number | null; source_revision?: number | null };
   analytics?: { status?: string; due_at?: number | null; last_calculated_at?: number | null; source_revision?: number | null; season_team_revision?: number | null; last_error?: string | null };
   lifecycle?: { completed_until?: number | null };
   endpoints?: Record<string, Endpoint> | Endpoint[];
-  polling?: Task[];
   diagnostics?: Array<{ endpoint: string; http_status: number | null; last_error: string | null }>;
 };
 type Entity = { key: string; status: number; error?: string; state?: EntityState | null };
