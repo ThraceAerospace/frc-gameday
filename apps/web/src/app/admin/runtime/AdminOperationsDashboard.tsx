@@ -130,9 +130,14 @@ export default function AdminOperationsDashboard() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Unable to load operations overview");
       setOverview(body as Overview);
-      if (!yearInitialized && typeof body.current_season?.year === "number" && Number.isInteger(body.current_season.year)) {
-        setYear(body.current_season.year);
-        setYearInitialized(true);
+      if (!yearInitialized) {
+        const requestedYear = Number(new URLSearchParams(window.location.search).get("year"));
+        const initialYear = Number.isInteger(requestedYear) && requestedYear >= 1992 && requestedYear <= 2200
+          ? requestedYear : body.current_season?.year;
+        if (typeof initialYear === "number" && Number.isInteger(initialYear)) {
+          setYear(initialYear);
+          setYearInitialized(true);
+        }
       }
       setAuthenticated(true); setError(""); setUpdatedAt(Date.now());
     } catch (cause) {
@@ -172,6 +177,8 @@ export default function AdminOperationsDashboard() {
   }, [authenticated, kind, query, year, requestHeaders]);
 
   const openEntity = useCallback(async (entityKind: Kind, key: string, entityYear = year) => {
+    setYear(entityYear);
+    setYearInitialized(true);
     setSelected({ kind: entityKind, key, year: entityYear });
     setEntity(null); setError(""); setMessage("");
     window.history.pushState(null, "", "/admin/runtime?" + entityKind + "=" + encodeURIComponent(key) + "&year=" + entityYear);
@@ -259,7 +266,7 @@ export default function AdminOperationsDashboard() {
     try {
       const response = await fetch("/internal/admin/proxy", {
         method: "POST", headers: { ...requestHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: entityKind, action, ...(key ? { key } : {}), ...(endpoint ? { endpoint } : {}), ...(operationYear ? { year: operationYear } : {}) }),
+        body: JSON.stringify({ kind: entityKind, action, year: operationYear ?? year, ...(key ? { key } : {}), ...(endpoint ? { endpoint } : {}) }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Operation failed");
@@ -414,11 +421,27 @@ export default function AdminOperationsDashboard() {
   return <main className="mx-auto min-h-dvh w-full max-w-[1500px] px-4 py-7 sm:px-6 lg:px-8">
     {(error || message) && <div role={error ? "alert" : "status"} className={"sticky top-0 z-50 mb-4 rounded-xl border bg-white px-4 py-3 text-sm shadow-md " + (error ? "border-rose-300 text-rose-700" : "border-[var(--fv-border)] text-[var(--fv-text)]")}>{error || message}</div>}
     <header className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--fv-brand)]">FieldView operations</p><h1 className="mt-1 text-3xl font-bold tracking-tight">Command center</h1><p className="mt-1 text-sm text-[var(--fv-muted)]">A focused operator console for published runtime state, explicit workflows, and system diagnostics.</p></div>
-      <div className="flex items-center gap-2"><span className="text-xs text-[var(--fv-muted)]">Updated {ago(updatedAt)}</span><button onClick={() => void refresh()} disabled={loading} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm font-semibold">Refresh</button></div>
+      <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--fv-brand)]">FieldView operations</p><h1 className="mt-1 text-3xl font-bold tracking-tight">Command center</h1><p className="mt-1 text-sm text-[var(--fv-muted)]">A focused operator console for published runtime state, explicit workflows, and system diagnostics. Operations are scoped to the selected season.</p></div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-xs font-semibold text-[var(--fv-muted)]">
+          Season context
+          <input aria-label="Dashboard season context" type="number" min="1992" max="2200" value={year || ""} onChange={(event) => {
+            const nextYear = Number(event.target.value);
+            setYear(nextYear);
+            if (Number.isInteger(nextYear) && nextYear >= 1992 && nextYear <= 2200) {
+              setYearInitialized(true);
+              setSelected(null); setEntity(null); setPage(null); setCursor(null); setCursorHistory([]);
+              setCoverageAudit(null); setDiscoveryJob(null);
+              window.history.pushState(null, "", "/admin/runtime?year=" + nextYear);
+            }
+          }} className="w-24 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-2 py-2 text-sm text-[var(--fv-text)]" />
+        </label>
+        <span className="text-xs text-[var(--fv-muted)]">Updated {ago(updatedAt)}</span>
+        <button onClick={() => void refresh()} disabled={loading} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm font-semibold">Refresh</button>
+      </div>
     </header>
     <nav className="mt-6 flex gap-1 overflow-x-auto border-b border-[var(--fv-border)]" aria-label="Operations sections">
-      {(["overview", "runtimes", "workflows", "system"] as const).map((item) => <button key={item} onClick={() => { setTab(item); if (item === "runtimes") setKind("event"); setSelected(null); setEntity(null); setQuery(""); window.history.pushState(null, "", "/admin/runtime"); }} className={"shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize " + (tab === item ? "border-[var(--fv-brand)] text-[var(--fv-text)]" : "border-transparent text-[var(--fv-muted)]")}>{item === "overview" ? "Overview" : item === "runtimes" ? "Runtimes" : item === "workflows" ? "Workflows" : "System"}</button>)}
+      {(["overview", "runtimes", "workflows", "system"] as const).map((item) => <button key={item} onClick={() => { setTab(item); if (item === "runtimes") setKind("event"); setSelected(null); setEntity(null); setQuery(""); window.history.pushState(null, "", "/admin/runtime?year=" + year); }} className={"shrink-0 border-b-2 px-4 py-3 text-sm font-semibold capitalize " + (tab === item ? "border-[var(--fv-brand)] text-[var(--fv-text)]" : "border-transparent text-[var(--fv-muted)]")}>{item === "overview" ? "Overview" : item === "runtimes" ? "Runtimes" : item === "workflows" ? "Workflows" : "System"}</button>)}
     </nav>
 
     {tab === "overview" && <div className="mt-6 space-y-4">
@@ -426,7 +449,7 @@ export default function AdminOperationsDashboard() {
         {[
           ["Discovered events", overview?.current_season?.event_count ?? "—"],
           ["Discovered teams", overview?.current_season?.team_count ?? "—"],
-          ["Current season", overview?.current_season?.year ?? "—"],
+          ["Canonical season", overview?.current_season?.year ?? "—"],
           ["Multiplexer clients", overview?.multiplexer?.clients ?? "—"],
         ].map(([label, value]) => <Panel key={String(label)}><p className="text-xs text-[var(--fv-muted)]">{label}</p><p className="mt-1 text-2xl font-bold tabular-nums">{value}</p></Panel>)}
       </div>
@@ -442,7 +465,7 @@ export default function AdminOperationsDashboard() {
     </div>}
 
     {tab === "runtimes" && !selected && <section className="mt-6 space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">Runtime directory</h2><p className="mt-1 text-xs text-[var(--fv-muted)]">Search discovered and registered objects by key prefix and open an individual command center.</p></div><div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 text-xs text-[var(--fv-muted)]">Season <input aria-label="Inventory season year" type="number" min="1992" max="2200" value={year || ""} onChange={(event) => { setYear(Number(event.target.value)); setYearInitialized(true); }} className="w-24 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-2 py-2 text-sm text-[var(--fv-text)]" /></label><input aria-label="Search inventory" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={kind === "event" ? "Event key prefix…" : "Team number or key prefix…"} className="w-64 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-sm" /><button disabled={!year} onClick={() => { setCursorHistory([]); void loadInventory(null); }} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm disabled:opacity-50">Search</button></div></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-bold">Runtime directory</h2><p className="mt-1 text-xs text-[var(--fv-muted)]">Search discovered and registered objects by key prefix and open an individual command center.</p></div><div className="flex flex-wrap gap-2"><input aria-label="Search inventory" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={kind === "event" ? "Event key prefix…" : "Team number or key prefix…"} className="w-64 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-sm" /><button disabled={!year} onClick={() => { setCursorHistory([]); void loadInventory(null); }} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm disabled:opacity-50">Search</button></div></div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Runtime type">
         <button onClick={() => { setKind("event"); setQuery(""); setPage(null); }} className={"rounded-lg px-3 py-2 text-sm font-semibold " + (kind === "event" ? "bg-[var(--fv-brand)] text-white" : "border border-[var(--fv-border)]")}>Events</button>
         <button onClick={() => { setKind("team"); setQuery(""); setPage(null); }} className={"rounded-lg px-3 py-2 text-sm font-semibold " + (kind === "team" ? "bg-[var(--fv-brand)] text-white" : "border border-[var(--fv-border)]")}>Teams</button>
@@ -513,9 +536,7 @@ export default function AdminOperationsDashboard() {
           <div><h2 className="font-bold">Season discovery</h2><p className="mt-1 text-sm text-[var(--fv-muted)]">Refresh the TBA season pointer and publish the selected season's event and team directories. This does not seed every runtime or run provider readiness.</p></div>
           <button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void dispatch("system", "discover-year", undefined, undefined, year)} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy ? "Dispatching…" : "Discover / refresh season"}</button>
         </div>
-        <label className="mt-3 block text-xs text-[var(--fv-muted)]">Season year
-          <input type="number" min="1992" max="2200" value={year || ""} onChange={(event) => { setYear(Number(event.target.value)); setYearInitialized(true); }} className="mt-1 block w-28 rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-2 py-2 text-sm text-[var(--fv-text)]" />
-        </label>
+
         <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
           <div><p className="text-xs text-[var(--fv-muted)]">Canonical season</p>{overview?.current_season?.year ?? "Unavailable"}</div>
           <div><p className="text-xs text-[var(--fv-muted)]">Directory status</p><strong className={statusTone(overview?.current_season?.status)}>{overview?.current_season?.status ?? "Unavailable"}</strong></div>
