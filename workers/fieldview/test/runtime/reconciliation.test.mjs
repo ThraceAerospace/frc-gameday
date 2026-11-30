@@ -34,4 +34,54 @@ test("non-match endpoint payloads pass through unchanged", () => {
 
 test("match webhook patches the matching provider record without dropping other records", () => {
   const previous = { key: "qm1", alliances: { red: { score: -1 } }, time: 10 };
-  const othe¶»§q«^
+  const other = { key: "qm2" };
+  const result = reconcileWebhookEndpoint("/event/2026test/matches",
+    [previous, other], { key: "qm1", time: 20, predicted_time: 30 });
+  assert.deepEqual(result, [
+    { key: "qm1", alliances: { red: { score: -1 } }, time: 20, predicted_time: 30 },
+    other,
+  ]);
+});
+
+test("a new match webhook record is appended with canonical match fields", () => {
+  const incoming = { key: "qm3", alliances: { red: { score: 100 } } };
+  const result = reconcileWebhookEndpoint("/event/2026test/matches", [], incoming);
+  assert.deepEqual(result[0], incoming);
+});
+
+test("first match webhook initializes event match state as an array", () => {
+  const incoming = { key: "qm1", event_key: "2026test" };
+  assert.deepEqual(
+    reconcileWebhookEndpoint("/event/2026test/matches", null, incoming),
+    [incoming],
+  );
+});
+
+test("webhook Match alliance teams are normalized to canonical team_keys", () => {
+  const result = reconcileWebhookEndpoint("/event/2026test/matches", [], {
+    key: "2026test_qm1",
+    event_key: "2026test",
+    alliances: {
+      red: { score: 100, teams: ["frc1", "frc2", "frc3"] },
+      blue: { score: 90, teams: ["frc4", "frc5", "frc6"] },
+    },
+  });
+  assert.deepEqual(result[0].alliances.red, { score: 100, team_keys: ["frc1", "frc2", "frc3"] });
+  assert.deepEqual(result[0].alliances.blue, { score: 90, team_keys: ["frc4", "frc5", "frc6"] });
+});
+
+test("partial webhook alliance updates preserve omitted team identities and opposing alliance", () => {
+  const current = {
+    key: "2026test_qm1",
+    alliances: {
+      red: { team_keys: ["frc1", "frc2", "frc3"], score: -1 },
+      blue: { team_keys: ["frc4", "frc5", "frc6"], score: -1 },
+    },
+  };
+  const result = reconcileWebhookEndpoint("/event/2026test/matches", [current], {
+    key: "2026test_qm1",
+    alliances: { red: { score: 100 } },
+  });
+  assert.deepEqual(result[0].alliances.red, { team_keys: ["frc1", "frc2", "frc3"], score: 100 });
+  assert.deepEqual(result[0].alliances.blue, current.alliances.blue);
+});

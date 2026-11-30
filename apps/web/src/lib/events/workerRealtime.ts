@@ -45,4 +45,414 @@ export type CanonicalAnalyticsPublication = {
   etag?: string;
 };
 type AnalyticsHandler = (value: CanonicalAnalyticsPublication) => void;
-type SnapshotHandler = (value: CanonicalSnapshot) => vo¶»§q«^
+type SnapshotHandler = (value: CanonicalSnapshot) => void; 
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+
+class WorkerEventWebSocket {
+  private socket: WebSocket | null = null;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private reconnectDelay = 1_000;
+  private readonly snapshotHandlers = new Map<string, Set<SnapshotHandler>>();
+  private readonly analyticsHandlers = new Map<string, Set<AnalyticsHandler>>();
+  private readonly analyticsPublications = new Map<string, CanonicalAnalyticsPublication>();
+  private readonly statusHandlers = new Set<StatusHandler>();
+  private readonly snapshots = new Map<string, CanonicalSnapshot>();
+  private readonly snapshotRecoveryInFlight = new Set<string>();
+  private readonly snapshotRecoveryVersions = new Map<string, number>();
+  private readonly sentSubscriptions = new Set<string>();
+  private readonly runtimeBaseUrl = process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL?.replace(/\/+$/, "") || null;
+  private status: EventWebSocketStatus = "disconnected";
+  private disposed = false;
+  private leases = 0;
+
+  retain(): void {
+    this.leases += 1;
+    this.disposed = false;
+  }
+
+  release(): void {
+    this.leases = Math.max(0, this.leases - 1);
+    this.stopIfIdle();
+  }
+
+  subscribeCanonicalSnapshot(eventKey: string, handler: SnapshotHandler): () => void {
+    if (!eventKey || !this.runtimeBaseUrl) return () => {};
+    let handlers = this.snapshotHandlers.get(eventKey);
+    if (!handlers) {
+      handlers = new Set();
+      this.snapshotHandlers.set(eventKey, handlers);
+    }
+    const first = (this.snapshotHandlers.get(eventKey)?.size ?? 0) === 0;
+    handlers.add(handler);
+    const cached = this.snapshots.get(eventKey);
+    if (cached) queueMicrotask(() => { if (handlers?.has(handler)) handler(cached); });
+    this.disposed = false;
+    if (first) {
+      void this.fetchCanonicalSnapshot(eventKey).finally(() => {
+        if ((this.snapshotHandlers.get(eventKey)?.size ?? 0) === 0) return;
+        this.ensureConnected();
+        this.sendSubscription("event-state", eventKey, true);
+      });
+    }
+
+    return () => {
+      const current = this.snapshotHandlers.get(eventKey);
+      if (!current) return;
+      current.delete(handler);
+      if (current.size === 0) this.snapshotHandlers.delete(eventKey);
+      if ((this.snapshotHandlers.get(eventKey)?.size ?? 0) === 0) {
+        this.sendSubscription("event-state", eventKey, false);
+      }
+      this.stopIfIdle();
+    };
+  }
+
+  subscribeCanonicalAnalytics(eventKey: string, handler: AnalyticsHandler): () => void {
+    if (!eventKey || !this.runtimeBaseUrl) return () => {};
+    let handlers = this.analyticsHandlers.get(eventKey);
+    if (!handlers) { handlers = new Set(); this.analyticsHandlers.set(eventKey, handlers); }
+    const first = handlers.size === 0;
+    handlers.add(handler);
+    const cached = this.analyticsPublications.get(eventKey);
+    if (cached) queueMicrotask(() => { if (handlers?.has(handler)) handler(cached); });
+    this.disposed = false;
+    if (first) {
+      void this.fetchCanonicalAnalytics(eventKey).finally(() => {
+        if ((this.analyticsHandlers.get(eventKey)?.size ?? 0) === 0) return;
+        this.ensureConnected();
+        this.sendSubscription("analytics", eventKey, true);
+      });
+    }
+    return () => {
+      const current = this.analyticsHandlers.get(eventKey);
+      if (!current) return;
+      current.delete(handler);
+      if (current.size === 0) {
+        this.analyticsHandlers.delete(eventKey);
+        this.analyticsPublications.delete(eventKey);
+        this.sendSubscription("analytics", eventKey, false);
+      }
+      this.stopIfIdle();
+    };
+  }
+
+  refreshCanonicalAnalytics(eventKey: string): void {
+    if (eventKey && (this.analyticsHandlers.get(eventKey)?.size ?? 0) > 0) {
+      void this.fetchCanonicalAnalytics(eventKey);
+    }
+  }
+
+  getCanonicalAnalytics(eventKey: string): CanonicalAnalyticsPublication | undefined {
+    return this.analyticsPublications.get(eventKey);
+  }
+  getCanonicalSnapshot(eventKey: string): CanonicalSnapshot | undefined {
+    return this.snapshots.get(eventKey);
+  }
+
+  refreshCanonicalSnapshot(eventKey: string): void {
+    if (eventKey && (this.snapshotHandlers.get(eventKey)?.size ?? 0) > 0) {
+      void this.fetchCanonicalSnapshot(eventKey);
+    }
+  }
+
+  subscribeStatus(handler: StatusHandler): () => void {
+    this.statusHandlers.add(handler);
+    queueMicrotask(() => {
+      if (this.statusHandlers.has(handler)) handler(this.status);
+    });
+    return () => this.statusHandlers.delete(handler);
+  }
+
+  private activeEventKeys(): Set<string> {
+    return new Set(this.snapshotHandlers.keys());
+  }
+
+  private ensureConnected() {
+    if (this.disposed) return;
+    if (this.socket &&
+      (this.socket.readyState === WebSocket.OPEN ||
+        this.socket.readyState === WebSocket.CONNECTING)) return;
+
+    this.setStatus("connecting");
+    if (!this.runtimeBaseUrl) {
+      this.setStatus("disconnected");
+      return;
+    }
+    const socketUrl = new URL("/stream", this.runtimeBaseUrl);
+    socketUrl.protocol = socketUrl.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(socketUrl.toString());
+    this.socket = socket;
+
+    socket.addEventListener("open", () => {
+      if (this.socket !== socket) return;
+      this.reconnectDelay = 1_000;
+      this.sentSubscriptions.clear();
+      this.setStatus("connected");
+      for (const eventKey of this.activeEventKeys()) this.sendSubscription("event-state", eventKey, true);
+      for (const eventKey of this.analyticsHandlers.keys()) this.sendSubscription("analytics", eventKey, true);
+      if (this.runtimeBaseUrl) {
+        if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = setInterval(() => {
+          if (this.socket === socket && socket.readyState === WebSocket.OPEN) socket.send("ping");
+        }, 30_000);
+      }
+    });
+
+    socket.addEventListener("message", (event) => {
+      if (this.socket !== socket) return;
+      try {
+        const raw = JSON.parse(String(event.data)) as Record<string, unknown>;
+        this.handleRuntimeMessage(raw);
+      } catch (error) {
+        console.error("[SharedEventWorker] Invalid WebSocket message", error);
+      }
+    });
+
+    socket.addEventListener("error", () => {
+      if (this.socket === socket) this.setStatus("disconnected");
+    });
+    socket.addEventListener("close", () => {
+      if (this.socket !== socket) return;
+      this.socket = null;
+      this.sentSubscriptions.clear();
+      if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+      this.setStatus("disconnected");
+      if (this.disposed ||
+          (this.leases === 0 && this.snapshotHandlers.size === 0 && this.analyticsHandlers.size === 0) ||
+          this.reconnectTimer !== null) return;
+      const delay = this.reconnectDelay;
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30_000);
+        this.ensureConnected();
+      }, delay);
+    });
+  }
+
+
+  private handleRuntimeMessage(message: Record<string, unknown>) {
+    if (message.type === "pong" || message.type === "connected") return;
+    if (message.type === "subscribed" && message.topic === "analytics" &&
+        typeof message.event_key === "string") {
+      return;
+    }
+    if (message.type === "analytics.changed" && typeof message.event_key === "string") {
+      const eventKey = message.event_key;
+      const version = Number.isSafeInteger(message.version) && (message.version as number) >= 0
+        ? message.version as number : undefined;
+      const data = isRecord(message.data) ? message.data : null;
+      const revision = data && Number.isSafeInteger(data.revision) && (data.revision as number) >= 0
+        ? data.revision as number : null;
+      if (message.protocol === 1 && message.schema_version === 1 &&
+          message.resource === "event-analytics" && message.change === "snapshot" &&
+          data && data.event_key === eventKey && revision !== null &&
+          version !== undefined && revision === version &&
+          (data.status === "pending" || data.status === "stale" ||
+            data.status === "partial" || data.status === "succeeded" ||
+            data.status === "failed")) {
+        const current = this.analyticsPublications.get(eventKey);
+        const etag = typeof message.etag === "string" ? message.etag : undefined;
+        const isNewer = !current || revision > current.revision;
+        const sameRevisionChanged = Boolean(
+          current && revision === current.revision && etag && etag !== current.etag,
+        );
+        if (isNewer || sameRevisionChanged) {
+          const publication = data as unknown as CanonicalAnalyticsPublication;
+          const value = { ...publication, ...(etag ? { etag } : {}) };
+          this.analyticsPublications.set(eventKey, value);
+          for (const handler of this.analyticsHandlers.get(eventKey) ?? []) handler(value);
+        }
+        return;
+      }
+      return;
+    }
+    if (message.type === "subscribed" && message.topic === "event-state" &&
+        typeof message.event_key === "string") {
+      return;
+    }
+    if (message.type === "snapshot.changed" && typeof message.event_key === "string") {
+      const eventKey = message.event_key;
+      const version = Number.isSafeInteger(message.version) && (message.version as number) >= 0
+        ? message.version as number : undefined;
+      if ((this.snapshotHandlers.get(eventKey)?.size ?? 0) > 0) {
+        const envelopeValid = message.protocol === 1 && message.schema_version === 1 &&
+          message.resource === "event-snapshot" &&
+          (message.change === "snapshot" || message.change === "patch");
+        if (!envelopeValid) {
+          return;
+        }
+        const data = isRecord(message.data) ? message.data : null;
+        const state = isRecord(data?.state) && data.state.event_key === eventKey
+          ? data.state as unknown as FieldViewEventState : null;
+        const current = this.snapshots.get(eventKey);
+        const teamState = isRecord(data?.team_state) &&
+          typeof data.team_key === "string" &&
+          (data.team_state as Record<string, unknown>).event_key === eventKey &&
+          (data.team_state as Record<string, unknown>).team_key === data.team_key
+          ? data.team_state as unknown as FieldViewTeamEventState : null;
+        const canApplyTeamDelta = Boolean(
+          message.change === "patch" && !state && current && teamState &&
+          version !== undefined && version >= current.version &&
+          data?.team_state_pending !== true,
+        );
+        if (version !== undefined && !state && !canApplyTeamDelta &&
+            (!current || version > current.version)) {
+          const requestedVersion = this.snapshotRecoveryVersions.get(eventKey) ?? 0;
+          if (version > requestedVersion) this.snapshotRecoveryVersions.set(eventKey, version);
+          void this.fetchCanonicalSnapshot(eventKey);
+          return;
+        }
+        if (((message.change === "snapshot" && state && version !== undefined && (!current || version > current.version)) ||
+            (canApplyTeamDelta && version !== undefined))) {
+          let teamStates = state ? [] : current?.snapshot.team_states ?? [];
+          if (teamState && typeof data?.team_key === "string") {
+            const index = teamStates.findIndex((item) => item.team_key === data.team_key);
+            teamStates = index < 0
+              ? [...teamStates, teamState]
+              : teamStates.map((item, itemIndex) => itemIndex === index ? teamState : item);
+          }
+          let nextState = state ?? current!.snapshot.state;
+          if (data?.event_comparison_invalidated === true && isRecord(nextState.analytics)) {
+            nextState = {
+              ...nextState,
+              analytics: { ...nextState.analytics, team_comparison: undefined },
+            } as FieldViewEventState;
+          }
+          const complete = Array.isArray(nextState.teams);
+          const value: CanonicalSnapshot = {
+            version,
+            snapshot: { state: nextState, team_states: teamStates },
+            complete,
+            ...(complete && typeof message.etag === "string"
+              ? { etag: message.etag }
+              : complete && current?.etag ? { etag: current.etag } : {}),
+          };
+          this.snapshots.set(eventKey, value);
+          for (const handler of this.snapshotHandlers.get(eventKey) ?? []) handler(value);
+        }
+      }
+    }
+  }
+
+  private async fetchCanonicalAnalytics(eventKey: string) {
+    if (!this.runtimeBaseUrl) return;
+    try {
+      const url = new URL("/events/" + encodeURIComponent(eventKey) + "/analytics", this.runtimeBaseUrl);
+      const current = this.analyticsPublications.get(eventKey);
+      const headers = new Headers();
+      if (current?.etag) headers.set("If-None-Match", current.etag);
+      let response = await fetch(url, { cache: "no-store", headers });
+      if (response.status === 304) return;
+      if (!response.ok) throw new Error("Analytics request failed: HTTP " + response.status);
+      const value = await response.json() as CanonicalAnalyticsPublication;
+      if (value.event_key !== eventKey || !Number.isSafeInteger(value.revision) || value.revision < 0) {
+        throw new Error("Analytics response omitted a valid event identity or revision");
+      }
+      const next = { ...value, etag: response.headers.get("ETag") ?? undefined };
+      const latest = this.analyticsPublications.get(eventKey);
+      if (latest && next.revision < latest.revision) return;
+      this.analyticsPublications.set(eventKey, next);
+      for (const handler of this.analyticsHandlers.get(eventKey) ?? []) handler(next);
+    } catch (error) {
+      console.warn("[SharedEventWorker] Canonical analytics recovery failed", eventKey, error);
+    }
+  }
+
+  private async fetchCanonicalSnapshot(eventKey: string) {
+    if (!this.runtimeBaseUrl || this.snapshotRecoveryInFlight.has(eventKey)) return;
+    this.snapshotRecoveryInFlight.add(eventKey);
+    let recovered = false;
+    try {
+      const url = new URL(`/events/${encodeURIComponent(eventKey)}/snapshot`, this.runtimeBaseUrl);
+      const current = this.snapshots.get(eventKey);
+      const headers = new Headers();
+      if (current?.complete && current.etag) headers.set("If-None-Match", current.etag);
+      let response = await fetch(url, { cache: "no-store", headers });
+      if (response.status === 304) { recovered = true; return; }
+      if (!response.ok) throw new Error(`Snapshot request failed: HTTP ${response.status}`);
+      const version = Number(response.headers.get("X-FieldView-Snapshot-Version"));
+      if (!Number.isSafeInteger(version) || version < 0) throw new Error("Snapshot response omitted a valid version");
+      const payload = await response.json() as FieldViewEventState & {
+        team_states?: FieldViewTeamEventState[] | null;
+      };
+      const { team_states, ...state } = payload;
+      const normalizedTeamStates = team_states ?? [];
+      const complete = Array.isArray(state.teams);
+      const snapshot: CanonicalEventSnapshotData = {
+        state,
+        team_states: normalizedTeamStates,
+      };
+      const latest = this.snapshots.get(eventKey);
+      if (latest && version < latest.version) return;
+      const value: CanonicalSnapshot = {
+        version,
+        snapshot,
+        complete,
+        etag: response.headers.get("ETag") ?? undefined,
+      };
+      this.snapshots.set(eventKey, value);
+      for (const handler of this.snapshotHandlers.get(eventKey) ?? []) handler(value);
+      recovered = true;
+    } catch (error) {
+      console.warn("[SharedEventWorker] Canonical snapshot recovery failed", eventKey, error);
+    } finally {
+      this.snapshotRecoveryInFlight.delete(eventKey);
+      const requestedVersion = this.snapshotRecoveryVersions.get(eventKey);
+      const current = this.snapshots.get(eventKey);
+      if (recovered && requestedVersion !== undefined && (!current || current.version < requestedVersion)) {
+        void this.fetchCanonicalSnapshot(eventKey);
+      } else if (recovered || requestedVersion === undefined || (current && current.version >= requestedVersion)) {
+        this.snapshotRecoveryVersions.delete(eventKey);
+      }
+    }
+  }
+
+  private sendSubscription(topic: "event-state" | "analytics", eventKey: string, subscribe: boolean) {
+    const key = topic + ":" + eventKey;
+    if (subscribe) {
+      if (this.sentSubscriptions.has(key)) return;
+      this.sentSubscriptions.add(key);
+    } else {
+      if (!this.sentSubscriptions.has(key)) return;
+      this.sentSubscriptions.delete(key);
+    }
+    if (this.socket?.readyState !== WebSocket.OPEN) return;
+    this.socket.send(JSON.stringify({
+      type: subscribe ? "subscribe" : "unsubscribe",
+      topic,
+      event_key: eventKey,
+    }));
+  }
+
+  private setStatus(status: EventWebSocketStatus) {
+    if (this.status === status) return;
+    this.status = status;
+    for (const handler of this.statusHandlers) handler(status);
+  }
+
+  private stopIfIdle() {
+    if (this.leases > 0 || this.snapshotHandlers.size > 0 || this.analyticsHandlers.size > 0) return;
+    this.stop();
+  }
+
+  private stop() {
+    this.disposed = true;
+    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+    const socket = this.socket;
+    this.socket = null;
+    this.sentSubscriptions.clear();
+    if (socket) socket.close();
+    this.setStatus("disconnected");
+  }
+}
+
+export const workerEventWebSocket = new WorkerEventWebSocket();
