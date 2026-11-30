@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { EventAnalyticsResponse, ReviewFinding, TeamAnalyticsRow, TeamInsight } from "@/lib/insights/types";
 import type { FieldViewEventState, FieldViewTeamEventAnalytics, FieldViewTeamEventState } from "@fieldview/domain";
 import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
-import { refreshCanonicalEventAnalytics, refreshCanonicalEventSnapshot } from "@/lib/events/sharedWorkerClient";
 import { toEventAnalyticsDashboardData } from "@/lib/insights/canonical-dashboard-adapter";
 import { formatTeamNumber, matchCode, matchShortName } from "@/lib/tba/formatters";
 import type { StatboticsTeamEvent, StatboticsTeamYear } from "@/lib/statbotics/types";
@@ -88,14 +87,13 @@ function teamNumberLink(teamNumber:number):ReactNode {
   return <Link href={`/team/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber}</Link>;
 }
 
-export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, teamStates, analyticsPublication, websocketStatus, websocketStale }: {
+export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, teamStates, analyticsPublication, onRefresh }: {
   eventKey: string;
   eventName: string;
   eventState: FieldViewEventState;
   teamStates: FieldViewTeamEventState[];
   analyticsPublication: CanonicalAnalyticsPublication | undefined;
-  websocketStatus: "connected" | "disconnected" | "connecting";
-  websocketStale: boolean;
+  onRefresh: () => void | Promise<void>;
 }) {
   const data = useMemo(
     () => toEventAnalyticsDashboardData(eventState, teamStates, analyticsPublication),
@@ -115,11 +113,6 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
   const [matchAnalysisLoading, setMatchAnalysisLoading] = useState(false);
   const [matchAnalysisError, setMatchAnalysisError] = useState<string | null>(null);
   const [matchAnalysisRefreshKey, setMatchAnalysisRefreshKey] = useState(0);
-
-  const load = useCallback(async () => {
-    refreshCanonicalEventSnapshot(eventKey);
-    refreshCanonicalEventAnalytics(eventKey);
-  }, [eventKey]);
 
   useEffect(() => {
     if (!teamA || !data?.event.year) {
@@ -164,9 +157,8 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--fv-brand)]">FieldView · Event analytics</p>
           <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{eventName}</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-500">Understand the competitive landscape: how teams compare, where the field is strongest, and which results have diverged from statistical expectations. Model outputs describe teams and alliances, not robot-specific observations.</p>
-          <p className="mt-2 flex items-center gap-2 text-xs font-medium text-slate-500"><span className={`h-2 w-2 rounded-full ${websocketStatus === "connected" ? "bg-emerald-500" : websocketStatus === "connecting" ? "bg-amber-400" : "bg-slate-300"}`} />{websocketStatus === "connected" ? "Live event feed connected" : websocketStatus === "connecting" ? "Connecting to live event feed…" : "Live event feed disconnected"}{websocketStale ? " · live feed delayed" : ""}</p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (teamA) setMatchAnalysisRefreshKey((value) => value + 1); void load(); }} disabled={loading} className="rounded-lg border border-[var(--fv-brand-border)] bg-[var(--fv-brand-soft)] px-3 py-2 text-sm font-semibold text-[var(--fv-brand-strong)] hover:bg-[var(--fv-brand-border)] disabled:cursor-not-allowed disabled:opacity-50">{loading ? "Loading…" : "Refresh data"}</button><Link href={`/event/${eventKey}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Event details</Link></div>
+        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (teamA) setMatchAnalysisRefreshKey((value) => value + 1); void onRefresh(); }} disabled={loading} className="rounded-lg border border-[var(--fv-brand-border)] bg-[var(--fv-brand-soft)] px-3 py-2 text-sm font-semibold text-[var(--fv-brand-strong)] hover:bg-[var(--fv-brand-border)] disabled:cursor-not-allowed disabled:opacity-50">{loading ? "Loading…" : "Refresh data"}</button><Link href={`/event/${eventKey}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Event details</Link></div>
       </div>
 
       <div className="sticky top-0 z-30 -mx-4 mb-4 border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
