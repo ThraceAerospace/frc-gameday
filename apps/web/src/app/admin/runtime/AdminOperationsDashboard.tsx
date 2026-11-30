@@ -48,6 +48,12 @@ type TeamSeasonAnalyticsJob = {
   counts?: { teams_total?: number; season_analytics_published?: number; season_analytics_failed?: number };
   errors?: Array<{ key: string; detail: string; at?: number }>;
 };
+type CoverageAudit = {
+  year: number; status: "not_started" | "running" | "paused" | "completed" | "stale" | "failed" | "cancelled";
+  processed?: number; total?: number; remaining?: number; cursor?: number;
+  counts?: Record<string, number>;
+  errors?: Array<{ key: string; detail: string; at?: number }>;
+};
 type Overview = {
   generated_at: string;
   current_season?: { year: number | null; status: "missing" | "stale" | "available"; event_count: number | null; team_count: number | null; updated_at: number | null; checked_at: number | null };
@@ -100,6 +106,7 @@ export default function AdminOperationsDashboard() {
   const [year, setYear] = useState(0);
   const [yearInitialized, setYearInitialized] = useState(false);
   const [page, setPage] = useState<InventoryPage | null>(null);
+  const [coverageAudit, setCoverageAudit] = useState<CoverageAudit | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [cursorHistory, setCursorHistory] = useState<Array<string | null>>([]);
   const [entity, setEntity] = useState<Entity | null>(null);
@@ -179,6 +186,15 @@ export default function AdminOperationsDashboard() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to load entity state"); }
   }, [requestHeaders, year]);
 
+  const loadCoverageAudit = useCallback(async (targetYear = year) => {
+    if (!authenticated) return;
+    try {
+      const response = await fetch("/internal/admin/proxy?coverageAudit=" + targetYear, { headers: requestHeaders, cache: "no-store" });
+      const body = await response.json();
+      if (response.ok) setCoverageAudit(body as CoverageAudit);
+    } catch { /* Retain the last durable audit status. */ }
+  }, [authenticated, year, requestHeaders]);
+
   const loadEventTeamSeed = useCallback(async (eventKey: string, eventYear: number) => {
     if (!authenticated) return;
     try {
@@ -253,6 +269,7 @@ export default function AdminOperationsDashboard() {
       if (entityKind === "event" && action === "season-analytics-refresh-teams") setTeamSeasonAnalyticsJob(body as TeamSeasonAnalyticsJob);
       if (entityKind === "team" && action === "seed" && key) setTeamSeedJob(body as TeamSeedJob);
       if (entityKind === "system" && action === "discover-year") setDiscoveryJob(body as DiscoveryJob);
+      if (entityKind === "system" && action.startsWith("coverage-audit-")) setCoverageAudit(body as CoverageAudit);
       void refresh(true);
       if (entityKind !== "system" && key) void openEntity(entityKind, key, operationYear ?? selected?.year ?? year);
       const label = action.replaceAll("-", " ");
@@ -305,6 +322,17 @@ export default function AdminOperationsDashboard() {
     const timer = window.setInterval(() => void loadTeamSeedJob(selected.key, selected.year), 3_000);
     return () => window.clearInterval(timer);
   }, [authenticated, selected?.kind, selected?.key, selected?.year, teamSeedJob?.status, loadTeamSeedJob]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    void loadCoverageAudit();
+  }, [authenticated, loadCoverageAudit]);
+
+  useEffect(() => {
+    if (!authenticated || coverageAudit?.status !== "running") return;
+    const timer = window.setInterval(() => void loadCoverageAudit(coverageAudit.year), 5_000);
+    return () => window.clearInterval(timer);
+  }, [authenticated, coverageAudit?.status, coverageAudit?.year, loadCoverageAudit]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -458,7 +486,23 @@ export default function AdminOperationsDashboard() {
       </>}
     </section>}
 
-    {tab === "workflows" && !selected && <><Panel><h2 className="font-bold">Season workflows</h2><p className="mt-1 text-sm text-[var(--fv-muted)]">Resolve TBA's canonical season independently, or run readiness for the explicitly selected year ({year}). Readiness checks stored provider endpoint resources and acquires any missing initial resources. Client-facing EventState and TeamState projections are generated on read.</p><div className="mt-4 flex flex-wrap gap-2"><button disabled={busy} onClick={() => void runSeasonWorkflow("season-status-resolver")} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm font-semibold disabled:opacity-40">Resolve canonical season</button><button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void runSeasonWorkflow("team-readiness")} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Run team readiness</button><button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void runSeasonWorkflow("event-readiness")} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Run event readiness</button></div></Panel><div className="mt-6"><WorkflowRunsPanel authenticated={authenticated} year={year} requestedType={readinessWorkflowType} /></div></>}
+    {tab === "workflows" && !selected && <><Panel><h2 className="font-bold">Season workflows</h2><p className="mt-1 text-sm text-[var(--fv-muted)]">Resolve TBA's canonical season independently, or run readiness for the explicitly selected year ({year}). Readiness checks stored provider endpoint resources and acquires any missing initial resources. Client-facing EventState and TeamState projections are generated on read.</p><div className="mt-4 flex flex-wrap gap-2"><button disabled={busy} onClick={() => void runSeasonWorkflow("season-status-resolver")} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm font-semibold disabled:opacity-40">Resolve canonical season</button><button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void runSeasonWorkflow("team-readiness")} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Run team readiness</button><button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void runSeasonWorkflow("event-readiness")} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">Run event readiness</button></div></Panel><div className="mt-6"><WorkflowRunsPanel authenticated={authenticated} year={year} requestedType={readinessWorkflowType} /></div>
+      <div className="mt-6"><Panel>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-bold">Full-season coverage audit</h2><p className="mt-1 text-sm text-[var(--fv-muted)]">Inspect the discovered season inventory and published runtime coverage. This audit reads existing state; it does not seed or refresh runtimes.</p></div>
+          <div className="flex flex-wrap gap-2">
+            <button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200 || coverageAudit?.status === "running"} onClick={() => void dispatch("system", coverageAudit?.status === "paused" ? "coverage-audit-continue" : "coverage-audit-start", undefined, undefined, year)} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">{coverageAudit?.status === "paused" ? "Continue audit" : coverageAudit?.status === "running" ? "Audit running…" : "Start audit"}</button>
+            {coverageAudit?.status === "running" && <button disabled={busy} onClick={() => void dispatch("system", "coverage-audit-pause", undefined, undefined, year)} className="rounded-lg border border-[var(--fv-border)] px-3 py-2 text-sm disabled:opacity-40">Pause</button>}
+          </div>
+        </div>
+        {coverageAudit && coverageAudit.status !== "not_started" && <div className="mt-3 rounded-lg border border-[var(--fv-border)] p-3">
+          <div className="flex items-center justify-between gap-2 text-xs"><strong>Season {coverageAudit.year}</strong><span className={statusTone(coverageAudit.status === "completed" ? "succeeded" : coverageAudit.status === "failed" ? "failed" : coverageAudit.status)}>{coverageAudit.status.replaceAll("_", " ")}</span></div>
+          <p className="mt-2 text-xs text-[var(--fv-muted)]">Processed {coverageAudit.processed ?? coverageAudit.cursor ?? 0} of {coverageAudit.total ?? "—"} records · {coverageAudit.remaining ?? "—"} remaining</p>
+          {coverageAudit.counts && <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">{Object.entries(coverageAudit.counts).slice(0, 12).map(([label, value]) => <div key={label} className="rounded-md bg-[var(--fv-surface)] p-2"><p className="text-[10px] text-[var(--fv-muted)]">{label.replaceAll("_", " ")}</p><p className="text-sm font-semibold tabular-nums">{value}</p></div>)}</div>}
+          {coverageAudit.errors?.length ? <div className="mt-2 space-y-1 text-xs text-rose-600">{coverageAudit.errors.slice(-5).map((item, index) => <p key={item.key + index}>{item.key}: {item.detail}</p>)}</div> : null}
+        </div>}
+      </Panel></div>
+    </>}
 
     {tab === "system" && !selected && <div className="mt-6 space-y-4">
       <Panel>
