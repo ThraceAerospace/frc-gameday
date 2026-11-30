@@ -25,3 +25,11 @@ test("admin overview labels both counts as discovered entities", () => {
   assert.match(dashboardSource, /\["Discovered teams", overview\?\.current_season\?\.team_count/);
   assert.match(dashboardSource, /does not scan global runtime registries/);
 });
+
+test("Team Investigation cache rebuild is an explicit supported admin operation", () => {
+  assert.match(dashboardSource, /season-analytics-refresh-teams/);
+  assert.match(dashboardSource, /Rebuild Team Investigation caches/);
+  assert.match(dashboardSource, /seasonAnalytics: eventKey/);
+  assert.match(runtimeSource, /internal\/admin\/team-season-analytics/);
+  assert.match(runtimeSource, /team-season-analytics/);
+});
