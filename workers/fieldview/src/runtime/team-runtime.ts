@@ -981,27 +981,34 @@ export class TeamRuntime extends DurableObjectBase {
     // Recheck every source revision immediately before committing the derived
     // publication. A concurrent team refresh or event-result publication must
     // never let an older aggregate overwrite the newer inputs.
-    const latestTeamSourceRevision = await this.storage.get<number>("snapshot-revision") ?? 0;
-    const latestEventRevisions = Object.fromEntries(await Promise.all(events.map(async (event) => [
-      event.key,
-      await this.storage.get<number>(TEAM_EVENT_REVISION_PREFIX + event.key) ?? 0,
-    ] as const)));
-    if (latestTeamSourceRevision !== teamSourceRevision ||
-        JSON.stringify(latestEventRevisions) !== JSON.stringify(eventRevisions)) {
-      return Response.json({ error: "Team season analytics inputs changed during calculation" }, {
-        status: 409, headers: { "Cache-Control": "no-store" },
-      });
-    }
     const publication = {
       team_source_revision: teamSourceRevision,
       event_revisions: eventRevisions,
       checkedAt: Date.now(),
       response: result,
     };
+    // Commit the revision check and derived publication atomically. A concurrent
+    // team refresh or event-result publication must not let a stale aggregate
+    // overwrite the newer inputs or survive their invalidation.
+    const committed = await this.storage.transaction(async (tx) => {
+      const latestTeamSourceRevision = await tx.get<number>("snapshot-revision") ?? 0;
+      const latestEventRevisions = Object.fromEntries(await Promise.all(events.map(async (event) => [
+        event.key,
+        await tx.get<number>(TEAM_EVENT_REVISION_PREFIX + event.key) ?? 0,
+      ] as const)));
+      if (latestTeamSourceRevision !== teamSourceRevision ||
+          JSON.stringify(latestEventRevisions) !== JSON.stringify(eventRevisions)) return false;
+      await tx.put(cacheKey, publication);
+      return true;
+    });
+    if (!committed) {
+      return Response.json({ error: "Team season analytics inputs changed during calculation" }, {
+        status: 409, headers: { "Cache-Control": "no-store" },
+      });
+    }
     // This is a purpose-specific analytics publication, not a persisted
     // TeamState projection. Persist it so a Durable Object eviction does not
     // make Team Investigation lose an otherwise completed result.
-    await this.storage.put(cacheKey, publication);
     this.seasonAnalyticsCache.set(cacheKey, publication);
     return Response.json(result, {
       headers: {
