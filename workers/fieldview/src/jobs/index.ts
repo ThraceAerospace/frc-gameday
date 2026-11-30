@@ -1027,10 +1027,45 @@ export default {
       const kind = url.pathname.includes("event-") ? "event" : "team";
       const scheduledAt = Date.now();
       const id = kind + "-season-readiness-" + Number(year) + "-" + scheduledAt;
+      const type = kind + "-readiness";
       const workflow = kind === "event" ? env.EVENT_SEASON_READINESS : env.TEAM_SEASON_READINESS;
-      try { await workflow.create({ id, params: { year: Number(year), requestedAt: scheduledAt } }); }
-      catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Unable to start season readiness" }, { status: 409 }); }
-      return Response.json({ workflow_id: id, workflow_type: kind + "-readiness", year: Number(year), scheduled_at: scheduledAt, status: "queued" }, { status: 202 });
+      const store = createDiscoveryServiceClient(env);
+      const runPrefix = "admin/workflow-runs/" + type + "/" + id;
+      const indexKey = "admin/workflow-runs/index/" + type + "/" +
+        String(scheduledAt).padStart(16, "0") + "-" + id + ".json";
+      const queuedRecord = {
+        workflow_id: id, workflow_type: type, status: "queued", year: Number(year),
+        started_at: scheduledAt, updated_at: scheduledAt, completed_at: null,
+        total: 0, result_chunks: 0, summary: null, error: null,
+      };
+      // Publish the run record before creating the Workflow. The dashboard can
+      // request its status immediately after this 202 response; relying on the
+      // Workflow's first step to create the record introduces a 404 race.
+      await store.put(runPrefix + "/record.json", JSON.stringify(queuedRecord));
+      await store.put(indexKey, JSON.stringify({
+        workflow_id: id, workflow_type: type, year: Number(year),
+        started_at: scheduledAt, status: "queued",
+      }));
+      try {
+        await workflow.create({ id, params: { year: Number(year), requestedAt: scheduledAt } });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : "Unable to start season readiness";
+        const failedRecord = {
+          ...queuedRecord, status: "failed", updated_at: Date.now(),
+          completed_at: Date.now(), error: detail.slice(0, 500),
+        };
+        await store.put(runPrefix + "/record.json", JSON.stringify(failedRecord));
+        await store.put(indexKey, JSON.stringify({
+          workflow_id: id, workflow_type: type, year: Number(year),
+          started_at: scheduledAt, completed_at: failedRecord.completed_at,
+          status: "failed", error: failedRecord.error,
+        }));
+        return Response.json({ ...failedRecord }, { status: 409 });
+      }
+      return Response.json({
+        workflow_id: id, workflow_type: type, year: Number(year),
+        scheduled_at: scheduledAt, status: "queued",
+      }, { status: 202 });
     }
 
     if (url.pathname === "/internal/admin/season-status-resolver" && request.method === "POST") {
