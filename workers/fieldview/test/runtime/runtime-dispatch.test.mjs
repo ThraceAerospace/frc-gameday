@@ -79,6 +79,27 @@ test("team seed dispatch calls TeamRuntime directly with the requested season", 
   assert.equal(captured.headers.get("X-FieldView-Team-Key"), "frc3461");
 });
 
+test("team season analytics refresh dispatch calls only the explicit TeamRuntime cache command", async () => {
+  let captured;
+  let providerCalls = 0;
+  const env = {
+    RUNTIME_ADMIN_TOKEN: "test-token",
+    TEAM_RUNTIME: namespace(async (request, id) => {
+      captured = { id, method: request.method, url: new URL(request.url), headers: request.headers };
+      return Response.json({ team: 3461, year: 2026, analyzedEventCount: 1 });
+    }),
+  };
+  const response = await dispatchRuntime(env, "team", "frc3461", "season-analytics-refresh", {}, 2026);
+  assert.equal(response.status, 200);
+  assert.equal(captured.id, "frc3461");
+  assert.equal(captured.method, "POST");
+  assert.equal(captured.url.pathname, "/season-analytics/refresh");
+  assert.equal(captured.url.searchParams.get("year"), "2026");
+  assert.equal(captured.headers.get("Authorization"), "Bearer test-token");
+  assert.equal(captured.headers.get("X-FieldView-Team-Key"), "frc3461");
+  assert.equal(providerCalls, 0, "analytics cache rebuild must not acquire provider resources");
+});
+
 test("readiness dispatch sends inspection-only requests to both runtime types", async () => {
   const captured = [];
   let markerWrites = 0;
