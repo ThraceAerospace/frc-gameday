@@ -3,6 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../src/jobs/season-readiness.ts", import.meta.url), "utf8");
+const jobsSource = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
+const readinessDispatchStart = jobsSource.indexOf('url.pathname === "/internal/admin/event-season-readiness"');
+const resolverDispatchStart = jobsSource.indexOf('url.pathname === "/internal/admin/season-status-resolver"', readinessDispatchStart);
+const readinessDispatch = jobsSource.slice(readinessDispatchStart, resolverDispatchStart);
+
 const eventStart = source.indexOf("export class EventSeasonReadinessWorkflow");
 const teamStart = source.indexOf("export class TeamSeasonReadinessWorkflow");
 const resolverStart = source.indexOf("export class SeasonStatusResolverWorkflow");
@@ -39,4 +44,14 @@ test("readiness executions persist indexed run records and chunked resource resu
     "each completed entity result must be persisted immediately");
   assert.doesNotMatch(readinessRunner, /mapWithConcurrency/,
     "multiple provider acquisitions must not share one Worker invocation");
+});
+
+test("readiness dispatch persists a queued run before returning its workflow ID", () => {
+  const recordWrite = readinessDispatch.indexOf('store.put(runPrefix + "/record.json"');
+  const indexWrite = readinessDispatch.indexOf('store.put(indexKey');
+  const createWorkflow = readinessDispatch.indexOf("await workflow.create");
+  assert.ok(recordWrite >= 0 && indexWrite > recordWrite && createWorkflow > indexWrite,
+    "the run record and index must exist before the Workflow can be polled");
+  assert.match(readinessDispatch, /status: "queued"/);
+  assert.match(readinessDispatch, /status: "failed"/);
 });
