@@ -45,6 +45,7 @@ export async function dispatchRuntime(
       : action === "state" ? "state?year=" + season
       : action === "snapshot" ? "snapshot?year=" + season + "&noSchedule=1"
       : action === "refresh" ? "refresh?year=" + season
+      : action === "season-analytics-refresh" ? "season-analytics/refresh?year=" + season
       : action === "bootstrap" ? "bootstrap?year=" + season
       : action === "readiness" ? "readiness?year=" + season
       : action === "pending-analytics" ? "pending-event-analytics?year=" + season : null;
