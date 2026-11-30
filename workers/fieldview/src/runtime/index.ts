@@ -241,12 +241,13 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
   const q=url.searchParams;
   if(q.get("auth")==="1") return runtimeFetch(new Request(new URL("/internal/admin/auth",url.origin),{headers:request.headers}),env,context);
   const kind=q.get("kind"),key=q.get("key"),inventory=q.get("inventory");
-  const coverage=q.get("coverageAudit"),ingest=q.get("seasonIngest"),eventSeed=q.get("eventSeed"),teamSeed=q.get("teamSeed"),discovery=q.get("discoveryJob"),runs=q.get("workflowRuns"),weekly=q.get("weeklyProjectionRun"),runId=q.get("runId");
-  const needsYear=Boolean(teamSeed||(kind&&key)||inventory);let year=q.get("year");
+  const coverage=q.get("coverageAudit"),ingest=q.get("seasonIngest"),eventSeed=q.get("eventSeed"),teamSeed=q.get("teamSeed"),seasonAnalytics=q.get("seasonAnalytics"),discovery=q.get("discoveryJob"),runs=q.get("workflowRuns"),weekly=q.get("weeklyProjectionRun"),runId=q.get("runId");
+  const needsYear=Boolean(teamSeed||seasonAnalytics||(kind&&key)||inventory);let year=q.get("year");
   if(!year&&needsYear){const raw=await env.KV_BINDING?.get("system/canonical-season.json");if(raw){const current=JSON.parse(raw) as {year?:unknown};if(Number.isInteger(current.year))year=String(current.year);}if(!year)return Response.json({error:"Canonical TBA season is unavailable; run the season status resolver"},{status:503});}
   const target=weekly?"/internal/admin/events-this-week/refresh?id="+encodeURIComponent(weekly)
    :runs?"/internal/admin/workflow-runs?"+new URLSearchParams({type:runs,...(runId?{id:runId}:{}),...(q.get("limit")?{limit:q.get("limit")!}:{})})
    :teamSeed?"/internal/admin/team-seed?"+new URLSearchParams({team_key:teamSeed,year:year!})
+   :seasonAnalytics?"/internal/admin/team-season-analytics?"+new URLSearchParams({event_key:seasonAnalytics,year:year!})
    :discovery?"/internal/admin/discovery-job?"+new URLSearchParams({year:discovery})
    :eventSeed?"/internal/admin/event-team-seed?"+new URLSearchParams({event_key:eventSeed,...(q.get("year")?{year:q.get("year")!}:{})})
    :ingest?"/internal/admin/season-ingest?year="+encodeURIComponent(ingest)
@@ -259,7 +260,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
  if(request.method==="POST"){
   const body:unknown=await request.json().catch(()=>null);if(!isRecord(body))return Response.json({error:"Invalid operation payload"},{status:400});
   const type=body.workflowType;
-  const target=type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
+  const target=body.kind==="event"&&body.action==="season-analytics-refresh-teams"?"/internal/admin/team-season-analytics":type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
   const headers=new Headers(request.headers);headers.set("Content-Type","application/json");
   return runtimeFetch(new Request(new URL(target,url.origin),{method:"POST",headers,body:JSON.stringify(body)}),env,context);
  }
@@ -432,6 +433,36 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
         method: "POST",
         headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN, "Content-Type": "application/json" },
         body: JSON.stringify({ year: Number(body.year) }),
+      }));
+    }
+
+    if (url.pathname === "/internal/admin/team-season-analytics" &&
+        (request.method === "GET" || request.method === "POST")) {
+      if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.JOBS_REQUEST) return Response.json({ error: "Jobs module is unavailable" }, { status: 503 });
+      if (request.method === "GET") {
+        const eventKey = url.searchParams.get("event_key") ?? "";
+        const year = Number(url.searchParams.get("year"));
+        if (!/^[a-zA-Z0-9_-]+$/.test(eventKey) || !eventKey.startsWith(String(year)) ||
+            !Number.isInteger(year) || year < 1992 || year > 2200) {
+          return Response.json({ error: "A valid event_key and matching season year are required" }, { status: 400 });
+        }
+        const query = new URLSearchParams({ operation: "team-season-analytics", event_key: eventKey, year: String(year) });
+        return jobsRequest(env, new Request("https://runtime-workflows/internal/admin/runtime-job?" + query, {
+          headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN },
+        }));
+      }
+      const body: unknown = await request.json().catch(() => null);
+      if (!isRecord(body) || typeof body.key !== "string" ||
+          !/^[a-zA-Z0-9_-]+$/.test(body.key) || !Number.isInteger(body.year) ||
+          Number(body.year) < 1992 || Number(body.year) > 2200 ||
+          !body.key.startsWith(String(body.year))) {
+        return Response.json({ error: "A valid event key and matching season year are required" }, { status: 400 });
+      }
+      return jobsRequest(env, new Request("https://runtime-workflows/internal/admin/runtime-job", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN, "Content-Type": "application/json" },
+        body: JSON.stringify({ operation: "team-season-analytics", action: "start", event_key: body.key, year: Number(body.year) }),
       }));
     }
 
