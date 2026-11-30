@@ -84,7 +84,6 @@ export default function EventAnalyticsSurface({
       eventKey={eventKey}
       eventName={eventName}
       eventState={eventState}
-      teamStates={[]}
       analyticsPublication={analyticsPublication}
       onRefresh={load}
     />
