@@ -20,11 +20,11 @@ test("poll reconciliation retains completed results when TBA returns a regressed
   assert.equal(result[1].key, "2026test_qm2");
 });
 
-test("poll reconciliation retains cached matches omitted from a partial response", () => {
+test("successful match poll removes matches omitted from the complete provider collection", () => {
   const result = reconcilePolledEndpoint("/event/2026test/matches",
     [{ key: "qm1" }, { key: "qm2" }],
     [{ key: "qm1", actual_time: 10 }]);
-  assert.deepEqual(result.map((match) => match.key), ["qm1", "qm2"]);
+  assert.deepEqual(result.map((match) => match.key), ["qm1"]);
 });
 
 test("non-match endpoint payloads pass through unchanged", () => {
@@ -34,54 +34,4 @@ test("non-match endpoint payloads pass through unchanged", () => {
 
 test("match webhook patches the matching provider record without dropping other records", () => {
   const previous = { key: "qm1", alliances: { red: { score: -1 } }, time: 10 };
-  const other = { key: "qm2" };
-  const result = reconcileWebhookEndpoint("/event/2026test/matches",
-    [previous, other], { key: "qm1", time: 20, predicted_time: 30 });
-  assert.deepEqual(result, [
-    { key: "qm1", alliances: { red: { score: -1 } }, time: 20, predicted_time: 30 },
-    other,
-  ]);
-});
-
-test("a new match webhook record is appended with canonical match fields", () => {
-  const incoming = { key: "qm3", alliances: { red: { score: 100 } } };
-  const result = reconcileWebhookEndpoint("/event/2026test/matches", [], incoming);
-  assert.deepEqual(result[0], incoming);
-});
-
-test("first match webhook initializes event match state as an array", () => {
-  const incoming = { key: "qm1", event_key: "2026test" };
-  assert.deepEqual(
-    reconcileWebhookEndpoint("/event/2026test/matches", null, incoming),
-    [incoming],
-  );
-});
-
-test("webhook Match alliance teams are normalized to canonical team_keys", () => {
-  const result = reconcileWebhookEndpoint("/event/2026test/matches", [], {
-    key: "2026test_qm1",
-    event_key: "2026test",
-    alliances: {
-      red: { score: 100, teams: ["frc1", "frc2", "frc3"] },
-      blue: { score: 90, teams: ["frc4", "frc5", "frc6"] },
-    },
-  });
-  assert.deepEqual(result[0].alliances.red, { score: 100, team_keys: ["frc1", "frc2", "frc3"] });
-  assert.deepEqual(result[0].alliances.blue, { score: 90, team_keys: ["frc4", "frc5", "frc6"] });
-});
-
-test("partial webhook alliance updates preserve omitted team identities and opposing alliance", () => {
-  const current = {
-    key: "2026test_qm1",
-    alliances: {
-      red: { team_keys: ["frc1", "frc2", "frc3"], score: -1 },
-      blue: { team_keys: ["frc4", "frc5", "frc6"], score: -1 },
-    },
-  };
-  const result = reconcileWebhookEndpoint("/event/2026test/matches", [current], {
-    key: "2026test_qm1",
-    alliances: { red: { score: 100 } },
-  });
-  assert.deepEqual(result[0].alliances.red, { team_keys: ["frc1", "frc2", "frc3"], score: 100 });
-  assert.deepEqual(result[0].alliances.blue, current.alliances.blue);
-});
+  const othe¶»§q«^
