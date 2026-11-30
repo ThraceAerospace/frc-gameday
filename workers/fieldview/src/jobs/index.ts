@@ -186,8 +186,11 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
           this.env.KV_BINDING?.get("system/canonical-season.json"));
         if (!raw) throw new Error("Canonical season status is missing; run the season status resolver first");
         const canonical = JSON.parse(raw) as { year?: unknown; maxTeamPage?: unknown };
-        if (canonical.year !== season || !Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
-          throw new Error("Canonical season status is invalid or does not match the requested year");
+        // max_team_page is TBA's global pagination bound. The requested year is
+        // applied to every /teams/{year}/{page}/keys request below; it must not
+        // be required to equal the independently maintained canonical season.
+        if (!Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
+          throw new Error("Canonical season status has an invalid TBA team-page bound; resolve the season status first");
         }
         await update("record-event-discovery-started", { stage: "discovering_events" });
         const generation = await step.do("allocate-season-directory-generation", async () => Date.now());
@@ -299,8 +302,10 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
           this.env.KV_BINDING?.get("system/canonical-season.json"));
         if (!raw) throw new Error("Canonical season status is missing");
         const canonical = JSON.parse(raw) as { year?: unknown; maxTeamPage?: unknown };
-        if (canonical.year !== season || !Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
-          throw new Error("Canonical season status is invalid");
+        // Reuse the TBA-wide page bound, but discover the explicitly selected
+        // season. Historical season directories are independent of canonical year.
+        if (!Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
+          throw new Error("Canonical season status has an invalid TBA team-page bound");
         }
         const expectedPages = Number(canonical.maxTeamPage) + 1;
         const existingManifest = await readJson<{ complete?: boolean; teamCount?: number; pageCount?: number; generation?: number }>(
