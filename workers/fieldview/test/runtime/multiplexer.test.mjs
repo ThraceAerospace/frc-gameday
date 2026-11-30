@@ -177,3 +177,31 @@ test("analytics topic subscriptions receive independent publication revisions", 
   });
   assert.equal(await storage.get("topic:analytics:2026test") instanceof Array, true);
 });
+
+
+test("multiplexer accepts more than 64 concurrent client connections", async () => {
+  const sockets = [];
+  const pairs = [];
+  const mux = new Multiplexer({
+    storage: new MemoryStorage(),
+    acceptWebSocket(socket) { sockets.push(socket); },
+    getWebSockets() { return sockets; },
+  }, {
+    webSocketPairFactory: () => {
+      const pair = [new FakeSocket(), new FakeSocket()];
+      pairs.push(pair);
+      return pair;
+    },
+    webSocketResponseFactory: () => new Response(null, { status: 200 }),
+  });
+
+  for (let index = 0; index < 65; index += 1) {
+    const response = await mux.fetch(new Request("https://mux/stream", {
+      headers: { Upgrade: "websocket" },
+    }));
+    assert.equal(response.status, 200, `connection ${index + 1} should be accepted`);
+  }
+
+  assert.equal(sockets.length, 65);
+  assert.equal(pairs.length, 65);
+});
