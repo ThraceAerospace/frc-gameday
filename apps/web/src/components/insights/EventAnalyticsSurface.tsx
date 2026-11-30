@@ -28,14 +28,17 @@ export default function EventAnalyticsSurface({
 }) {
   const [eventState, setEventState] = useState(initialSnapshot);
   const [analyticsPublication, setAnalyticsPublication] = useState<CanonicalAnalyticsPublication>();
+  const [refreshing, setRefreshing] = useState(true);
 
   const load = useCallback(async () => {
+    setRefreshing(true);
     const runtimeOrigin = process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL;
     if (!runtimeOrigin) {
       setAnalyticsPublication({
         ...pendingPublication(eventKey),
         status: "failed",
       });
+      setRefreshing(false);
       return;
     }
 
@@ -72,6 +75,8 @@ export default function EventAnalyticsSurface({
         ...pendingPublication(eventKey),
         status: "failed",
       });
+    } finally {
+      setRefreshing(false);
     }
   }, [eventKey]);
 
@@ -85,6 +90,7 @@ export default function EventAnalyticsSurface({
       eventName={eventName}
       eventState={eventState}
       analyticsPublication={analyticsPublication}
+      refreshing={refreshing}
       onRefresh={load}
     />
   );
