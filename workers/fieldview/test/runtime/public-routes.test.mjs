@@ -108,6 +108,53 @@ function makeEnvironment() {
   };
 }
 
+test("read-only Worker Preview blocks mutations and Workflow dispatch but preserves public reads", async () => {
+  const { env, calls } = makeEnvironment();
+  env.FIELDVIEW_PREVIEW_MODE = "read-only";
+
+  const blocked = [
+    new Request("https://runtime.example/internal/admin/operations", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "event", key: "2026test", action: "refresh" }),
+    }),
+    new Request("https://runtime.example/internal/workflows/dispatch", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "event", key: "2026test", action: "refresh" }),
+    }),
+    new Request("https://runtime.example/internal/polling/refresh", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    }),
+    new Request("https://runtime.example/webhooks/tba", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    }),
+    new Request("https://runtime.example/internal/admin/proxy", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    }),
+  ];
+
+  for (const request of blocked) {
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 503, new URL(request.url).pathname);
+    assert.equal((await response.json()).code, "preview_read_only");
+  }
+  assert.deepEqual(calls, [], "Preview mutation requests must not reach runtime namespaces or Jobs");
+
+  const publicRead = await worker.fetch(new Request("https://runtime.example/events/2026test/snapshot"), env);
+  assert.equal(publicRead.status, 200);
+  assert.equal(calls.filter((call) => call.operation === "fetch").length, 1);
+});
+
+test("read-only Worker Preview never forwards workflow status reads to production Jobs", async () => {
+  const { env, calls } = makeEnvironment();
+  env.FIELDVIEW_PREVIEW_MODE = "read-only";
+  const response = await worker.fetch(new Request("https://runtime.example/internal/admin/workflow-runs?type=event-readiness", {
+    headers: { "Cf-Access-Jwt-Assertion": accessToken },
+  }), env);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "preview_workflows_unavailable");
+  assert.deepEqual(calls, [], "Preview must not inspect production Workflow instances");
+});
+
 test("admin session endpoint verifies Access JWT without requiring runtime health", async () => {
   const { env } = makeEnvironment();
   const denied = await worker.fetch(new Request("https://runtime.example/internal/admin/auth"), env);
