@@ -319,7 +319,7 @@ export class RuntimeAdminWorkflow extends WorkflowEntrypoint<RuntimeAdminEnviron
     // Read the already-published EventState roster. This is deliberately a
     // read-only lookup: the recovery operation must not reacquire TBA data.
     const teamKeys = await step.do("read-event-team-roster", async () => {
-      const response = await dispatch(this.env, "event", eventKey, "state", {}, p.year);
+      const response = await dispatch(this.env, "event", eventKey, "snapshot", {}, p.year);
       if (!response.ok) throw new Error("EventRuntime state returned HTTP " + response.status);
       const state = await response.json() as { teams?: Array<{ key?: unknown }> | null };
       if (!Array.isArray(state.teams)) throw new Error("EventState does not contain a published team roster");
