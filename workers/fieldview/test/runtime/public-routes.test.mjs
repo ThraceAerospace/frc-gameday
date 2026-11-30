@@ -203,6 +203,44 @@ test("public event snapshot route forwards without user credentials and exposes 
   assert.equal(forwarded.headers.get("Authorization"), null);
 });
 
+test("public TeamEventState reads forward to the owning TeamRuntime without WSS", async () => {
+  const { env, calls } = makeEnvironment();
+  env.TEAM_RUNTIME = {
+    idFromName(name) { calls.push({ operation: "team-id", name }); return name; },
+    get(id) {
+      return { async fetch(request) {
+        calls.push({
+          operation: "team-fetch",
+          id,
+          url: new URL(request.url).pathname + new URL(request.url).search,
+          method: request.method,
+          teamKey: request.headers.get("X-FieldView-Team-Key"),
+        });
+        return Response.json({ event_key: "2026test", team_key: "frc3461" });
+      } };
+    },
+  };
+
+  const response = await worker.fetch(
+    new Request("https://runtime.example/teams/frc3461/event-state?year=2026&event_key=2026test"),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await response.json(), { event_key: "2026test", team_key: "frc3461" });
+  assert.deepEqual(calls.filter((call) => call.operation === "team-id" || call.operation === "team-fetch"), [
+    { operation: "team-id", name: "frc3461" },
+    {
+      operation: "team-fetch",
+      id: "frc3461",
+      url: "/event-state?year=2026&event_key=2026test",
+      method: "GET",
+      teamKey: "frc3461",
+    },
+  ]);
+});
+
 test("the shared public stream route forwards WebSocket upgrade and since revision", async () => {
   const { env, calls } = makeEnvironment();
   env.MULTIPLEXER = {
