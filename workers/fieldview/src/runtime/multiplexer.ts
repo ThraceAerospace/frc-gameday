@@ -8,7 +8,6 @@ type SocketAttachment = { clientId: string };
 
 const EVENT_KEY_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
 const MAX_SUBSCRIPTIONS_PER_CLIENT = 16;
-const MAX_CONNECTIONS_PER_MULTIPLEXER = 64;
 const MAX_SUBSCRIPTION_MESSAGE_BYTES = 2_048;
 const CLIENT_PREFIX = "client:";
 const TOPIC_PREFIX = "topic:";
@@ -46,9 +45,6 @@ export class Multiplexer extends DurableObjectBase {
       }
       if (!this.state.acceptWebSocket) {
         return Response.json({ error: "WebSocket subscriptions are unavailable" }, { status: 501 });
-      }
-      if ((this.state.getWebSockets?.().length ?? 0) >= MAX_CONNECTIONS_PER_MULTIPLEXER) {
-        return Response.json({ error: "Connection capacity reached" }, { status: 429 });
       }
       const pair = this.env.webSocketPairFactory
         ? this.env.webSocketPairFactory()
