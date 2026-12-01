@@ -835,8 +835,16 @@ export default {
         });
       }
       catch (error) {
-        const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail: error instanceof Error ? error.message : String(error), at: Date.now() }] };
+        const detail = error instanceof Error ? error.message : String(error);
+        const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail, at: Date.now() }] };
         await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(failed));
+        if (operation === "season-ingest") {
+          await createDiscoveryServiceClient(env).put(`admin/discovery-jobs/${year}.json`, JSON.stringify({
+            year, mode: "year", workflow_id: workflowId, status: "failed", stage: "failed",
+            events: 0, teams: 0, team_pages: 0, steps: 0, error: detail.slice(0, 500),
+            started_at: requestedAt, updated_at: Date.now(),
+          } satisfies AdminDiscoveryJobRecord));
+        }
         return Response.json(failed, { status: 409 });
       }
       return Response.json(initial, { status: 202, headers: { "Cache-Control": "no-store" } });
