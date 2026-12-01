@@ -6,7 +6,7 @@ import {
   type AdministrativeWorkflowParameters,
   type AdministrativeWorkflowRecord,
   type AdministrativeWorkflowUpdate,
-  dispatch, read, write, recordKey, initialRecord, validEvent,
+  dispatch, read, write, recordKey, initialRecord, validEvent, validTeam,
 } from "./admin-workflow-base.ts";
 
 export class TeamSeasonAnalyticsWorkflow extends AdministrativeWorkflowBase {
