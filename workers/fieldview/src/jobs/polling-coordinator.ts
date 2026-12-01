@@ -13,7 +13,7 @@ import { AnalyticsExecutionRepository } from "./analytics-executions.ts";
 import { commitEventAnalyticsRecoveryRegistryCursor, loadEventAnalyticsRecoveryRegistry } from "./event-analytics-recovery-registry.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
-type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow; EVENT_SEASON_READINESS?: Workflow };
+type PollingEnvironment = RuntimeEnvironment & { EVENT_ANALYTICS_WORKFLOW?: Workflow; EVENT_SEASON_READINESS?: Workflow; SEASON_DISCOVERY?: Workflow };
 
 const MAX_ANALYTICS_EXECUTION_RECOVERIES_PER_RUN = 5;
 const STALE_ANALYTICS_WORKFLOW_MS = 15 * 60_000;
@@ -245,6 +245,48 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
     const allThisWeekEvents = selectThisWeekEvents(projectionEvents, scheduledAt);
 
+    // The daily automation invokes the same season-ingestion Workflow as the
+    // administrator endpoint. It does not dispatch a separate readiness path.
+    let eventBaselineDispatch: Record<string, unknown> | null = null;
+    if (pollTeams && this.env.SEASON_DISCOVERY) {
+      eventBaselineDispatch = await step.do("dispatch-daily-unified-season-ingest", async () => {
+        const jobKey = `admin/discovery-jobs/${discovery.year}.json`;
+        const current = await readJson<{
+          workflow_id?: string; status?: string; started_at?: number;
+        }>(store(), jobKey);
+        if (current?.status === "completed") {
+          return { year: discovery.year, status: "already_completed", workflow_id: current.workflow_id ?? null };
+        }
+        if (current?.status === "running" && current.workflow_id) {
+          const active = await this.env.SEASON_DISCOVERY!.get(current.workflow_id).catch(() => null);
+          const status = active ? await active.status().then((value) => value.status).catch(() => null) : null;
+          if (status && ["queued", "running", "waiting", "waitingForPause", "paused"].includes(status)) {
+            return { year: discovery.year, status: "already_running", workflow_id: current.workflow_id, workflow_status: status };
+          }
+        }
+        const workflowId = "season-ingest-auto-" + discovery.year + "-" + scheduledAt;
+        const job = {
+          year: discovery.year, mode: "year", workflow_id: workflowId,
+          status: "running", stage: "queued", events: 0, teams: 0, team_pages: 0,
+          steps: 0, error: null, started_at: scheduledAt, updated_at: scheduledAt,
+        };
+        await store().put(jobKey, JSON.stringify(job));
+        try {
+          await this.env.SEASON_DISCOVERY!.create({
+            id: workflowId,
+            params: { operation: "discover-season", year: discovery.year, requestedAt: scheduledAt, jobId: workflowId },
+          });
+          return { year: discovery.year, workflow_id: workflowId, status: "dispatched" };
+        } catch (error) {
+          await store().put(jobKey, JSON.stringify({
+            ...job, status: "failed", stage: "failed", updated_at: Date.now(),
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          }));
+          throw error;
+        }
+      });
+    }
+
     // A polling run with no upcoming or active event has no event/team work to
     // perform. Return before daily baseline seeding and analytics recovery scans:
     // those can each dispatch or inspect hundreds of records despite there being
@@ -259,7 +301,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
         weekly_event_candidates_total: projectionEvents.length,
         eligible_events: 0,
         daily_team_poll: pollTeams,
-        event_baseline_dispatch: null,
+        event_baseline_dispatch: eventBaselineDispatch,
         analytics_recovery_skipped: true,
         results: [],
       };
@@ -268,30 +310,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     const configuredEventInterval = Number(this.env.EVENT_ACTIVE_INTERVAL_MS ?? 5 * 60_000);
     const eventRotationInterval = Number.isFinite(configuredEventInterval) && configuredEventInterval > 0
       ? configuredEventInterval : 5 * 60_000;
-    if (pollTeams && this.env.EVENT_SEASON_READINESS) {
-      const baselineSeason = await step.do("load-current-season-for-daily-baseline", async () =>
-        readJson<CurrentSeason>(store(), "discovery/current-season.json"));
-      if (baselineSeason && Number.isInteger(baselineSeason.year) &&
-          baselineSeason.year >= 1992 && baselineSeason.year <= 2200) {
-        eventBaselineDispatch = await step.do("dispatch-daily-event-baseline-seeding", async () => {
-          const workflowId = "event-season-readiness-daily-" + baselineSeason.year + "-" + scheduledAt;
-          try {
-            await this.env.EVENT_SEASON_READINESS!.create({
-              id: workflowId, params: { year: baselineSeason.year, requestedAt: scheduledAt },
-            });
-            return { workflow_id: workflowId, status: "dispatched" };
-          } catch (error) {
-            const existing = await this.env.EVENT_SEASON_READINESS!.get(workflowId).catch(() => null);
-            if (!existing) throw error;
-            const status = await existing.status();
-            if (status.status === "errored" || status.status === "terminated") {
-              throw new Error("Daily event baseline dispatcher " + status.status + ": " + workflowId);
-            }
-            return { workflow_id: workflowId, status: "already_exists", workflow_status: status.status };
-          }
-        });
-      }
-    }
+
 
     const analyticsExecutionRecovery = await step.do("recover-durable-event-analytics-executions", async () =>
       recoverAnalyticsExecutions(this.env, scheduledAt),
