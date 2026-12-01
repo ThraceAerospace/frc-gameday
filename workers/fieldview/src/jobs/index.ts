@@ -539,10 +539,14 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             const state = await response.json() as {
               endpoints?: Record<string, { lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }> |
                 Array<{ lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }>;
+              resources?: Array<{ endpoint?: string; status?: string; last_fetched_at?: number | null; last_webhook_at?: number | null; expires_at?: number | null }>;
               analytics?: { status?: string; cohort_status?: string | null };
               event_state?: { status?: string; generated_at?: number | null; source_revision?: number | null };
             };
-            const endpoints = Array.isArray(state.endpoints) ? state.endpoints : Object.entries(state.endpoints ?? {}).map(([key, value]) => ({ key, ...value }));
+            type EndpointAuditState = { key?: string; lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string };
+            const endpoints: EndpointAuditState[] = Array.isArray(state.endpoints)
+              ? state.endpoints as EndpointAuditState[]
+              : Object.entries(state.endpoints ?? {}).map(([key, value]) => ({ key, ...value }));
             const acquired = endpoints.filter((resource) =>
               resource.lastFetchedAt != null || resource.last_fetched_at != null ||
               resource.lastWebhookAt != null || resource.last_webhook_at != null);
@@ -550,17 +554,18 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
               resource.status === "failed" || resource.status === "unavailable" ||
               ((resource.expiresAt ?? resource.expires_at) != null &&
                 (resource.expiresAt ?? resource.expires_at)! < Date.now()));
+            const resourceRecords = state.resources ?? [];
             if (item.kind === "event") {
-              // Baseline EventState requires only TBA event + event teams.
+              // Baseline EventState requires only the event and its participant roster.
               // Other TBA/Statbotics resources are lifecycle-driven hydration.
-              const baseline = acquired.filter((resource) =>
-                resource.key === "event" || resource.key === "eventTeams" ||
-                resource.key === "event_teams" || resource.key === "teamStatuses");
-              if (baseline.length < 2 || incomplete.some((resource) =>
-                resource.key === "event" || resource.key === "eventTeams" ||
-                resource.key === "event_teams")) counts.event_resources_incomplete += 1;
+              const baseline = resourceRecords.filter((resource) =>
+                resource.endpoint === `/event/${item.key}` || resource.endpoint === `/event/${item.key}/teams`);
+              const baselineIncomplete = baseline.length !== 2 || baseline.some((resource) =>
+                resource.status === "failed" || resource.status === "pending" ||
+                (resource.expires_at != null && resource.expires_at < Date.now()));
+              if (baselineIncomplete) counts.event_resources_incomplete += 1;
               const stateStatus = state.event_state?.status ?? "missing";
-              if (stateStatus === "complete") counts.event_state_complete += 1;
+              if (stateStatus === "complete" || stateStatus === "available") counts.event_state_complete += 1;
               else if (stateStatus === "partial") counts.event_state_partial += 1;
               else if (stateStatus === "stale") counts.event_state_stale += 1;
               else if (stateStatus === "failed") counts.event_state_failed += 1;
@@ -581,12 +586,12 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             } else {
               // TeamRuntime baseline requires TBA team + team events. Additional
               // snapshot resources are optional enrichment, not baseline failure.
-              const baseline = acquired.filter((resource) =>
-                resource.key === "team" || resource.key === "teamEvents" ||
-                resource.key === "team_events");
-              if (baseline.length < 2 || incomplete.some((resource) =>
-                resource.key === "team" || resource.key === "teamEvents" ||
-                resource.key === "team_events")) counts.team_resources_incomplete += 1;
+              const baseline = resourceRecords.filter((resource) =>
+                resource.endpoint === `/team/${item.key}` ||
+                resource.endpoint === `/team/${item.key}/events/${year}`);
+              if (baseline.length !== 2 || baseline.some((resource) =>
+                resource.status === "failed" || resource.status === "pending" ||
+                (resource.expires_at != null && resource.expires_at < Date.now()))) counts.team_resources_incomplete += 1;
               if (acquired.length >= 7 && incomplete.length === 0) counts.team_snapshot_complete += 1;
               else if (acquired.length > 0) counts.team_snapshot_partial += 1;
               else counts.team_snapshot_failed += 1;
