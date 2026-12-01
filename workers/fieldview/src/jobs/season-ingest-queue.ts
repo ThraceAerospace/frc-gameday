@@ -67,14 +67,18 @@ function validMessage(value: unknown): value is SeasonIngestQueueMessage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   return item.version === 1 &&
-    typeof item.workflow_id === "string" && item.workflow_id.length > 0 &&
-    typeof item.job_id === "string" && item.job_id.length > 0 &&
+    typeof item.workflow_id === "string" && item.workflow_id.length > 0 && item.workflow_id.length <= 100 &&
+    typeof item.job_id === "string" && item.job_id.length > 0 && item.job_id.length <= 100 &&
     Number.isInteger(item.year) && Number(item.year) >= 1992 && Number(item.year) <= 2200 &&
     (item.phase === "event" || item.phase === "team") &&
     typeof item.batch_id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(item.batch_id) &&
     typeof item.event_type === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(item.event_type) &&
     Array.isArray(item.keys) && item.keys.length > 0 && item.keys.length <= 10 &&
-    item.keys.every((key) => typeof key === "string");
+    item.keys.every((key) => typeof key === "string" && (
+      item.phase === "event"
+        ? key.startsWith(String(item.year)) && /^[0-9]{4}[a-zA-Z0-9_-]+$/.test(key)
+        : /^frc[0-9]+$/.test(key)
+    ));
 }
 
 function progressKey(year: number, phase: SeasonIngestPhase, key: string): string {
@@ -172,10 +176,12 @@ export async function dispatchAndWaitForSeasonIngestPhase(
     keys: string[];
   },
 ): Promise<{ total: number; completed: number; failed: number; unavailable: number }> {
+  const keys = [...new Set(input.keys)].sort();
+  if (keys.length === 0) throw new Error("Season " + input.phase + " ingestion has no entity keys");
   const chunkSize = input.phase === "event" ? EVENT_KEYS_PER_MESSAGE : TEAM_KEYS_PER_MESSAGE;
   const chunks: string[][] = [];
-  for (let offset = 0; offset < input.keys.length; offset += chunkSize) {
-    chunks.push(input.keys.slice(offset, offset + chunkSize));
+  for (let offset = 0; offset < keys.length; offset += chunkSize) {
+    chunks.push(keys.slice(offset, offset + chunkSize));
   }
   const messages: SeasonIngestQueueMessage[] = chunks.map((keys, index) => ({
     version: 1,
@@ -194,7 +200,7 @@ export async function dispatchAndWaitForSeasonIngestPhase(
         messages.slice(offset, offset + 100).map((body) => ({ body })),
       );
     }
-    return { batches: messages.length, entities: input.keys.length };
+    return { batches: messages.length, entities: keys.length };
   });
 
   const completions: SeasonIngestCompletion[] = [];
@@ -203,6 +209,12 @@ export async function dispatchAndWaitForSeasonIngestPhase(
       "wait-for-" + message.batch_id,
       { type: message.event_type, timeout: "24 hours" },
     );
+    if (completion.payload.batch_id !== message.batch_id ||
+        completion.payload.phase !== input.phase ||
+        completion.payload.job_id !== input.jobId ||
+        completion.payload.workflow_id !== input.workflowId) {
+      throw new Error("Received a mismatched season-ingest Queue completion for " + message.batch_id);
+    }
     completions.push(completion.payload);
   }
   const failed = completions.flatMap((completion) => completion.failed_keys);
@@ -214,11 +226,11 @@ export async function dispatchAndWaitForSeasonIngestPhase(
     );
   }
   const store = createDiscoveryServiceClient(env);
-  const unavailable = await Promise.all(input.keys.map(async (key) =>
+  const unavailable = await Promise.all(keys.map(async (key) =>
     store.get<{ unavailable_resources?: string[] }>(progressKey(input.year, input.phase, key)),
   ));
   return {
-    total: input.keys.length,
+    total: keys.length,
     completed,
     failed: 0,
     unavailable: unavailable.reduce((total, record) => total + (record?.unavailable_resources?.length ?? 0), 0),
