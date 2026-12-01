@@ -3,10 +3,11 @@ name: FieldView CI
 on:
   push:
     branches:
-      - fieldview-architecture-migration
+      - "**"
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 # Keep only the newest pending/running CI run per branch.
 concurrency:
@@ -17,8 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Workspace validation
+  worker-bundle:
+    name: Cloudflare Worker bundle validation
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -58,20 +59,99 @@ jobs:
       - name: Validate Cloudflare deployment bundle (dry run)
         run: npx --yes wrangler@^4.135.0 deploy --dry-run --outdir .wrangler/deploy-dry-run --config workers/fieldview/wrangler.toml
 
+  typecheck:
+    name: TypeScript validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Pin npm version
+        run: npm install --global npm@11.19.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Next.js types
+        run: npx next typegen
+        working-directory: apps/web
+
       - name: Typecheck workspaces
         run: npm run typecheck
 
-      # Run the jobs contracts independently so unrelated runtime failures
-      # cannot short-circuit verification of Workflow orchestration contracts.
+  workflow-contract-tests:
+    name: Workflow contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Pin npm version
+        run: npm install --global npm@11.19.1
+
+      - name: Install dependencies
+        run: npm ci
+
       - name: Run FieldView job contract tests
         run: node --experimental-strip-types --test workers/fieldview/test/jobs/*.test.mjs
 
-      - name: Run workspace tests
+  workspace-tests:
+    name: Workspace and runtime tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Pin npm version
+        run: npm install --global npm@11.19.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run all workspace tests
         run: npm test
 
-      # The existing application has a documented legacy lint baseline.
-      # Keep lint visible in CI without making this migration slice fail on
-      # unrelated pre-existing findings.
-      - name: Lint (non-blocking legacy baseline)
+  lint:
+    name: Lint (non-blocking legacy baseline)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Pin npm version
+        run: npm install --global npm@11.19.1
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lint
         run: npm run lint
-        continue-on-error: true
