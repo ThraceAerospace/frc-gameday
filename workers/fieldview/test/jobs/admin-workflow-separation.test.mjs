@@ -2,15 +2,25 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const source = await readFile(new URL("../../src/jobs/admin-workflows.ts", import.meta.url), "utf8");
-const jobsSource = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
-const wranglerSource = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
+const jobsDir = new URL("../../src/jobs/", import.meta.url);
+const read = (name) => readFile(new URL(name, jobsDir), "utf8");
+const [base, teamSeed, eventTeamSeed, teamAnalytics, seasonIngest, exportsSource, jobsSource, wranglerSource] =
+  await Promise.all([
+    read("admin-workflow-base.ts"),
+    read("team-seed.ts"),
+    read("event-team-seed.ts"),
+    read("team-season-analytics.ts"),
+    read("season-ingest.ts"),
+    read("admin-workflows.ts"),
+    read("index.ts"),
+    readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
+  ]);
 
 test("dedicated administrative workflows recover their initial record from the immutable payload", () => {
-  const start = source.indexOf('step.do("ensure-administrative-workflow-job"');
-  const end = source.indexOf("let latest = initial;", start);
+  const start = base.indexOf('step.do("ensure-administrative-workflow-job"');
+  const end = base.indexOf("let latest = initial;", start);
   assert.ok(start >= 0 && end > start, "startup must ensure the job record before dispatching work");
-  const ensure = source.slice(start, end);
+  const ensure = base.slice(start, end);
   assert.match(ensure, /read<AdministrativeWorkflowRecord>\(store, key\)/);
   assert.match(ensure, /stored\.workflow_id !== p\.workflowId/);
   assert.match(ensure, /stored\.operation !== p\.operation/);
@@ -19,64 +29,56 @@ test("dedicated administrative workflows recover their initial record from the i
   assert.match(ensure, /await write\(store, key, recovered\)/);
 });
 
-test("each administrative Workflow entrypoint owns exactly one operation", () => {
+test("each administrative Workflow is implemented in its own module and owns one responsibility", () => {
   const expected = [
-    ["TeamSeedWorkflow", "team-seed", "seedTeam"],
-    ["EventTeamSeedWorkflow", "event-team-seed", "seedEventTeams"],
-    ["TeamSeasonAnalyticsWorkflow", "team-season-analytics", "rebuildTeamSeasonAnalytics"],
-    ["SeasonIngestWorkflow", "season-ingest", "ingestSeason"],
+    [teamSeed, "TeamSeedWorkflow", "team-seed", "seedTeam"],
+    [eventTeamSeed, "EventTeamSeedWorkflow", "event-team-seed", "seedEventTeams"],
+    [teamAnalytics, "TeamSeasonAnalyticsWorkflow", "team-season-analytics", "rebuildTeamSeasonAnalytics"],
+    [seasonIngest, "SeasonIngestWorkflow", "season-ingest", "ingestSeason"],
   ];
-  for (const [className, operation, method] of expected) {
-    const start = source.indexOf("export class " + className + " ");
-    assert.ok(start >= 0, className + " must be exported");
-    const next = source.indexOf("\nexport class ", start + 1);
-    const block = source.slice(start, next < 0 ? source.length : next);
-    assert.match(block, new RegExp('runOperation\\(event, step, "' + operation + '"\\)'));
-    assert.match(block, new RegExp("return this\\." + method + "\\(p, step, update\\)"));
+  for (const [source, className, operation, method] of expected) {
+    assert.match(source, new RegExp("export class " + className + " extends AdministrativeWorkflowBase"));
+    assert.match(source, new RegExp('runOperation\(event, step, "' + operation + '"\)'));
+    assert.match(source, new RegExp("return this\." + method + "\(p, step, update\)"));
   }
-  assert.doesNotMatch(source, /export class RuntimeAdminWorkflow/);
-  assert.doesNotMatch(source, /p\.operation === "team-seed".*p\.operation === "event-team-seed"/s);
+  assert.match(exportsSource, /export \{ TeamSeedWorkflow \}/);
+  assert.match(exportsSource, /export \{ EventTeamSeedWorkflow \}/);
+  assert.match(exportsSource, /export \{ TeamSeasonAnalyticsWorkflow \}/);
+  assert.match(exportsSource, /export \{ SeasonIngestWorkflow \}/);
+  assert.doesNotMatch(base, /seedEventTeams|rebuildTeamSeasonAnalytics|ingestSeason|seedTeam/);
 });
 
 test("event-team seeding bootstraps EventRuntime before it fans out participant teams", () => {
-  assert.match(source, /acquireRuntimeBootstrap\(this\.env, "event", eventKey, p\.year/);
-  const seedStart = source.indexOf("protected async seedEventTeams(");
-  const seedEnd = source.indexOf("protected async rebuildTeamSeasonAnalytics(", seedStart);
-  const seed = source.slice(seedStart, seedEnd);
-  const bootstrap = seed.indexOf('step.do("bootstrap-event-runtime-baseline"');
-  const refresh = seed.indexOf('step.do("refresh-event-runtime-resources"');
-  const participants = seed.indexOf('step.do("event-participants-"');
-  const teamFanout = seed.indexOf('step.do("dispatch-event-team-batch-"');
+  assert.match(eventTeamSeed, /acquireRuntimeBootstrap\(this\.env, "event", eventKey, p\.year/);
+  const bootstrap = eventTeamSeed.indexOf('step.do("bootstrap-event-runtime-baseline"');
+  const refresh = eventTeamSeed.indexOf('step.do("refresh-event-runtime-resources"');
+  const participants = eventTeamSeed.indexOf('step.do("event-participants-"');
+  const teamFanout = eventTeamSeed.indexOf('step.do("dispatch-event-team-batch-"');
   assert.ok(bootstrap >= 0 && refresh > bootstrap && participants > refresh && teamFanout > participants);
-  assert.match(seed, /EventRuntime bootstrap returned HTTP/);
-  assert.match(seed, /event_refresh: eventRefresh/);
+  assert.match(eventTeamSeed, /EventRuntime bootstrap returned HTTP/);
+  assert.match(eventTeamSeed, /event_refresh: eventRefresh/);
 });
 
 test("administrative workflow progress retains its latest in-memory record if a D1 read misses", () => {
-  assert.match(source, /let latest = initial;/);
-  assert.match(source, /read<AdministrativeWorkflowRecord>\(createDiscoveryServiceClient\(this\.env\), key\) \?\? latest/);
-  assert.match(source, /latest = next;/);
-  assert.match(source, /latest = failed;/);
+  assert.match(base, /let latest = initial;/);
+  assert.match(base, /read<AdministrativeWorkflowRecord>\(createDiscoveryServiceClient\(this\.env\), key\) \?\? latest/);
+  assert.match(base, /latest = next;/);
+  assert.match(base, /latest = failed;/);
 });
 
 test("team season analytics recovery uses the published event roster and explicit TeamRuntime cache commands", () => {
-  const start = source.indexOf("protected async rebuildTeamSeasonAnalytics(");
-  const end = source.indexOf("protected async ingestSeason(", start);
-  assert.ok(start >= 0 && end > start, "the durable recovery operation must exist");
-  const operation = source.slice(start, end);
-  assert.match(operation, /dispatch\(this\.env, "event", eventKey, "snapshot"/);
-  assert.match(operation, /state\.teams/);
-  assert.match(operation, /dispatch\(this\.env, "team", teamKey, "season-analytics-refresh"/);
-  assert.match(operation, /rebuild-team-season-analytics-/);
-  assert.match(operation, /completed_with_errors/);
-  assert.doesNotMatch(operation, /acquireRuntimeBootstrap|participants/);
+  assert.match(teamAnalytics, /dispatch\(this\.env, "event", eventKey, "snapshot"/);
+  assert.match(teamAnalytics, /state\.teams/);
+  assert.match(teamAnalytics, /dispatch\(this\.env, "team", teamKey, "season-analytics-refresh"/);
+  assert.match(teamAnalytics, /rebuild-team-season-analytics-/);
+  assert.match(teamAnalytics, /completed_with_errors/);
+  assert.doesNotMatch(teamAnalytics, /acquireRuntimeBootstrap|participants/);
 });
 
 test("Jobs dispatches each operation to its dedicated Workflow binding", () => {
-  assert.match(jobsSource, /TEAM_SEED_WORKFLOW/);
-  assert.match(jobsSource, /EVENT_TEAM_SEED_WORKFLOW/);
-  assert.match(jobsSource, /TEAM_SEASON_ANALYTICS_WORKFLOW/);
-  assert.match(jobsSource, /SEASON_INGEST_WORKFLOW/);
+  for (const binding of ["TEAM_SEED_WORKFLOW", "EVENT_TEAM_SEED_WORKFLOW", "TEAM_SEASON_ANALYTICS_WORKFLOW", "SEASON_INGEST_WORKFLOW"]) {
+    assert.match(jobsSource, new RegExp(binding));
+  }
   assert.doesNotMatch(jobsSource, /RUNTIME_ADMIN\s*:/);
   assert.doesNotMatch(jobsSource, /env\.RUNTIME_ADMIN\b/);
   for (const name of ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"]) {
