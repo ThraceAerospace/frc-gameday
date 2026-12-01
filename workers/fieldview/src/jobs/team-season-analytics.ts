@@ -1,3 +1,4 @@
+import { createDiscoveryServiceClient } from "./discovery-client.ts";
 
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import {
@@ -5,7 +6,7 @@ import {
   type AdministrativeWorkflowParameters,
   type AdministrativeWorkflowRecord,
   type AdministrativeWorkflowUpdate,
-  dispatch, read, write, recordKey, initialRecord, validTeam, validEvent,
+  dispatch, read, write, recordKey, initialRecord, validEvent,
 } from "./admin-workflow-base.ts";
 
 export class TeamSeasonAnalyticsWorkflow extends AdministrativeWorkflowBase {
