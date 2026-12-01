@@ -14,6 +14,10 @@ export class TeamSeedWorkflow extends AdministrativeWorkflowBase {
   async run(event: WorkflowEvent<AdministrativeWorkflowParameters>, step: WorkflowStep): Promise<AdministrativeWorkflowRecord> {
     return this.runOperation(event, step, "team-seed");
   }
+  protected progressFields(_current: AdministrativeWorkflowRecord, patch: Partial<AdministrativeWorkflowRecord>) {
+    return patch.processed === undefined ? {} : { registered_events: patch.processed };
+  }
+
   protected execute(p: AdministrativeWorkflowParameters, step: WorkflowStep, update: AdministrativeWorkflowUpdate) {
     return this.seedTeam(p, step, update);
   }
