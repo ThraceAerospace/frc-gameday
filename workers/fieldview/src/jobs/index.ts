@@ -146,7 +146,7 @@ interface CoverageAuditRecord {
   event_discovery_updated_at: number; team_discovery_updated_at: number;
   items_prefix: string; counts: CoverageAuditCounts; error: string | null;
 }
-interface CoverageAuditParameters { year: number; auditId?: string; cursor?: number; }
+interface CoverageAuditParameters { year: number; auditId?: string; cursor?: number; action?: "record-failure"; error?: string; }
 
 /** Season discovery is deliberately phased: events first, then independently resumable teams. */
 export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironment, WorkflowParameters> {
@@ -430,19 +430,21 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
     const auditKey = `admin/coverage-audits/${year}.json`;
     const itemsKey = `admin/coverage-audit-items/${year}/${auditId}/all.json`;
 
-    const persistFailure = async (detail: string) => {
-      // Keep this to one storage operation. It must not replay the exhausted
-      // runtime-inspection loop or depend on another large failure handler.
-      await step.do("record-coverage-audit-failure", async () => {
+    // Failure persistence runs in its own Workflow instance, so it receives
+    // a fresh Worker invocation budget even if the inspection child exhausted
+    // its request allowance.
+    if (event.payload?.action === "record-failure") {
+      const detail = String(event.payload.error ?? "Coverage audit batch failed").slice(0, 500);
+      return step.do("persist-coverage-audit-failure", async () => {
         const current = await readJson<CoverageAuditRecord>(store, auditKey);
         if (current?.workflow_id === auditId) {
           await store.put(auditKey, JSON.stringify({
-            ...current, status: "failed", error: detail.slice(0, 500), updated_at: Date.now(),
+            ...current, status: "failed", error: detail, updated_at: Date.now(),
           }));
         }
-        return { status: "failed" };
+        return { workflow_id: auditId, status: "failed", error: detail };
       });
-    };
+    }
 
     try {
       if (!event.payload?.auditId) {
@@ -658,8 +660,17 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
       });
       return { ...completed };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      await persistFailure(detail);
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      const failureWorkflowId = `coverage-audit-${year}-${auditId}-failure-${String(cursor).padStart(6, "0")}`;
+      try {
+        await this.env.COVERAGE_AUDIT.create({
+          id: failureWorkflowId,
+          params: { year, auditId, action: "record-failure", error: detail },
+        });
+      } catch {
+        // A deterministic failure child may already exist after a replay.
+        // The audit record remains inspectable if the child has already run.
+      }
       throw error;
     }
   }
