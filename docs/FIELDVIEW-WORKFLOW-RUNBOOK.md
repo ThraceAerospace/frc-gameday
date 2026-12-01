@@ -69,7 +69,7 @@ The `runtime` Worker has these cron triggers in `wrangler.toml`:
 
 All times are UTC.
 
-The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path. The daily 16:00 trigger refreshes the weekly event projection.
+The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path and starts the unified Season Discovery/ingestion Workflow if the current season is not already complete. The daily 16:00 trigger refreshes the weekly event projection.
 
 Do not create separate cron triggers for individual EventRuntime or TeamRuntime objects. Polling is centrally coordinated; Durable Object alarm polling is not the operating model.
 
