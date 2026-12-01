@@ -258,8 +258,13 @@ async function consumeSeasonIngestDeadLetters(
     } catch (error) {
       console.error("[SEASON_INGEST_QUEUE] Unable to notify Workflow from DLQ", JSON.stringify({
         job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+        attempts: message.attempts,
         error: error instanceof Error ? error.message : String(error),
       }));
+      if (message.attempts < MAX_DELIVERIES) {
+        message.retry({ delaySeconds: 60 });
+        continue;
+      }
     }
     message.ack();
   }
