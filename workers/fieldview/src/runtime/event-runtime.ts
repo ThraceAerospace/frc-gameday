@@ -509,10 +509,6 @@ export class EventRuntime extends DurableObjectBase {
           (!attemptedRecently && source.expiresAt !== null && source.expiresAt <= now);
       });
       const refreshRequired = !validState || staleSources.length > 0;
-      const validUntil = expectedEndpoints.reduce<number | null>((minimum, endpoint) => {
-        const expiresAt = sources.get(endpointStorageKey(endpoint))?.expiresAt ?? null;
-        return expiresAt === null ? minimum : minimum === null ? expiresAt : Math.min(minimum, expiresAt);
-      }, null);
       const resourceStatuses = expectedEndpoints.map((endpoint) =>
         sources.get(endpointStorageKey(endpoint))?.status ?? "missing");
       const stateStatus = validState
@@ -521,7 +517,6 @@ export class EventRuntime extends DurableObjectBase {
       return Response.json({
         event_key: this.eventKey,
         state_valid: validState,
-        valid_until: validUntil,
         hydration_scope: requireFullHydration ? "full" : "baseline",
         publication_status: stateStatus,
         stale_sources: staleSources,
