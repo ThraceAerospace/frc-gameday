@@ -1,3 +1,4 @@
+import { createDiscoveryServiceClient } from "./discovery-client.ts";
 
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import {
@@ -100,5 +101,4 @@ export class SeasonIngestWorkflow extends AdministrativeWorkflowBase {
     });
     return completed;
   }
-}
 }
