@@ -779,7 +779,6 @@ export class TeamRuntime extends DurableObjectBase {
         team_key: this.teamKey,
         year,
         state_valid: validState,
-        refresh_required: refreshRequired,
         valid_until: validUntil,
         hydration_scope: requireFullHydration ? "full" : "baseline",
         stale_resources: staleResources,
