@@ -19,7 +19,7 @@ export interface SeasonIngestQueueMessage {
 }
 
 export interface SeasonIngestQueueBinding {
-  sendBatch(messages: Array<{ body: SeasonIngestQueueMessage }>): Promise<void>;
+  sendBatch(messages: Array<{ body: SeasonIngestQueueMessage }>): Promise<unknown>;
 }
 
 export interface SeasonIngestQueueConsumerMessage {
@@ -31,7 +31,7 @@ export interface SeasonIngestQueueConsumerMessage {
 
 export interface SeasonIngestQueueBatch {
   queue: string;
-  messages: SeasonIngestQueueConsumerMessage[];
+  messages: readonly SeasonIngestQueueConsumerMessage[];
 }
 
 export interface SeasonIngestQueueEnvironment extends RuntimeEnvironment {
