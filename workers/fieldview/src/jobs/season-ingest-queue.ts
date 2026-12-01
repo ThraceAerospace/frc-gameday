@@ -55,6 +55,9 @@ interface WorkflowStepWithEvents {
   waitForEvent<T>(name: string, options: { type: string; timeout?: string }): Promise<{ payload: T }>;
 }
 
+// Keep each message below the 100-request provider budget: six events use
+// at most 78 provider requests; ten teams use at most 70. The single Queue
+// consumer serializes messages so this budget is not multiplied by fan-out.
 const EVENT_KEYS_PER_MESSAGE = 6;
 const TEAM_KEYS_PER_MESSAGE = 10;
 const MAX_DELIVERIES = 6;
