@@ -137,7 +137,7 @@ type CoverageAuditCounts = {
   event_cohort_complete: number; event_cohort_partial: number; event_cohort_discovering: number; event_cohort_missing: number;
   team_snapshot_complete: number; team_snapshot_partial: number; team_snapshot_missing: number; team_snapshot_failed: number;
   event_resources_incomplete: number; team_resources_incomplete: number;
-  event_full_hydration_incomplete: number; team_full_snapshot_incomplete: number; read_errors: number;
+  event_baseline_incomplete: number; team_baseline_incomplete: number; read_errors: number;
 };
 type CoverageAuditItem = { kind: "event" | "team"; key: string; registered: boolean };
 interface CoverageAuditRecord {
@@ -472,7 +472,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             event_cohort_complete: 0, event_cohort_partial: 0, event_cohort_discovering: 0, event_cohort_missing: 0,
             team_snapshot_complete: 0, team_snapshot_partial: 0, team_snapshot_missing: 0, team_snapshot_failed: 0,
             event_resources_incomplete: 0, team_resources_incomplete: 0,
-            event_full_hydration_incomplete: 0, team_full_snapshot_incomplete: 0, read_errors: 0,
+            event_baseline_incomplete: 0, team_baseline_incomplete: 0, read_errors: 0,
           };
           for (const item of directory.events) {
             if (!isValidEventLifecycleInput(item)) { counts.events_invalid_dates += 1; continue; }
@@ -531,13 +531,13 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             counts.event_state_missing += 1;
             counts.event_analytics_missing += 1;
             counts.event_cohort_missing += 1;
+            counts.event_baseline_incomplete += 1;
             counts.event_resources_incomplete += 1;
-            counts.event_full_hydration_incomplete += 1;
           } else {
             counts.team_runtime_missing += 1;
             counts.team_snapshot_missing += 1;
+            counts.team_baseline_incomplete += 1;
             counts.team_resources_incomplete += 1;
-            counts.team_full_snapshot_incomplete += 1;
           }
         };
         for (const item of batch) {
@@ -575,8 +575,8 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
               const baselineIncomplete = baseline.length !== 2 || baseline.some((resource) =>
                 resource.status === "failed" || resource.status === "pending" ||
                 (resource.expires_at != null && resource.expires_at < Date.now()));
-              if (baselineIncomplete) counts.event_resources_incomplete += 1;
-              if (acquired.length < 13 || incomplete.length > 0) counts.event_full_hydration_incomplete += 1;
+              if (baselineIncomplete) counts.event_baseline_incomplete += 1;
+              if (acquired.length < 13 || incomplete.length > 0) counts.event_resources_incomplete += 1;
               const stateStatus = state.event_state?.status ?? "missing";
               if (stateStatus === "complete" || stateStatus === "available") counts.event_state_complete += 1;
               else if (stateStatus === "partial") counts.event_state_partial += 1;
@@ -604,11 +604,11 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
                 resource.endpoint === `/team/${item.key}/events/${year}`);
               if (baseline.length !== 2 || baseline.some((resource) =>
                 resource.status === "failed" || resource.status === "pending" ||
-                (resource.expires_at != null && resource.expires_at < Date.now()))) counts.team_resources_incomplete += 1;
+                (resource.expires_at != null && resource.expires_at < Date.now()))) counts.team_baseline_incomplete += 1;
               if (acquired.length >= 7 && incomplete.length === 0) counts.team_snapshot_complete += 1;
               else if (acquired.length > 0) counts.team_snapshot_partial += 1;
               else counts.team_snapshot_failed += 1;
-              if (acquired.length < 7 || incomplete.length > 0) counts.team_full_snapshot_incomplete += 1;
+              if (acquired.length < 7 || incomplete.length > 0) counts.team_resources_incomplete += 1;
             }
           } catch (error) {
             if (String(error).includes("Runtime state boundary returned HTTP")) throw error;
