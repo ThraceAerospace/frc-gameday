@@ -786,34 +786,17 @@ export default {
             JSON.stringify(current),
           );
         }
-        const zeroCounts: CoverageAuditCounts = {
-          events_total: directory.events.length, events_happened: 0, events_active: 0, events_upcoming: 0, events_invalid_dates: 0,
-          teams_total: directory.teamKeys.length, team_pages: directory.teamPageCount,
-          event_runtime_missing: 0, team_runtime_missing: 0,
-          event_state_complete: 0, event_state_partial: 0, event_state_stale: 0, event_state_missing: 0, event_state_failed: 0,
-          event_analytics_succeeded: 0, event_analytics_partial: 0, event_analytics_stale: 0, event_analytics_waiting: 0, event_analytics_missing: 0, event_analytics_failed: 0,
-          event_cohort_complete: 0, event_cohort_partial: 0, event_cohort_discovering: 0, event_cohort_missing: 0,
-          team_snapshot_complete: 0, team_snapshot_partial: 0, team_snapshot_missing: 0, team_snapshot_failed: 0,
-          event_resources_incomplete: 0, team_resources_incomplete: 0, read_errors: 0,
-        };
         try {
           const instance = await env.COVERAGE_AUDIT.create({ params: { year } });
-          const workflowId = instance.id;
-          const startedAt = Date.now();
-          current = {
-            year, workflow_id: workflowId, status: "running", started_at: startedAt, updated_at: startedAt,
-            cursor: 0, total: directory.events.length + directory.teamKeys.length,
-            event_discovery_updated_at: directory.eventUpdatedAt, team_discovery_updated_at: directory.teamUpdatedAt,
-            items_prefix: `admin/coverage-audit-items/${year}/${workflowId}/`, counts: zeroCounts, error: null,
-          };
-          await createDiscoveryServiceClient(env).put(key, JSON.stringify(current));
+          return Response.json({
+            year, workflow_id: instance.id, status: "queued",
+          }, { status: 202, headers: { "Cache-Control": "no-store" } });
         } catch (error) {
-          const failed = { ...current, status: "failed" as const,
-            error: error instanceof Error ? error.message : String(error), updated_at: Date.now() };
-          await createDiscoveryServiceClient(env).put(key, JSON.stringify(failed));
-          return Response.json(failed, { status: 409 });
+          return Response.json({
+            year, status: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          }, { status: 409 });
         }
-        return Response.json(current, { status: 202, headers: { "Cache-Control": "no-store" } });
       }
       if (!current) return Response.json({ error: "No coverage audit exists for this season" }, { status: 404 });
       const instance = await env.COVERAGE_AUDIT.get(current.workflow_id).catch(() => null);
