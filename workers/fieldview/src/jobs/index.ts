@@ -251,7 +251,6 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
             year: season,
             phase: "event",
             keys: valid,
-            requestedAt,
           },
         );
         await update("record-event-ingestion-complete", {
@@ -352,7 +351,6 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
             year: season,
             phase: "team",
             keys: teamKeys,
-            requestedAt,
           },
         );
         await update("record-team-ingestion-complete", {
