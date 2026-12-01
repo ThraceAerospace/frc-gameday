@@ -61,6 +61,7 @@ interface WorkflowStepWithEvents {
 const EVENT_KEYS_PER_MESSAGE = 6;
 const TEAM_KEYS_PER_MESSAGE = 10;
 const MAX_DELIVERIES = 6;
+const DEAD_LETTER_QUEUE = "fieldview-season-ingest-dlq";
 
 function validMessage(value: unknown): value is SeasonIngestQueueMessage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -214,10 +215,64 @@ export async function dispatchAndWaitForSeasonIngestPhase(
   };
 }
 
+async function consumeSeasonIngestDeadLetters(
+  batch: SeasonIngestQueueBatch,
+  env: SeasonIngestQueueEnvironment,
+): Promise<void> {
+  const store = createDiscoveryServiceClient(env);
+  for (const message of batch.messages) {
+    if (!validMessage(message.body)) {
+      message.ack();
+      continue;
+    }
+    const payload = message.body;
+    const completedKeys: string[] = [];
+    const failedKeys: Array<{ key: string; error: string }> = [];
+    for (const key of payload.keys) {
+      if (await store.get(progressKey(payload.year, payload.phase, key)) !== null) {
+        completedKeys.push(key);
+        continue;
+      }
+      const error = "Queue delivery exhausted retries and reached the dead-letter queue";
+      failedKeys.push({ key, error });
+      await store.put(failureKey(payload.year, payload.phase, key), JSON.stringify({
+        year: payload.year, kind: payload.phase, entity_key: key,
+        status: "dead_lettered", error, failed_at: Date.now(),
+      }));
+    }
+    try {
+      const workflow = await env.SEASON_DISCOVERY.get(payload.workflow_id);
+      await workflow.sendEvent({
+        type: payload.event_type,
+        payload: {
+          workflow_id: payload.workflow_id,
+          job_id: payload.job_id,
+          year: payload.year,
+          phase: payload.phase,
+          batch_id: payload.batch_id,
+          success: failedKeys.length === 0,
+          completed_keys: completedKeys,
+          failed_keys: failedKeys,
+        } satisfies SeasonIngestCompletion,
+      });
+    } catch (error) {
+      console.error("[SEASON_INGEST_QUEUE] Unable to notify Workflow from DLQ", JSON.stringify({
+        job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+        error: error instanceof Error ? error.message : String(error),
+      }));
+    }
+    message.ack();
+  }
+}
+
 export async function consumeSeasonIngestQueue(
   batch: SeasonIngestQueueBatch,
   env: SeasonIngestQueueEnvironment,
 ): Promise<void> {
+  if (batch.queue === DEAD_LETTER_QUEUE) {
+    await consumeSeasonIngestDeadLetters(batch, env);
+    return;
+  }
   const store = createDiscoveryServiceClient(env);
   for (const message of batch.messages) {
     if (!validMessage(message.body)) {
