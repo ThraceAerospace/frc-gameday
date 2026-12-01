@@ -38,7 +38,7 @@ test("each administrative Workflow is implemented in its own module and owns one
   ];
   for (const [source, className, operation, method] of expected) {
     assert.match(source, new RegExp("export class " + className + " extends AdministrativeWorkflowBase"));
-    assert.match(source, new RegExp('runOperation\(event, step, "' + operation + '"\)'));
+    assert.ok(source.includes(`runOperation(event, step, "${operation}")`), className + " must delegate to its operation handler");
     assert.match(source, new RegExp("return this\." + method + "\(p, step, update\)"));
   }
   assert.match(exportsSource, /export \{ TeamSeedWorkflow \}/);
