@@ -270,6 +270,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
           steps: 0, error: null, started_at: scheduledAt, updated_at: scheduledAt,
         };
         await store().put(jobKey, JSON.stringify(job));
+        await store().put(`admin/runtime-job-index/season-ingest/${discovery.year}.json`, JSON.stringify({ workflow_id: workflowId }));
         try {
           await this.env.SEASON_DISCOVERY!.create({
             id: workflowId,
