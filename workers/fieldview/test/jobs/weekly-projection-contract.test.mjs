@@ -40,10 +40,10 @@ test("the polling coordinator consumes the current week's projection and evaluat
   assert.doesNotMatch(coordinator, /projections\/events\/this-week/);
 });
 
-test("Monday scheduling and the admin refresh control target the same Workflow", () => {
-  assert.match(entrypoint, /controller\.cron === "0 16 \* \* 1"/);
+test("daily scheduling and the admin refresh control target the same Workflow", () => {
+  assert.match(entrypoint, /controller\.cron === "0 16 \* \* \*"/);
   assert.match(entrypoint, /WEEKLY_EVENT_PROJECTION\.create/);
-  assert.match(wrangler, /crons = .*"0 16 \* \* 1"/);
+  assert.match(wrangler, /crons = .*"0 16 \* \* \*"/);
   assert.match(wrangler, /binding = "WEEKLY_EVENT_PROJECTION"/);
   assert.match(jobs, /\/internal\/admin\/events-this-week\/refresh/);
   assert.match(jobs, /workflow\.create\(\{ id, params: \{ requestedAt, reason: "manual" \} \}\)/);
