@@ -1,3 +1,4 @@
+import { createDiscoveryServiceClient } from "./discovery-client.ts";
 import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
