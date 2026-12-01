@@ -48,6 +48,7 @@ interface SeasonIngestCompletion {
   success: boolean;
   completed_keys: string[];
   failed_keys: Array<{ key: string; error: string }>;
+  unavailable_resources: number;
 }
 
 interface WorkflowStepWithEvents {
@@ -93,9 +94,12 @@ async function hydrateEntity(
   env: SeasonIngestQueueEnvironment,
   message: SeasonIngestQueueMessage,
   key: string,
-): Promise<void> {
+): Promise<number> {
   const store = createDiscoveryServiceClient(env);
-  if (await store.get(progressKey(message.year, message.phase, key)) !== null) return;
+  const previousProgress = await store.get<{ unavailable_resources?: string[] }>(
+    progressKey(message.year, message.phase, key),
+  );
+  if (previousProgress !== null) return previousProgress.unavailable_resources?.length ?? 0;
 
   if (message.phase === "event") {
     const registered = await dispatchRuntime(env, "event", key, "register", {}, message.year);
@@ -153,16 +157,18 @@ async function hydrateEntity(
     );
   }
 
+  const unavailableResources = (result?.results ?? [])
+    .filter((item) => item.status === "unavailable")
+    .map((item) => item.endpoint);
   await store.put(progressKey(message.year, message.phase, key), JSON.stringify({
     year: message.year, kind: message.phase, entity_key: key,
     resource_count: endpoints.length, hydrated_at: Date.now(),
-    unavailable_resources: (result?.results ?? [])
-      .filter((item) => item.status === "unavailable")
-      .map((item) => item.endpoint),
+    unavailable_resources: unavailableResources,
   }));
   await store.put(failureKey(message.year, message.phase, key), JSON.stringify({
     year: message.year, kind: message.phase, entity_key: key, status: "recovered", recovered_at: Date.now(),
   }));
+  return unavailableResources.length;
 }
 
 export async function dispatchAndWaitForSeasonIngestPhase(
@@ -225,15 +231,11 @@ export async function dispatchAndWaitForSeasonIngestPhase(
       failed.map((item) => item.key + ": " + item.error).join("; ").slice(0, 700),
     );
   }
-  const store = createDiscoveryServiceClient(env);
-  const unavailable = await Promise.all(keys.map(async (key) =>
-    store.get<{ unavailable_resources?: string[] }>(progressKey(input.year, input.phase, key)),
-  ));
   return {
     total: keys.length,
     completed,
     failed: 0,
-    unavailable: unavailable.reduce((total, record) => total + (record?.unavailable_resources?.length ?? 0), 0),
+    unavailable: completions.reduce((total, completion) => total + completion.unavailable_resources, 0),
   };
 }
 
@@ -250,9 +252,12 @@ async function consumeSeasonIngestDeadLetters(
     const payload = message.body;
     const completedKeys: string[] = [];
     const failedKeys: Array<{ key: string; error: string }> = [];
+    let unavailableResources = 0;
     for (const key of payload.keys) {
-      if (await store.get(progressKey(payload.year, payload.phase, key)) !== null) {
+      const progress = await store.get<{ unavailable_resources?: string[] }>(progressKey(payload.year, payload.phase, key));
+      if (progress !== null) {
         completedKeys.push(key);
+        unavailableResources += progress.unavailable_resources?.length ?? 0;
         continue;
       }
       const error = "Queue delivery exhausted retries and reached the dead-letter queue";
@@ -275,6 +280,7 @@ async function consumeSeasonIngestDeadLetters(
           success: failedKeys.length === 0,
           completed_keys: completedKeys,
           failed_keys: failedKeys,
+          unavailable_resources: unavailableResources,
         } satisfies SeasonIngestCompletion,
       });
     } catch (error) {
@@ -310,10 +316,11 @@ export async function consumeSeasonIngestQueue(
     const payload = message.body;
     const completedKeys: string[] = [];
     let failure: { key: string; error: string } | null = null;
+    let unavailableResources = 0;
     try {
       for (const key of payload.keys) {
         try {
-          await hydrateEntity(env, payload, key);
+          unavailableResources += await hydrateEntity(env, payload, key);
           completedKeys.push(key);
         } catch (error) {
           failure = {
@@ -357,9 +364,15 @@ export async function consumeSeasonIngestQueue(
         success: failedKeys.length === 0,
         completed_keys: completedKeys,
         failed_keys: failedKeys,
+        unavailable_resources: unavailableResources,
       };
       const workflow = await env.SEASON_DISCOVERY.get(payload.workflow_id);
       await workflow.sendEvent({ type: payload.event_type, payload: completion });
+      console.info("[SEASON_INGEST_QUEUE] Batch complete", JSON.stringify({
+        job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+        completed: completedKeys.length, failed: failedKeys.length,
+        unavailable_resources: unavailableResources,
+      }));
       message.ack();
     } catch (error) {
       console.error("[SEASON_INGEST_QUEUE] Consumer delivery failed", JSON.stringify({
