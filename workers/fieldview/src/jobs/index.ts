@@ -998,6 +998,7 @@ export default {
         started_at: requestedAt, updated_at: requestedAt,
       };
       await createDiscoveryServiceClient(env).put(key, JSON.stringify(job));
+      await createDiscoveryServiceClient(env).put(`admin/runtime-job-index/season-ingest/${year}.json`, JSON.stringify({ workflow_id: workflowId }));
       try {
         await env.SEASON_DISCOVERY.create({
           id: workflowId,
