@@ -45,3 +45,13 @@ test("coverage audit failure persistence runs in a separate Workflow invocation"
   assert.match(audit, /current\?\.workflow_id === auditId/);
   assert.doesNotMatch(audit, /mapWithConcurrency/);
 });
+
+
+test("coverage audit pause and resume target the currently active child Workflow", () => {
+  assert.match(source, /active_workflow_id\?: string \| null/);
+  assert.match(audit, /active_workflow_id: firstChildId/);
+  assert.match(audit, /active_workflow_id: nextChildId/);
+  assert.match(audit, /active_workflow_id: null/);
+  assert.match(source, /get\(record\.active_workflow_id \?\? record\.workflow_id\)/);
+  assert.match(source, /get\(current\.active_workflow_id \?\? current\.workflow_id\)/);
+});
