@@ -37,6 +37,15 @@ test("coverage audit distinguishes baseline readiness from lifecycle-driven full
   assert.match(audit, /stateStatus === "complete" \|\| stateStatus === "available"/);
 });
 
+test("coverage audit separates acquired baseline completeness from baseline freshness", () => {
+  assert.match(audit, /event_baseline_stale/);
+  assert.match(audit, /team_baseline_stale/);
+  assert.match(audit, /resource\.last_fetched_at == null && resource\.last_webhook_at == null/);
+  assert.match(audit, /const baselineStale = baseline\.some/);
+  assert.match(audit, /resource\.status === "stale"/);
+  assert.match(audit, /resource\.expires_at != null && resource\.expires_at < Date\.now\(\)/);
+});
+
 test("coverage audit failure persistence runs in a separate Workflow invocation", () => {
   assert.match(audit, /action === "record-failure"/);
   assert.match(audit, /persist-coverage-audit-failure/);
