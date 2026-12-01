@@ -29,8 +29,8 @@ test("coverage audit persists progress before dispatching the next child and is 
 test("coverage audit distinguishes baseline readiness from lifecycle-driven full hydration", () => {
   assert.match(audit, /event_resources_incomplete/);
   assert.match(audit, /team_resources_incomplete/);
-  assert.match(audit, /event_full_hydration_incomplete/);
-  assert.match(audit, /team_full_snapshot_incomplete/);
+  assert.match(audit, /event_baseline_incomplete/);
+  assert.match(audit, /team_baseline_incomplete/);
   assert.match(audit, /resource\.endpoint === `\/event\/\$\{item\.key\}`/);
   assert.match(audit, /resource\.endpoint === `\/event\/\$\{item\.key\}\/teams`/);
   assert.match(audit, /resource\.endpoint === `\/team\/\$\{item\.key\}\/events\/\$\{year\}`/);
