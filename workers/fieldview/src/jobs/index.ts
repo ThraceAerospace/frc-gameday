@@ -141,7 +141,7 @@ type CoverageAuditCounts = {
 };
 type CoverageAuditItem = { kind: "event" | "team"; key: string; registered: boolean };
 interface CoverageAuditRecord {
-  year: number; workflow_id: string; status: "running" | "completed" | "stale" | "failed" | "cancelled";
+  year: number; workflow_id: string; active_workflow_id?: string | null; status: "running" | "completed" | "stale" | "failed" | "cancelled";
   started_at: number; updated_at: number; cursor: number; total: number;
   event_discovery_updated_at: number; team_discovery_updated_at: number;
   items_prefix: string; counts: CoverageAuditCounts; error: string | null;
@@ -439,7 +439,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
         const current = await readJson<CoverageAuditRecord>(store, auditKey);
         if (current?.workflow_id === auditId) {
           await store.put(auditKey, JSON.stringify({
-            ...current, status: "failed", error: detail, updated_at: Date.now(),
+            ...current, status: "failed", active_workflow_id: null, error: detail, updated_at: Date.now(),
           }));
         }
         return { workflow_id: auditId, status: "failed", error: detail };
@@ -448,6 +448,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
 
     try {
       if (!event.payload?.auditId) {
+        const firstChildId = `coverage-audit-${year}-${auditId}-000000`;
         const startedAt = await step.do("record-coverage-audit-start-time", async () => Date.now());
         const prepared = await step.do("prepare-coverage-audit", async () => {
           const directory = await readPublishedSeason(store, year);
@@ -485,7 +486,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
           }
           await store.put(itemsKey, JSON.stringify(items));
           const record: CoverageAuditRecord = {
-            year, workflow_id: auditId, status: "running", started_at: startedAt, updated_at: now,
+            year, workflow_id: auditId, active_workflow_id: firstChildId, status: "running", started_at: startedAt, updated_at: now,
             cursor: 0, total: items.length, event_discovery_updated_at: directory.eventUpdatedAt,
             team_discovery_updated_at: directory.teamUpdatedAt, items_prefix: `admin/coverage-audit-items/${year}/${auditId}/`,
             counts, error: null,
@@ -493,7 +494,6 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
           await store.put(auditKey, JSON.stringify(record));
           return { total: items.length, record };
         });
-        const firstChildId = `coverage-audit-${year}-${auditId}-000000`;
         await step.do("dispatch-first-coverage-audit-batch", async () => {
           try {
             await this.env.COVERAGE_AUDIT.create({
@@ -511,6 +511,16 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
         });
         return { year, workflow_id: auditId, status: "running", total: prepared.total, dispatched: firstChildId };
       }
+
+      await step.do("record-active-coverage-audit-batch", async () => {
+        const current = await readJson<CoverageAuditRecord>(store, auditKey);
+        if (current?.workflow_id === auditId && current.active_workflow_id !== workflowId) {
+          await store.put(auditKey, JSON.stringify({
+            ...current, active_workflow_id: workflowId, updated_at: Date.now(),
+          }));
+        }
+        return { active_workflow_id: workflowId };
+      });
 
       const result = await step.do(`audit-runtime-batch-${cursor}`, {
         retries: { limit: 2, delay: "10 seconds", backoff: "exponential" },
@@ -640,9 +650,15 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
               throw new Error("Next coverage audit batch is terminal: " + nextChildId);
             }
           }
+          const current = await readJson<CoverageAuditRecord>(store, auditKey);
+          if (current?.workflow_id === auditId && current.active_workflow_id !== nextChildId) {
+            await store.put(auditKey, JSON.stringify({
+              ...current, active_workflow_id: nextChildId, updated_at: Date.now(),
+            }));
+          }
           return { workflow_id: nextChildId };
         });
-        return { year, workflow_id: auditId, cursor: result.cursor, status: "running", next: nextChildId };
+        return { year, workflow_id: auditId, active_workflow_id: nextChildId, cursor: result.cursor, status: "running", next: nextChildId };
       }
 
       const completed = await step.do("complete-coverage-audit", async () => {
@@ -653,7 +669,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
           current.eventUpdatedAt !== record.event_discovery_updated_at ||
           current.teamUpdatedAt !== record.team_discovery_updated_at;
         const finalRecord: CoverageAuditRecord = {
-          ...record, status: stale ? "stale" : "completed", updated_at: Date.now(), error: null,
+          ...record, status: stale ? "stale" : "completed", active_workflow_id: null, updated_at: Date.now(), error: null,
         };
         await store.put(auditKey, JSON.stringify(finalRecord));
         return finalRecord;
@@ -807,7 +823,8 @@ export default {
       });
       let workflowStatus: string | null = null;
       try {
-        const instance = await env.COVERAGE_AUDIT.get(record.workflow_id);
+        const activeWorkflowId = record.active_workflow_id ?? record.workflow_id;
+        const instance = await env.COVERAGE_AUDIT.get(activeWorkflowId);
         workflowStatus = (await instance.status()).status;
       } catch { workflowStatus = null; }
       const status = workflowStatus === "paused" ? "paused"
@@ -845,7 +862,7 @@ export default {
         }, { status: 409 });
         if (current?.status === "running") {
           try {
-            const existing = await env.COVERAGE_AUDIT.get(current.workflow_id);
+            const existing = await env.COVERAGE_AUDIT.get(current.active_workflow_id ?? current.workflow_id);
             const status = await existing.status();
             if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) {
               return Response.json({ ...current, workflow_status: status.status }, {
@@ -874,7 +891,8 @@ export default {
         }
       }
       if (!current) return Response.json({ error: "No coverage audit exists for this season" }, { status: 404 });
-      const instance = await env.COVERAGE_AUDIT.get(current.workflow_id).catch(() => null);
+      const activeWorkflowId = current.active_workflow_id ?? current.workflow_id;
+      const instance = await env.COVERAGE_AUDIT.get(activeWorkflowId).catch(() => null);
       if (!instance) return Response.json({ error: "Coverage audit Workflow instance is unavailable" }, { status: 404 });
       const status = await instance.status();
       if (action === "pause") {
