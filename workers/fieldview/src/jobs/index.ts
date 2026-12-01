@@ -142,7 +142,7 @@ interface CoverageAuditRecord {
   event_discovery_updated_at: number; team_discovery_updated_at: number;
   items_prefix: string; counts: CoverageAuditCounts; error: string | null;
 }
-interface CoverageAuditParameters { year: number; workflowId: string; startedAt: number; }
+interface CoverageAuditParameters { year: number; }
 
 /** Season discovery is deliberately phased: events first, then independently resumable teams. */
 export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironment, WorkflowParameters> {
@@ -409,10 +409,12 @@ export class SeasonDiscoveryWorkflow extends SeasonDiscoveryWorkflowBase {}
 
 export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, CoverageAuditParameters> {
   async run(event: WorkflowEvent<CoverageAuditParameters>, step: WorkflowStep): Promise<Record<string, unknown>> {
-    const { year, workflowId, startedAt } = event.payload;
-    if (!Number.isInteger(year) || year < 1992 || year > 2200 || !workflowId || !startedAt) {
-      throw new Error("Coverage audit requires a valid season, Workflow ID, and start timestamp");
+    const { year } = event.payload ?? {};
+    const workflowId = event.instanceId;
+    if (!Number.isInteger(year) || year < 1992 || year > 2200 || !workflowId) {
+      throw new Error("Coverage audit requires a valid season and Workflow instance");
     }
+    const startedAt = await step.do("record-coverage-audit-start-time", async () => Date.now());
     const auditKey = `admin/coverage-audits/${year}.json`;
     const itemsPrefix = `admin/coverage-audit-items/${year}/${workflowId}/`;
     try {
@@ -784,8 +786,6 @@ export default {
             JSON.stringify(current),
           );
         }
-        const startedAt = Date.now();
-        const workflowId = `coverage-audit-${year}-${startedAt}`;
         const zeroCounts: CoverageAuditCounts = {
           events_total: directory.events.length, events_happened: 0, events_active: 0, events_upcoming: 0, events_invalid_dates: 0,
           teams_total: directory.teamKeys.length, team_pages: directory.teamPageCount,
@@ -796,17 +796,17 @@ export default {
           team_snapshot_complete: 0, team_snapshot_partial: 0, team_snapshot_missing: 0, team_snapshot_failed: 0,
           event_resources_incomplete: 0, team_resources_incomplete: 0, read_errors: 0,
         };
-        current = {
-          year, workflow_id: workflowId, status: "running", started_at: startedAt, updated_at: startedAt,
-          cursor: 0, total: directory.events.length + directory.teamKeys.length,
-          event_discovery_updated_at: directory.eventUpdatedAt, team_discovery_updated_at: directory.teamUpdatedAt,
-          items_prefix: `admin/coverage-audit-items/${year}/${workflowId}/`, counts: zeroCounts, error: null,
-        };
-        await createDiscoveryServiceClient(env).put(key, JSON.stringify(current));
         try {
-          await env.COVERAGE_AUDIT.create({
-            id: workflowId, params: { year, workflowId, startedAt },
-          });
+          const instance = await env.COVERAGE_AUDIT.create({ params: { year } });
+          const workflowId = instance.id;
+          const startedAt = Date.now();
+          current = {
+            year, workflow_id: workflowId, status: "running", started_at: startedAt, updated_at: startedAt,
+            cursor: 0, total: directory.events.length + directory.teamKeys.length,
+            event_discovery_updated_at: directory.eventUpdatedAt, team_discovery_updated_at: directory.teamUpdatedAt,
+            items_prefix: `admin/coverage-audit-items/${year}/${workflowId}/`, counts: zeroCounts, error: null,
+          };
+          await createDiscoveryServiceClient(env).put(key, JSON.stringify(current));
         } catch (error) {
           const failed = { ...current, status: "failed" as const,
             error: error instanceof Error ? error.message : String(error), updated_at: Date.now() };
