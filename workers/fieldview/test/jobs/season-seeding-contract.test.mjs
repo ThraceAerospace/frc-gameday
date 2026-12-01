@@ -81,7 +81,7 @@ test("season ingestion uses one bounded Queue with dead-letter reporting", () =>
 });
 
 test("manual and automated season ingestion both start SeasonDiscoveryWorkflow", () => {
-  assert.match(discovery, /params: operation === "season-ingest"\s*\? \{ operation: "discover-season", year, requestedAt, jobId: workflowId \}/);
+  assert.match(discovery, /if \(operation === "season-ingest"\) \{\s*await env\.SEASON_DISCOVERY\.create\(\{\s*id: workflowId,\s*params: \{ operation: "discover-season", year, requestedAt, jobId: workflowId \}/);
   assert.match(discovery, /: env\.SEASON_DISCOVERY;/);
   assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
   assert.match(polling, /operation: "discover-season"/);
