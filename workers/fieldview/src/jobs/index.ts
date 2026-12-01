@@ -607,8 +607,8 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
                 (resource.expires_at != null && resource.expires_at < Date.now()))) counts.team_resources_incomplete += 1;
               if (acquired.length >= 7 && incomplete.length === 0) counts.team_snapshot_complete += 1;
               else if (acquired.length > 0) counts.team_snapshot_partial += 1;
-              if (acquired.length < 7 || incomplete.length > 0) counts.team_full_snapshot_incomplete += 1;
               else counts.team_snapshot_failed += 1;
+              if (acquired.length < 7 || incomplete.length > 0) counts.team_full_snapshot_incomplete += 1;
             }
           } catch (error) {
             if (String(error).includes("Runtime state boundary returned HTTP")) throw error;
