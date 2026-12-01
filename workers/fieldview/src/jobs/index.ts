@@ -5,17 +5,17 @@ import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
 
 import { isValidEventLifecycleInput, lifecycleFor } from "./calendar.ts";
 import type { TbaEvent } from "./calendar.ts";
-import { RuntimeAdminWorkflow } from "./runtime-admin.ts";
+import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow } from "./admin-workflows.ts";
 import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
-import type { RuntimeAdminParameters } from "./runtime-admin.ts";
+import type { AdministrativeWorkflowParameters } from "./admin-workflows.ts";
 import { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow } from "./season-readiness.ts";
 import type { SeasonEnvironment } from "./season-readiness.ts";
 export { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow };
-export { RuntimeAdminWorkflow };
+export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow };
 
 interface DiscoveryDocument {
   year: number;
@@ -28,7 +28,10 @@ interface DiscoveryDocument {
 
 interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   COVERAGE_AUDIT: Workflow;
-  RUNTIME_ADMIN: Workflow;
+  TEAM_SEED_WORKFLOW: Workflow;
+  EVENT_TEAM_SEED_WORKFLOW: Workflow;
+  TEAM_SEASON_ANALYTICS_WORKFLOW: Workflow;
+  SEASON_INGEST_WORKFLOW: Workflow;
   POLLING_COORDINATOR?: Workflow;
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
@@ -243,7 +246,7 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
             const response = await namespace.get(namespace.idFromName(key)).fetch(new Request("https://event-runtime/register", {
               method: "POST",
               headers: {
-                Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
+                Authorization: "Bearer " + this.workflowBinding_TOKEN,
                 "X-FieldView-Event-Key": key,
               },
             }));
@@ -611,13 +614,17 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ service: "runtime-workflows", status: "ok" });
     if (url.pathname === "/internal/admin/runtime-job" && (request.method === "GET" || request.method === "POST")) {
-      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN || request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const operationValues = ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"] as const;
       const body: unknown = request.method === "POST" ? await request.json().catch(() => null) : null;
       const value = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-      const operation = String(request.method === "GET" ? url.searchParams.get("operation") : value.operation) as RuntimeAdminParameters["operation"];
+      const operation = String(request.method === "GET" ? url.searchParams.get("operation") : value.operation) as AdministrativeWorkflowParameters["operation"];
+      const workflowBinding = operation === "team-seed" ? env.TEAM_SEED_WORKFLOW
+        : operation === "event-team-seed" ? env.EVENT_TEAM_SEED_WORKFLOW
+        : operation === "team-season-analytics" ? env.TEAM_SEASON_ANALYTICS_WORKFLOW
+        : env.SEASON_INGEST_WORKFLOW;
       if (!operationValues.includes(operation as typeof operationValues[number])) return Response.json({ error: "Invalid runtime job operation" }, { status: 400 });
       const year = Number(request.method === "GET" ? url.searchParams.get("year") : value.year);
       if (!Number.isInteger(year) || year < 1992 || year > 2200) return Response.json({ error: "Invalid season year" }, { status: 400 });
@@ -633,7 +640,7 @@ export default {
         const record = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         if (!record) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         let workflowStatus: string | null = null;
-        try { workflowStatus = (await (await env.RUNTIME_ADMIN.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
+        try { workflowStatus = (await (await workflowBinding.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
         const mappedStatus = workflowStatus === "paused" ? "paused"
           : workflowStatus === "terminated" ? "cancelled"
           : workflowStatus === "errored" ? "failed"
@@ -647,7 +654,7 @@ export default {
       if (!["start", "pause", "resume", "cancel", "preview"].includes(action)) return Response.json({ error: "Invalid runtime job action" }, { status: 400 });
       if (action === "resume" && pointer) {
         const prior = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
-        const priorStatus = await env.RUNTIME_ADMIN.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
+        const priorStatus = await workflowBinding.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
         if (prior?.status === "completed_with_errors" && priorStatus?.status === "complete") {
           action = "start";
           retryingPartial = true;
@@ -663,7 +670,7 @@ export default {
       }
       if (action !== "start") {
         if (!pointer) return Response.json({ error: "No runtime job exists" }, { status: 404 });
-        const instance = await env.RUNTIME_ADMIN.get(pointer.workflow_id);
+        const instance = await workflowBinding.get(pointer.workflow_id);
         const status = await instance.status();
         if (action === "pause") {
           if (!["queued", "running", "waiting", "waitingForPause"].includes(status.status)) return Response.json({ error: "Workflow is not active" }, { status: 409 });
@@ -682,7 +689,7 @@ export default {
       }
       if (pointer) {
         try {
-          const status = await (await env.RUNTIME_ADMIN.get(pointer.workflow_id)).status();
+          const status = await (await workflowBinding.get(pointer.workflow_id)).status();
           if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) return Response.json({ error: "A runtime job is already active", workflow_id: pointer.workflow_id }, { status: 409 });
         } catch { /* Previous Workflow instance is no longer available. */ }
       }
@@ -694,8 +701,8 @@ export default {
         );
       }
       const requestedAt = Date.now();
-      const workflowId = `runtime-admin-${operation}-${subject}-${requestedAt}`;
-      const params: RuntimeAdminParameters = { operation, workflowId, year, requestedAt,
+      const workflowId = `admin-${operation}-${subject}-${requestedAt}`;
+      const params: AdministrativeWorkflowParameters = { operation, workflowId, year, requestedAt,
         ...(operation === "team-seed" ? { teamKey } : {}),
         ...(operation === "event-team-seed" || operation === "team-season-analytics" ? { eventKey } : {}) };
       const initial = {
@@ -709,7 +716,7 @@ export default {
       };
       await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(initial));
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
-      try { await env.RUNTIME_ADMIN.create({ id: workflowId, params }); }
+      try { await workflowBinding.create({ id: workflowId, params }); }
       catch (error) {
         const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail: error instanceof Error ? error.message : String(error), at: Date.now() }] };
         await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(failed));
@@ -718,8 +725,8 @@ export default {
       return Response.json(initial, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/coverage-audit" && request.method === "GET") {
-      if (!env.RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const year = Number(url.searchParams.get("year"));
@@ -747,8 +754,8 @@ export default {
       }, { headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/coverage-audit" && request.method === "POST") {
-      if (!env.RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body: unknown = await request.json().catch(() => null);
@@ -816,8 +823,8 @@ export default {
       });
     }
     if (url.pathname === "/internal/admin/discovery-job" && request.method === "GET") {
-      if (!env.RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const year = Number(url.searchParams.get("year"));
@@ -840,8 +847,8 @@ export default {
       });
     }
     if (url.pathname === "/internal/admin/discover-year" && request.method === "POST") {
-      if (!env.RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body: unknown = await request.json().catch(() => null);
@@ -885,7 +892,7 @@ export default {
       return Response.json(job, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/workflow-runs" && request.method === "GET") {
-      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN || request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const type = url.searchParams.get("type");
@@ -967,8 +974,8 @@ export default {
 
     if (url.pathname === "/internal/admin/events-this-week/refresh" &&
         (request.method === "GET" || request.method === "POST")) {
-      if (!env.RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const workflow = env.WEEKLY_EVENT_PROJECTION;
@@ -1001,7 +1008,7 @@ export default {
 
     if ((url.pathname === "/internal/admin/event-season-readiness" ||
          url.pathname === "/internal/admin/team-season-readiness") && request.method === "POST") {
-      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+      if (!workflowBinding_TOKEN || request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body = await request.json().catch(() => null) as { year?: unknown } | null;
@@ -1052,7 +1059,7 @@ export default {
     }
 
     if (url.pathname === "/internal/admin/season-status-resolver" && request.method === "POST") {
-      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!workflowBinding_TOKEN || request.headers.get("Authorization") !== `Bearer ${workflowBinding_TOKEN}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const scheduledAt = Date.now();
       const id = "season-status-resolver-" + scheduledAt;
       try { await env.SEASON_STATUS_RESOLVER.create({ id, params: { requestedAt: scheduledAt } }); }
