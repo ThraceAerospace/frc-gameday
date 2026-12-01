@@ -240,7 +240,8 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
 
       if (payload.operation === "register-event-batch") {
         const keys = (await readJson<DiscoveryDocument>(store, `discovery/events/${season}.json`))?.events.map(item => item.key) ?? [];
-        const valid = [...new Set(keys)].filter(key => /^[a-zA-Z0-9_-]+$/.test(key)).sort();
+        const valid = [...new Set(keys)].filter(key => key.startsWith(String(season)) && /^[0-9]{4}[a-zA-Z0-9_-]+$/.test(key)).sort();
+        if (valid.length !== new Set(keys).size) throw new Error("The discovered event directory contains invalid or cross-season event keys");
         if (!valid.length) throw new Error("No valid events were discovered for " + season);
         const hydration = await dispatchAndWaitForSeasonIngestPhase(
           this.env as JobsEnvironment & SeasonIngestQueueEnvironment,
