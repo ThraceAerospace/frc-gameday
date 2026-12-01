@@ -4,13 +4,12 @@ import test from "node:test";
 
 const jobsDir = new URL("../../src/jobs/", import.meta.url);
 const read = (name) => readFile(new URL(name, jobsDir), "utf8");
-const [base, teamSeed, eventTeamSeed, teamAnalytics, seasonIngest, exportsSource, jobsSource, wranglerSource] =
+const [base, teamSeed, eventTeamSeed, teamAnalytics, exportsSource, jobsSource, wranglerSource] =
   await Promise.all([
     read("admin-workflow-base.ts"),
     read("team-seed.ts"),
     read("event-team-seed.ts"),
     read("team-season-analytics.ts"),
-    read("season-ingest.ts"),
     read("admin-workflows.ts"),
     read("index.ts"),
     readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
@@ -34,7 +33,6 @@ test("each administrative Workflow is implemented in its own module and owns one
     [teamSeed, "TeamSeedWorkflow", "team-seed", "seedTeam"],
     [eventTeamSeed, "EventTeamSeedWorkflow", "event-team-seed", "seedEventTeams"],
     [teamAnalytics, "TeamSeasonAnalyticsWorkflow", "team-season-analytics", "rebuildTeamSeasonAnalytics"],
-    [seasonIngest, "SeasonIngestWorkflow", "season-ingest", "ingestSeason"],
   ];
   for (const [source, className, operation, method] of expected) {
     assert.ok(source.includes(`return this.${method}(p, step, update)`), className + " must delegate to its operation handler");
@@ -43,7 +41,7 @@ test("each administrative Workflow is implemented in its own module and owns one
   assert.match(exportsSource, /export \{ TeamSeedWorkflow \}/);
   assert.match(exportsSource, /export \{ EventTeamSeedWorkflow \}/);
   assert.match(exportsSource, /export \{ TeamSeasonAnalyticsWorkflow \}/);
-  assert.match(exportsSource, /export \{ SeasonIngestWorkflow \}/);
+  assert.doesNotMatch(exportsSource, /SeasonIngestWorkflow/);
   assert.doesNotMatch(base, /seedEventTeams|rebuildTeamSeasonAnalytics|ingestSeason|seedTeam/);
 });
 
@@ -75,13 +73,14 @@ test("team season analytics recovery uses the published event roster and explici
 });
 
 test("Jobs dispatches each operation to its dedicated Workflow binding", () => {
-  for (const binding of ["TEAM_SEED_WORKFLOW", "EVENT_TEAM_SEED_WORKFLOW", "TEAM_SEASON_ANALYTICS_WORKFLOW", "SEASON_INGEST_WORKFLOW"]) {
+  for (const binding of ["TEAM_SEED_WORKFLOW", "EVENT_TEAM_SEED_WORKFLOW", "TEAM_SEASON_ANALYTICS_WORKFLOW", "SEASON_DISCOVERY"]) {
     assert.match(jobsSource, new RegExp(binding));
   }
   assert.doesNotMatch(jobsSource, /RUNTIME_ADMIN\s*:/);
   assert.doesNotMatch(jobsSource, /env\.RUNTIME_ADMIN\b/);
-  for (const name of ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"]) {
+  for (const name of ["team-seed", "event-team-seed", "team-season-analytics", "season-discovery"]) {
     assert.match(wranglerSource, new RegExp('name = "' + name + '"'));
   }
+  assert.doesNotMatch(wranglerSource, /name = "season-ingest"/);
   assert.doesNotMatch(wranglerSource, /name = "runtime-admin"/);
 });
