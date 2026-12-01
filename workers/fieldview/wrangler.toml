@@ -125,10 +125,28 @@ class_name = "EventAnalyticsWorkflow"
 concurrency = { limit = 8 }
 
 [[workflows]]
-name = "runtime-admin"
-binding = "RUNTIME_ADMIN"
-class_name = "RuntimeAdminWorkflow"
-concurrency = { limit = 3 }
+name = "team-seed"
+binding = "TEAM_SEED_WORKFLOW"
+class_name = "TeamSeedWorkflow"
+concurrency = { limit = 1 }
+
+[[workflows]]
+name = "event-team-seed"
+binding = "EVENT_TEAM_SEED_WORKFLOW"
+class_name = "EventTeamSeedWorkflow"
+concurrency = { limit = 1 }
+
+[[workflows]]
+name = "team-season-analytics"
+binding = "TEAM_SEASON_ANALYTICS_WORKFLOW"
+class_name = "TeamSeasonAnalyticsWorkflow"
+concurrency = { limit = 1 }
+
+[[workflows]]
+name = "season-ingest"
+binding = "SEASON_INGEST_WORKFLOW"
+class_name = "SeasonIngestWorkflow"
+concurrency = { limit = 1 }
 
 # Preview settings are explicit: they do not inherit production variables.
 # Durable Object namespaces/storage are provisioned independently for each Preview.

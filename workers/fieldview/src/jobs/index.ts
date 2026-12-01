@@ -5,17 +5,17 @@ import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
 
 import { isValidEventLifecycleInput, lifecycleFor } from "./calendar.ts";
 import type { TbaEvent } from "./calendar.ts";
-import { RuntimeAdminWorkflow } from "./runtime-admin.ts";
+import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow } from "./admin-workflows.ts";
 import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
-import type { RuntimeAdminParameters } from "./runtime-admin.ts";
+import type { AdministrativeWorkflowParameters } from "./admin-workflows.ts";
 import { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow } from "./season-readiness.ts";
 import type { SeasonEnvironment } from "./season-readiness.ts";
 export { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow };
-export { RuntimeAdminWorkflow };
+export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow };
 
 interface DiscoveryDocument {
   year: number;
@@ -28,7 +28,10 @@ interface DiscoveryDocument {
 
 interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   COVERAGE_AUDIT: Workflow;
-  RUNTIME_ADMIN: Workflow;
+  TEAM_SEED_WORKFLOW: Workflow;
+  EVENT_TEAM_SEED_WORKFLOW: Workflow;
+  TEAM_SEASON_ANALYTICS_WORKFLOW: Workflow;
+  SEASON_INGEST_WORKFLOW: Workflow;
   POLLING_COORDINATOR?: Workflow;
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
@@ -133,16 +136,18 @@ type CoverageAuditCounts = {
   event_analytics_succeeded: number; event_analytics_partial: number; event_analytics_stale: number; event_analytics_waiting: number; event_analytics_missing: number; event_analytics_failed: number;
   event_cohort_complete: number; event_cohort_partial: number; event_cohort_discovering: number; event_cohort_missing: number;
   team_snapshot_complete: number; team_snapshot_partial: number; team_snapshot_missing: number; team_snapshot_failed: number;
-  event_resources_incomplete: number; team_resources_incomplete: number; read_errors: number;
+  event_resources_incomplete: number; team_resources_incomplete: number;
+  event_baseline_incomplete: number; team_baseline_incomplete: number;
+  event_baseline_stale: number; team_baseline_stale: number; read_errors: number;
 };
 type CoverageAuditItem = { kind: "event" | "team"; key: string; registered: boolean };
 interface CoverageAuditRecord {
-  year: number; workflow_id: string; status: "running" | "completed" | "stale" | "failed" | "cancelled";
+  year: number; workflow_id: string; active_workflow_id?: string | null; status: "running" | "completed" | "stale" | "failed" | "cancelled";
   started_at: number; updated_at: number; cursor: number; total: number;
   event_discovery_updated_at: number; team_discovery_updated_at: number;
   items_prefix: string; counts: CoverageAuditCounts; error: string | null;
 }
-interface CoverageAuditParameters { year: number; }
+interface CoverageAuditParameters { year: number; auditId?: string; cursor?: number; action?: "record-failure"; error?: string; }
 
 /** Season discovery is deliberately phased: events first, then independently resumable teams. */
 export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironment, WorkflowParameters> {
@@ -407,200 +412,292 @@ export class SeasonDiscoveryWorkflow extends SeasonDiscoveryWorkflowBase {}
 
 /** Season readiness is dispatched through the explicit year-scoped workflows in season-readiness.ts. */
 
+/**
+ * Coverage audits use one Workflow instance per bounded runtime-read batch.
+ * Workflow step boundaries alone do not reset the Worker invocation request
+ * budget; child instances do. The root instance prepares the manifest and
+ * dispatches the first child, while children advance a durable cursor.
+ */
 export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, CoverageAuditParameters> {
   async run(event: WorkflowEvent<CoverageAuditParameters>, step: WorkflowStep): Promise<Record<string, unknown>> {
     const { year } = event.payload ?? {};
     const workflowId = event.instanceId;
-    if (!Number.isInteger(year) || year < 1992 || year > 2200 || !workflowId) {
+    const auditId = event.payload?.auditId ?? workflowId;
+    const cursor = Math.max(0, Math.floor(event.payload?.cursor ?? 0));
+    if (!Number.isInteger(year) || year < 1992 || year > 2200 || !workflowId || !auditId) {
       throw new Error("Coverage audit requires a valid season and Workflow instance");
     }
-    const startedAt = await step.do("record-coverage-audit-start-time", async () => Date.now());
+    const store = createDiscoveryServiceClient(this.env);
     const auditKey = `admin/coverage-audits/${year}.json`;
-    const itemsPrefix = `admin/coverage-audit-items/${year}/${workflowId}/`;
-    try {
-      const prepared = await step.do("prepare-coverage-audit", async () => {
-        const directory = await readPublishedSeason(createDiscoveryServiceClient(this.env), year);
-        if (!directory) throw new Error("Complete event and paginated team discovery is required before starting the coverage audit");
-        const now = Date.now();
-        const runtimeEvents = new Set(await listRuntimeRegistry(createDiscoveryServiceClient(this.env), "event"));
-        const runtimeTeams = new Set(await listRuntimeRegistry(createDiscoveryServiceClient(this.env), "team"));
-        const items: CoverageAuditItem[] = [
-          ...directory.events
-            .filter((item) => {
-              const lifecycle = lifecycleFor(item, now).lifecycle;
-              return isValidEventLifecycleInput(item) && lifecycle !== "expired" &&
-                typeof item.key === "string" && /^[a-zA-Z0-9_-]+$/.test(item.key);
-            })
-            .map((item) => ({ kind: "event" as const, key: item.key, registered: runtimeEvents.has(item.key) })),
-          ...directory.teamKeys.map((key) => ({ kind: "team" as const, key, registered: runtimeTeams.has(key) })),
-        ];
-        if (items.length > 8_000) {
-          throw new Error("Coverage audit exceeds the 8,000-entity Free-plan step budget; split the audit into smaller scopes");
+    const itemsKey = `admin/coverage-audit-items/${year}/${auditId}/all.json`;
+
+    // Failure persistence runs in its own Workflow instance, so it receives
+    // a fresh Worker invocation budget even if the inspection child exhausted
+    // its request allowance.
+    if (event.payload?.action === "record-failure") {
+      const detail = String(event.payload.error ?? "Coverage audit batch failed").slice(0, 500);
+      return step.do("persist-coverage-audit-failure", async () => {
+        const current = await readJson<CoverageAuditRecord>(store, auditKey);
+        if (current?.workflow_id === auditId) {
+          await store.put(auditKey, JSON.stringify({
+            ...current, status: "failed", active_workflow_id: null, error: detail, updated_at: Date.now(),
+          }));
         }
-        const counts: CoverageAuditCounts = {
-          events_total: directory.events.length, events_happened: 0, events_active: 0, events_upcoming: 0, events_invalid_dates: 0,
-          teams_total: directory.teamKeys.length, team_pages: directory.teamPageCount,
-          event_runtime_missing: 0, team_runtime_missing: 0,
-          event_state_complete: 0, event_state_partial: 0, event_state_stale: 0, event_state_missing: 0, event_state_failed: 0,
-          event_analytics_succeeded: 0, event_analytics_partial: 0, event_analytics_stale: 0, event_analytics_waiting: 0, event_analytics_missing: 0, event_analytics_failed: 0,
-          event_cohort_complete: 0, event_cohort_partial: 0, event_cohort_discovering: 0, event_cohort_missing: 0,
-          team_snapshot_complete: 0, team_snapshot_partial: 0, team_snapshot_missing: 0, team_snapshot_failed: 0,
-          event_resources_incomplete: 0, team_resources_incomplete: 0, read_errors: 0,
-        };
-        for (const item of directory.events) {
-          if (!isValidEventLifecycleInput(item)) {
-            counts.events_invalid_dates += 1;
-            continue;
-          }
-          const lifecycle = lifecycleFor(item, now).lifecycle;
-          if (lifecycle === "completed" || lifecycle === "expired") counts.events_happened += 1;
-          else if (lifecycle === "active") counts.events_active += 1;
-          else if (lifecycle === "upcoming") counts.events_upcoming += 1;
-        }
-        const allItemsKey = itemsPrefix + "all.json";
-        await createDiscoveryServiceClient(this.env).put(allItemsKey, JSON.stringify(items));
-        const record: CoverageAuditRecord = {
-          year, workflow_id: workflowId, status: "running", started_at: startedAt, updated_at: now,
-          cursor: 0, total: items.length, event_discovery_updated_at: directory.eventUpdatedAt,
-          team_discovery_updated_at: directory.teamUpdatedAt, items_prefix: itemsPrefix, counts, error: null,
-        };
-        await createDiscoveryServiceClient(this.env).put(auditKey, JSON.stringify(record));
-        return { total: items.length, chunkCount: Math.ceil(items.length / 100), counts, itemsPrefix, record };
+        return { workflow_id: auditId, status: "failed", error: detail };
       });
+    }
 
-      for (let firstChunk = 0; firstChunk < prepared.chunkCount; firstChunk += 10) {
-        const endChunk = Math.min(prepared.chunkCount, firstChunk + 10);
-        await step.do(`write-coverage-audit-items-${firstChunk}`, async () => {
-          const allItems = await readJson<CoverageAuditItem[]>(createDiscoveryServiceClient(this.env), prepared.itemsPrefix + "all.json");
-          if (!allItems || allItems.length !== prepared.total) throw new Error("Coverage audit item manifest is missing or incomplete");
-          for (let chunk = firstChunk; chunk < endChunk; chunk += 1) {
-            await createDiscoveryServiceClient(this.env).put(
-              prepared.itemsPrefix + `${chunk}.json`,
-              JSON.stringify(allItems.slice(chunk * 100, (chunk + 1) * 100)),
-            );
+    try {
+      if (!event.payload?.auditId) {
+        const firstChildId = `coverage-audit-${year}-${auditId}-000000`;
+        const startedAt = await step.do("record-coverage-audit-start-time", async () => Date.now());
+        const prepared = await step.do("prepare-coverage-audit", async () => {
+          const directory = await readPublishedSeason(store, year);
+          if (!directory) throw new Error("Complete event and paginated team discovery is required before starting the coverage audit");
+          const now = Date.now();
+          const runtimeEvents = new Set(await listRuntimeRegistry(store, "event"));
+          const runtimeTeams = new Set(await listRuntimeRegistry(store, "team"));
+          const items: CoverageAuditItem[] = [
+            ...directory.events
+              .filter((item) => {
+                const lifecycle = lifecycleFor(item, now).lifecycle;
+                return isValidEventLifecycleInput(item) && lifecycle !== "expired" &&
+                  typeof item.key === "string" && /^[a-zA-Z0-9_-]+$/.test(item.key);
+              })
+              .map((item) => ({ kind: "event" as const, key: item.key, registered: runtimeEvents.has(item.key) })),
+            ...directory.teamKeys.map((key) => ({ kind: "team" as const, key, registered: runtimeTeams.has(key) })),
+          ];
+          const counts: CoverageAuditCounts = {
+            events_total: directory.events.length, events_happened: 0, events_active: 0, events_upcoming: 0, events_invalid_dates: 0,
+            teams_total: directory.teamKeys.length, team_pages: directory.teamPageCount,
+            event_runtime_missing: 0, team_runtime_missing: 0,
+            event_state_complete: 0, event_state_partial: 0, event_state_stale: 0, event_state_missing: 0, event_state_failed: 0,
+            event_analytics_succeeded: 0, event_analytics_partial: 0, event_analytics_stale: 0, event_analytics_waiting: 0, event_analytics_missing: 0, event_analytics_failed: 0,
+            event_cohort_complete: 0, event_cohort_partial: 0, event_cohort_discovering: 0, event_cohort_missing: 0,
+            team_snapshot_complete: 0, team_snapshot_partial: 0, team_snapshot_missing: 0, team_snapshot_failed: 0,
+            event_resources_incomplete: 0, team_resources_incomplete: 0,
+            event_baseline_incomplete: 0, team_baseline_incomplete: 0,
+            event_baseline_stale: 0, team_baseline_stale: 0, read_errors: 0,
+          };
+          for (const item of directory.events) {
+            if (!isValidEventLifecycleInput(item)) { counts.events_invalid_dates += 1; continue; }
+            const lifecycle = lifecycleFor(item, now).lifecycle;
+            if (lifecycle === "completed" || lifecycle === "expired") counts.events_happened += 1;
+            else if (lifecycle === "active") counts.events_active += 1;
+            else if (lifecycle === "upcoming") counts.events_upcoming += 1;
           }
-          return { chunks_written: endChunk - firstChunk };
+          await store.put(itemsKey, JSON.stringify(items));
+          const record: CoverageAuditRecord = {
+            year, workflow_id: auditId, active_workflow_id: firstChildId, status: "running", started_at: startedAt, updated_at: now,
+            cursor: 0, total: items.length, event_discovery_updated_at: directory.eventUpdatedAt,
+            team_discovery_updated_at: directory.teamUpdatedAt, items_prefix: `admin/coverage-audit-items/${year}/${auditId}/`,
+            counts, error: null,
+          };
+          await store.put(auditKey, JSON.stringify(record));
+          return { total: items.length, record };
         });
-      }
-
-      let cursor = 0;
-      let counts = prepared.counts;
-      while (cursor < prepared.total) {
-        const batchResult = await step.do(`audit-runtime-batch-${cursor}`, {
-          retries: { limit: 2, delay: "10 seconds", backoff: "exponential" },
-        }, async () => {
-          const chunkIndex = Math.floor(cursor / 100);
-          const chunk = await readJson<CoverageAuditItem[]>(createDiscoveryServiceClient(this.env), prepared.itemsPrefix + `${chunkIndex}.json`);
-          if (!chunk) throw new Error(`Coverage audit item chunk ${chunkIndex} is missing`);
-          const batch = chunk.slice(cursor % 100, cursor % 100 + 5);
-          const nextCounts = { ...counts };
-          for (const item of batch) {
-            const missing = () => {
-              if (item.kind === "event") {
-                nextCounts.event_runtime_missing += 1;
-                nextCounts.event_state_missing += 1;
-                nextCounts.event_analytics_missing += 1;
-                nextCounts.event_cohort_missing += 1;
-              } else {
-                nextCounts.team_runtime_missing += 1;
-                nextCounts.team_snapshot_missing += 1;
-              }
-            };
-            if (!item.registered) { missing(); continue; }
-            try {
-              const response = await dispatchRuntime(
-                this.env, item.kind, item.key, "state", {}, year,
-              );
-              if (response.status === 401 || response.status === 403 || response.status === 503) {
-                throw new Error(`Runtime state boundary returned HTTP ${response.status}`);
-              }
-              if (response.status === 429 || response.status >= 500) {
-                nextCounts.read_errors += 1;
-                missing();
-                continue;
-              }
-              if (!response.ok) { missing(); continue; }
-              const state = await response.json() as {
-                endpoints?: Record<string, { lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }> |
-                  Array<{ lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }>;
-                analytics?: { status?: string; cohort_status?: string | null };
-                event_state?: { status?: string; generated_at?: number | null; source_revision?: number | null };
-              };
-              const endpointStates = Array.isArray(state.endpoints) ? state.endpoints : Object.values(state.endpoints ?? {});
-              const acquiredResources = endpointStates.filter((resource) =>
-                resource.lastFetchedAt != null || resource.last_fetched_at != null ||
-                resource.lastWebhookAt != null || resource.last_webhook_at != null).length;
-              const incompleteResources = endpointStates.filter((resource) =>
-                resource.status === "failed" || resource.status === "unavailable" || resource.status === "stale" ||
-                ((resource.expiresAt ?? resource.expires_at) != null &&
-                  (resource.expiresAt ?? resource.expires_at)! < Date.now())).length;
-              if (item.kind === "event") {
-                if (acquiredResources < 13 || incompleteResources > 0) nextCounts.event_resources_incomplete += 1;
-                const eventStateStatus = state.event_state?.status ?? "missing";
-                if (eventStateStatus === "complete") nextCounts.event_state_complete += 1;
-                else if (eventStateStatus === "partial") nextCounts.event_state_partial += 1;
-                else if (eventStateStatus === "stale") nextCounts.event_state_stale += 1;
-                else if (eventStateStatus === "failed") nextCounts.event_state_failed += 1;
-                else nextCounts.event_state_missing += 1;
-                const analyticsStatus = state.analytics?.status ?? "missing";
-                if (analyticsStatus === "succeeded") nextCounts.event_analytics_succeeded += 1;
-                else if (analyticsStatus === "partial") nextCounts.event_analytics_partial += 1;
-                else if (analyticsStatus === "stale") nextCounts.event_analytics_stale += 1;
-                else if (analyticsStatus === "waiting-for-cohort") nextCounts.event_analytics_waiting += 1;
-                else if (analyticsStatus === "failed") nextCounts.event_analytics_failed += 1;
-                else nextCounts.event_analytics_missing += 1;
-                const cohortStatus = state.analytics?.cohort_status ??
-                  (analyticsStatus === "waiting-for-cohort" ? "discovering" : "missing");
-                if (cohortStatus === "complete") nextCounts.event_cohort_complete += 1;
-                else if (cohortStatus === "partial") nextCounts.event_cohort_partial += 1;
-                else if (cohortStatus === "discovering") nextCounts.event_cohort_discovering += 1;
-                else nextCounts.event_cohort_missing += 1;
-              } else {
-                if (acquiredResources >= 7 && incompleteResources === 0) nextCounts.team_snapshot_complete += 1;
-                else if (acquiredResources > 0) nextCounts.team_snapshot_partial += 1;
-                else nextCounts.team_snapshot_failed += 1;
-                if (acquiredResources < 7 || incompleteResources > 0) nextCounts.team_resources_incomplete += 1;
-              }
-            } catch (error) {
-              if (String(error).includes("Runtime state boundary returned HTTP")) throw error;
-              nextCounts.read_errors += 1;
-              missing();
+        await step.do("dispatch-first-coverage-audit-batch", async () => {
+          try {
+            await this.env.COVERAGE_AUDIT.create({
+              id: firstChildId, params: { year, auditId, cursor: 0 },
+            });
+          } catch (error) {
+            const existing = await this.env.COVERAGE_AUDIT.get(firstChildId).catch(() => null);
+            if (!existing) throw error;
+            const status = await existing.status();
+            if (status.status === "errored" || status.status === "terminated") {
+              throw new Error("First coverage audit batch is terminal: " + firstChildId);
             }
           }
-          const nextCursor = cursor + batch.length;
-          const record: CoverageAuditRecord = {
-            ...prepared.record, cursor: nextCursor, counts: nextCounts,
-            status: "running", updated_at: Date.now(),
-          };
-          await createDiscoveryServiceClient(this.env).put(auditKey, JSON.stringify(record));
-          return { cursor: nextCursor, counts: nextCounts };
+          return { workflow_id: firstChildId };
         });
-        cursor = batchResult.cursor;
-        counts = batchResult.counts;
+        return { year, workflow_id: auditId, status: "running", total: prepared.total, dispatched: firstChildId };
+      }
+
+      await step.do("record-active-coverage-audit-batch", async () => {
+        const current = await readJson<CoverageAuditRecord>(store, auditKey);
+        if (current?.workflow_id === auditId && current.status === "running" && current.active_workflow_id !== workflowId) {
+          await store.put(auditKey, JSON.stringify({
+            ...current, active_workflow_id: workflowId, updated_at: Date.now(),
+          }));
+        }
+        return { active_workflow_id: workflowId };
+      });
+
+      const result = await step.do(`audit-runtime-batch-${cursor}`, {
+        retries: { limit: 2, delay: "10 seconds", backoff: "exponential" },
+      }, async () => {
+        const record = await readJson<CoverageAuditRecord>(store, auditKey);
+        if (!record || record.workflow_id !== auditId) throw new Error("Coverage audit record is missing or belongs to another run");
+        const items = await readJson<CoverageAuditItem[]>(store, itemsKey);
+        if (!items || items.length !== record.total) throw new Error("Coverage audit item manifest is missing or incomplete");
+        if (cursor !== record.cursor) {
+          // A duplicate/retried child is harmless: only the durable cursor owns
+          // the next batch. Do not apply the same counters twice.
+          return { cursor: record.cursor, done: record.cursor >= record.total, counts: record.counts };
+        }
+        const batchSize = 20;
+        const batch = items.slice(cursor, cursor + batchSize);
+        const counts = { ...record.counts };
+        const missing = (item: CoverageAuditItem) => {
+          if (item.kind === "event") {
+            counts.event_runtime_missing += 1;
+            counts.event_state_missing += 1;
+            counts.event_analytics_missing += 1;
+            counts.event_cohort_missing += 1;
+            counts.event_baseline_incomplete += 1;
+            counts.event_resources_incomplete += 1;
+          } else {
+            counts.team_runtime_missing += 1;
+            counts.team_snapshot_missing += 1;
+            counts.team_baseline_incomplete += 1;
+            counts.team_resources_incomplete += 1;
+          }
+        };
+        for (const item of batch) {
+          if (!item.registered) { missing(item); continue; }
+          try {
+            const response = await dispatchRuntime(this.env, item.kind, item.key, "state", {}, year);
+            if (response.status === 401 || response.status === 403 || response.status === 503) {
+              throw new Error(`Runtime state boundary returned HTTP ${response.status}`);
+            }
+            if (response.status === 429 || response.status >= 500) {
+              counts.read_errors += 1; missing(item); continue;
+            }
+            if (!response.ok) { missing(item); continue; }
+            const state = await response.json() as {
+              endpoints?: Record<string, { lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }> |
+                Array<{ lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string }>;
+              resources?: Array<{ endpoint?: string; status?: string; last_fetched_at?: number | null; last_webhook_at?: number | null; expires_at?: number | null }>;
+              analytics?: { status?: string; cohort_status?: string | null };
+              event_state?: { status?: string; generated_at?: number | null; source_revision?: number | null };
+            };
+            // /state exposes the exact expected resource set for this runtime and
+            // season. Use it for coverage so old endpoint records from other
+            // seasons cannot make a current TeamRuntime look fully hydrated.
+            const resourceRecords = state.resources ?? [];
+            const acquired = resourceRecords.filter((resource) =>
+              resource.last_fetched_at != null || resource.last_webhook_at != null);
+            const incomplete = resourceRecords.filter((resource) =>
+              resource.status === "failed" || resource.status === "unavailable" ||
+              (resource.expires_at != null && resource.expires_at < Date.now()));
+            if (item.kind === "event") {
+              // Baseline EventState requires only the event and its participant roster.
+              // Other TBA/Statbotics resources are lifecycle-driven hydration.
+              const baseline = resourceRecords.filter((resource) =>
+                resource.endpoint === `/event/${item.key}` || resource.endpoint === `/event/${item.key}/teams`);
+              const baselineIncomplete = baseline.length !== 2 || baseline.some((resource) =>
+                resource.last_fetched_at == null && resource.last_webhook_at == null &&
+                resource.status !== "unavailable");
+              const baselineStale = baseline.some((resource) =>
+                resource.status === "failed" || resource.status === "stale" ||
+                (resource.expires_at != null && resource.expires_at < Date.now()));
+              if (baselineIncomplete) counts.event_baseline_incomplete += 1;
+              if (baselineStale) counts.event_baseline_stale += 1;
+              if (acquired.length < 13 || incomplete.length > 0) counts.event_resources_incomplete += 1;
+              const stateStatus = state.event_state?.status ?? "missing";
+              if (stateStatus === "complete" || stateStatus === "available") counts.event_state_complete += 1;
+              else if (stateStatus === "partial") counts.event_state_partial += 1;
+              else if (stateStatus === "stale") counts.event_state_stale += 1;
+              else if (stateStatus === "failed") counts.event_state_failed += 1;
+              else counts.event_state_missing += 1;
+              const analyticsStatus = state.analytics?.status ?? "missing";
+              if (analyticsStatus === "succeeded") counts.event_analytics_succeeded += 1;
+              else if (analyticsStatus === "partial") counts.event_analytics_partial += 1;
+              else if (analyticsStatus === "stale") counts.event_analytics_stale += 1;
+              else if (analyticsStatus === "waiting-for-cohort") counts.event_analytics_waiting += 1;
+              else if (analyticsStatus === "failed") counts.event_analytics_failed += 1;
+              else counts.event_analytics_missing += 1;
+              const cohortStatus = state.analytics?.cohort_status ??
+                (analyticsStatus === "waiting-for-cohort" ? "discovering" : "missing");
+              if (cohortStatus === "complete") counts.event_cohort_complete += 1;
+              else if (cohortStatus === "partial") counts.event_cohort_partial += 1;
+              else if (cohortStatus === "discovering") counts.event_cohort_discovering += 1;
+              else counts.event_cohort_missing += 1;
+            } else {
+              // TeamRuntime baseline requires TBA team + team events. Additional
+              // snapshot resources are optional enrichment, not baseline failure.
+              const baseline = resourceRecords.filter((resource) =>
+                resource.endpoint === `/team/${item.key}` ||
+                resource.endpoint === `/team/${item.key}/events/${year}`);
+              const baselineIncomplete = baseline.length !== 2 || baseline.some((resource) =>
+                resource.last_fetched_at == null && resource.last_webhook_at == null &&
+                resource.status !== "unavailable");
+              const baselineStale = baseline.some((resource) =>
+                resource.status === "failed" || resource.status === "stale" ||
+                (resource.expires_at != null && resource.expires_at < Date.now()));
+              if (baselineIncomplete) counts.team_baseline_incomplete += 1;
+              if (baselineStale) counts.team_baseline_stale += 1;
+              if (acquired.length >= 7 && incomplete.length === 0) counts.team_snapshot_complete += 1;
+              else if (acquired.length > 0) counts.team_snapshot_partial += 1;
+              else counts.team_snapshot_failed += 1;
+              if (acquired.length < 7 || incomplete.length > 0) counts.team_resources_incomplete += 1;
+            }
+          } catch (error) {
+            if (String(error).includes("Runtime state boundary returned HTTP")) throw error;
+            counts.read_errors += 1; missing(item);
+          }
+        }
+        const nextCursor = cursor + batch.length;
+        const nextRecord: CoverageAuditRecord = {
+          ...record, cursor: nextCursor, counts, status: "running", updated_at: Date.now(),
+        };
+        await store.put(auditKey, JSON.stringify(nextRecord));
+        return { cursor: nextCursor, done: nextCursor >= record.total, counts };
+      });
+
+      if (!result.done) {
+        const nextChildId = `coverage-audit-${year}-${auditId}-${String(result.cursor).padStart(6, "0")}`;
+        await step.do("dispatch-next-coverage-audit-batch", async () => {
+          try {
+            await this.env.COVERAGE_AUDIT.create({
+              id: nextChildId, params: { year, auditId, cursor: result.cursor },
+            });
+          } catch (error) {
+            const existing = await this.env.COVERAGE_AUDIT.get(nextChildId).catch(() => null);
+            if (!existing) throw error;
+            const status = await existing.status();
+            if (status.status === "errored" || status.status === "terminated") {
+              throw new Error("Next coverage audit batch is terminal: " + nextChildId);
+            }
+          }
+          const current = await readJson<CoverageAuditRecord>(store, auditKey);
+          if (current?.workflow_id === auditId && current.status === "running" && current.active_workflow_id !== nextChildId) {
+            await store.put(auditKey, JSON.stringify({
+              ...current, active_workflow_id: nextChildId, updated_at: Date.now(),
+            }));
+          }
+          return { workflow_id: nextChildId };
+        });
+        return { year, workflow_id: auditId, active_workflow_id: nextChildId, cursor: result.cursor, status: "running", next: nextChildId };
       }
 
       const completed = await step.do("complete-coverage-audit", async () => {
-        const current = await readPublishedSeason(createDiscoveryServiceClient(this.env), year);
+        const record = await readJson<CoverageAuditRecord>(store, auditKey);
+        if (!record || record.workflow_id !== auditId) throw new Error("Coverage audit record disappeared before completion");
+        const current = await readPublishedSeason(store, year);
         const stale = !current ||
-          current.eventUpdatedAt !== prepared.record.event_discovery_updated_at ||
-          current.teamUpdatedAt !== prepared.record.team_discovery_updated_at;
-        const record: CoverageAuditRecord = {
-          ...prepared.record, cursor, counts, status: stale ? "stale" : "completed",
-          updated_at: Date.now(), error: null,
+          current.eventUpdatedAt !== record.event_discovery_updated_at ||
+          current.teamUpdatedAt !== record.team_discovery_updated_at;
+        const finalRecord: CoverageAuditRecord = {
+          ...record, status: stale ? "stale" : "completed", active_workflow_id: null, updated_at: Date.now(), error: null,
         };
-        await createDiscoveryServiceClient(this.env).put(auditKey, JSON.stringify(record));
-        return record;
+        await store.put(auditKey, JSON.stringify(finalRecord));
+        return finalRecord;
       });
       return { ...completed };
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      await step.do("record-coverage-audit-failure", async () => {
-        const current = await readJson<CoverageAuditRecord>(createDiscoveryServiceClient(this.env), auditKey);
-        if (current) await createDiscoveryServiceClient(this.env).put(auditKey, JSON.stringify({
-          ...current, status: "failed", error: detail.slice(0, 500), updated_at: Date.now(),
-        }));
-        return { status: "failed", error: detail };
-      });
+      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      const failureWorkflowId = `coverage-audit-${year}-${auditId}-failure-${String(cursor).padStart(6, "0")}`;
+      try {
+        await this.env.COVERAGE_AUDIT.create({
+          id: failureWorkflowId,
+          params: { year, auditId, action: "record-failure", error: detail },
+        });
+      } catch {
+        // A deterministic failure child may already exist after a replay.
+        // The audit record remains inspectable if the child has already run.
+      }
       throw error;
     }
   }
@@ -617,7 +714,11 @@ export default {
       const operationValues = ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"] as const;
       const body: unknown = request.method === "POST" ? await request.json().catch(() => null) : null;
       const value = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-      const operation = String(request.method === "GET" ? url.searchParams.get("operation") : value.operation) as RuntimeAdminParameters["operation"];
+      const operation = String(request.method === "GET" ? url.searchParams.get("operation") : value.operation) as AdministrativeWorkflowParameters["operation"];
+      const workflowBinding = operation === "team-seed" ? env.TEAM_SEED_WORKFLOW
+        : operation === "event-team-seed" ? env.EVENT_TEAM_SEED_WORKFLOW
+        : operation === "team-season-analytics" ? env.TEAM_SEASON_ANALYTICS_WORKFLOW
+        : env.SEASON_INGEST_WORKFLOW;
       if (!operationValues.includes(operation as typeof operationValues[number])) return Response.json({ error: "Invalid runtime job operation" }, { status: 400 });
       const year = Number(request.method === "GET" ? url.searchParams.get("year") : value.year);
       if (!Number.isInteger(year) || year < 1992 || year > 2200) return Response.json({ error: "Invalid season year" }, { status: 400 });
@@ -633,7 +734,7 @@ export default {
         const record = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         if (!record) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         let workflowStatus: string | null = null;
-        try { workflowStatus = (await (await env.RUNTIME_ADMIN.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
+        try { workflowStatus = (await (await workflowBinding.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
         const mappedStatus = workflowStatus === "paused" ? "paused"
           : workflowStatus === "terminated" ? "cancelled"
           : workflowStatus === "errored" ? "failed"
@@ -647,7 +748,7 @@ export default {
       if (!["start", "pause", "resume", "cancel", "preview"].includes(action)) return Response.json({ error: "Invalid runtime job action" }, { status: 400 });
       if (action === "resume" && pointer) {
         const prior = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
-        const priorStatus = await env.RUNTIME_ADMIN.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
+        const priorStatus = await workflowBinding.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
         if (prior?.status === "completed_with_errors" && priorStatus?.status === "complete") {
           action = "start";
           retryingPartial = true;
@@ -663,7 +764,7 @@ export default {
       }
       if (action !== "start") {
         if (!pointer) return Response.json({ error: "No runtime job exists" }, { status: 404 });
-        const instance = await env.RUNTIME_ADMIN.get(pointer.workflow_id);
+        const instance = await workflowBinding.get(pointer.workflow_id);
         const status = await instance.status();
         if (action === "pause") {
           if (!["queued", "running", "waiting", "waitingForPause"].includes(status.status)) return Response.json({ error: "Workflow is not active" }, { status: 409 });
@@ -682,7 +783,7 @@ export default {
       }
       if (pointer) {
         try {
-          const status = await (await env.RUNTIME_ADMIN.get(pointer.workflow_id)).status();
+          const status = await (await workflowBinding.get(pointer.workflow_id)).status();
           if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) return Response.json({ error: "A runtime job is already active", workflow_id: pointer.workflow_id }, { status: 409 });
         } catch { /* Previous Workflow instance is no longer available. */ }
       }
@@ -694,8 +795,8 @@ export default {
         );
       }
       const requestedAt = Date.now();
-      const workflowId = `runtime-admin-${operation}-${subject}-${requestedAt}`;
-      const params: RuntimeAdminParameters = { operation, workflowId, year, requestedAt,
+      const workflowId = `admin-${operation}-${subject}-${requestedAt}`;
+      const params: AdministrativeWorkflowParameters = { operation, workflowId, year, requestedAt,
         ...(operation === "team-seed" ? { teamKey } : {}),
         ...(operation === "event-team-seed" || operation === "team-season-analytics" ? { eventKey } : {}) };
       const initial = {
@@ -709,7 +810,7 @@ export default {
       };
       await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(initial));
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
-      try { await env.RUNTIME_ADMIN.create({ id: workflowId, params }); }
+      try { await workflowBinding.create({ id: workflowId, params }); }
       catch (error) {
         const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail: error instanceof Error ? error.message : String(error), at: Date.now() }] };
         await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(failed));
@@ -733,7 +834,8 @@ export default {
       });
       let workflowStatus: string | null = null;
       try {
-        const instance = await env.COVERAGE_AUDIT.get(record.workflow_id);
+        const activeWorkflowId = record.active_workflow_id ?? record.workflow_id;
+        const instance = await env.COVERAGE_AUDIT.get(activeWorkflowId);
         workflowStatus = (await instance.status()).status;
       } catch { workflowStatus = null; }
       const status = workflowStatus === "paused" ? "paused"
@@ -771,7 +873,7 @@ export default {
         }, { status: 409 });
         if (current?.status === "running") {
           try {
-            const existing = await env.COVERAGE_AUDIT.get(current.workflow_id);
+            const existing = await env.COVERAGE_AUDIT.get(current.active_workflow_id ?? current.workflow_id);
             const status = await existing.status();
             if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) {
               return Response.json({ ...current, workflow_status: status.status }, {
@@ -787,9 +889,10 @@ export default {
           );
         }
         try {
-          const instance = await env.COVERAGE_AUDIT.create({ params: { year } });
+          const workflowId = "coverage-audit-" + year + "-" + Date.now();
+          await env.COVERAGE_AUDIT.create({ id: workflowId, params: { year } });
           return Response.json({
-            year, workflow_id: instance.id, status: "queued",
+            year, workflow_id: workflowId, status: "queued",
           }, { status: 202, headers: { "Cache-Control": "no-store" } });
         } catch (error) {
           return Response.json({
@@ -799,7 +902,8 @@ export default {
         }
       }
       if (!current) return Response.json({ error: "No coverage audit exists for this season" }, { status: 404 });
-      const instance = await env.COVERAGE_AUDIT.get(current.workflow_id).catch(() => null);
+      const activeWorkflowId = current.active_workflow_id ?? current.workflow_id;
+      const instance = await env.COVERAGE_AUDIT.get(activeWorkflowId).catch(() => null);
       if (!instance) return Response.json({ error: "Coverage audit Workflow instance is unavailable" }, { status: 404 });
       const status = await instance.status();
       if (action === "pause") {

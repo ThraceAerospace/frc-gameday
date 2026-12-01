@@ -1,6 +1,6 @@
 # FieldView Workflow Operations Runbook
 
-> **Scope:** The environment-neutral `runtime` Worker architecture on `fieldview-architecture-migration`.
+> **Scope:** The environment-neutral `runtime` Worker architecture.
 >
 > **Source of truth:** Workflow registrations and schedules are defined in `workers/fieldview/wrangler.toml`; implementation lives under `workers/fieldview/src/jobs/`. Re-check those files when this runbook and the deployed Worker disagree.
 
@@ -16,14 +16,14 @@ FieldView separates application orchestration from data ownership:
 - **Coverage Audit** measures completeness. It is diagnostic; it does not repair data.
 - **Event Analytics** coordinates derived analytics across EventRuntime and TeamRuntime.
 - **Weekly Event Projection** publishes the current week's event list used by public reads and polling selection.
-- **Runtime Admin** runs explicit operator-requested jobs.
+- **Dedicated administrative Workflows** own explicit operator-requested jobs by responsibility.
 - **Season Status Resolver** maintains the canonical FIRST season pointer used by season-aware operations.
 
 A parent Workflow may only dispatch child Workflows. A parent reporting completion is not proof that every child has completed. Inspect child executions and application-level results before declaring a season ready.
 
 ## 2. Workflow inventory
 
-The Worker registers nine Workflow classes:
+The Worker registers twelve Workflow classes:
 
 | Cloudflare Workflow name | Binding | Class | Purpose |
 |---|---|---|---|
@@ -35,7 +35,10 @@ The Worker registers nine Workflow classes:
 | `weekly-event-projection` | `WEEKLY_EVENT_PROJECTION` | `WeeklyEventProjectionWorkflow` | Refresh the current-week event projection |
 | `polling-coordinator` | `POLLING_COORDINATOR` | `PollingCoordinatorWorkflow` | Select due work and dispatch runtime refreshes |
 | `event-analytics` | `EVENT_ANALYTICS_WORKFLOW` | `EventAnalyticsWorkflow` | Calculate and publish event analytics |
-| `runtime-admin` | `RUNTIME_ADMIN` | `RuntimeAdminWorkflow` | Run explicit administrative jobs |
+| `team-seed` | `TEAM_SEED_WORKFLOW` | `TeamSeedWorkflow` | Initialize one team and register historical event identities |
+| `event-team-seed` | `EVENT_TEAM_SEED_WORKFLOW` | `EventTeamSeedWorkflow` | Initialize an event and seed its participating teams |
+| `team-season-analytics` | `TEAM_SEASON_ANALYTICS_WORKFLOW` | `TeamSeasonAnalyticsWorkflow` | Rebuild team-season analytics for an event roster |
+| `season-ingest` | `SEASON_INGEST_WORKFLOW` | `SeasonIngestWorkflow` | Dispatch the independent season readiness workflows |
 
 Configured Workflow concurrency limits:
 
@@ -49,7 +52,10 @@ Configured Workflow concurrency limits:
 | Weekly Event Projection | 1 |
 | Polling Coordinator | 1 |
 | Event Analytics | 8 |
-| Runtime Admin | 3 |
+| Team Seed | 1 |
+| Event Team Seed | 1 |
+| Team Season Analytics | 1 |
+| Season Ingest | 1 |
 
 These are Cloudflare Workflow concurrency settings, not promises about the number of provider requests made simultaneously inside every execution. Individual workflows also implement their own batching and concurrency.
 
@@ -61,11 +67,11 @@ The `runtime` Worker has these cron triggers in `wrangler.toml`:
 |---|---|---|
 | `*/5 * * * *` | Every five minutes | Polling Coordinator |
 | `2 4 * * *` | Daily at 04:02 | Polling Coordinator daily run |
-| `0 16 * * 1` | Mondays at 16:00 | Weekly Event Projection |
+| `0 16 * * *` | Daily at 16:00 | Weekly Event Projection |
 
 All times are UTC.
 
-The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path. The weekly trigger invokes Weekly Event Projection.
+The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path. The daily 16:00 trigger refreshes the weekly event projection.
 
 Do not create separate cron triggers for individual EventRuntime or TeamRuntime objects. Polling is centrally coordinated; Durable Object alarm polling is not the operating model.
 
@@ -212,28 +218,26 @@ A null affected-team list means the workflow must consider the full event roster
 
 The workflow has bounded retry handling for retryable failures and revision conflicts. It is normally dispatched by relevant runtime/webhook processing rather than started as routine manual maintenance.
 
-**Run or retry it when:** An event's analytics publication is missing or failed and the source runtime inputs are available. Prefer the supported application admin operation or normal event refresh/webhook path so the correct event key and affected-team semantics are preserved.
+**Run or retry it when:** An event's analytics publication is missing or failed and the source runtime inputs are available. Prefer the supported Team Season Analytics Workflow or normal event refresh/webhook path so the correct event key and affected-team semantics are preserved.
 
 **Verify:** Inspect the analytics execution record, status, retry workflow ID/reason where present, source revisions, published team-result counts, and EventRuntime's resulting analytics publication.
 
-### 4.9 Runtime Admin
+### 4.9 Dedicated administrative Workflows
 
-**Purpose:** Execute explicit, operator-requested administrative jobs. Runtime Admin is a Workflow that supports multiple operation types; it is not a separate Workflow class for every operation.
+Administrative operations are split by responsibility. The Jobs module remains a thin control plane: it validates the request, selects the owning Workflow, and exposes status and lifecycle controls. It does not perform the operation itself.
 
-Supported operation families include:
-
-| Operation | Purpose |
+| Workflow | Purpose |
 |---|---|
-| `season-ingest` | Dispatch season event and team readiness work after discovery directories exist |
-| `team-seed` | Initialize a team and register its historical event identities |
-| `event-team-seed` | Initialize an event, seed its participating teams, and register their historical event identities |
-| `team-season-analytics` | Rebuild team-season analytics for the participating teams associated with an event |
+| Team Seed | Initialize one team and register its historical event identities |
+| Event Team Seed | Initialize one event, seed its participating teams, and register their historical event identities |
+| Team Season Analytics | Rebuild the season analytics cache for the participating teams in a published event roster |
+| Season Ingest | Dispatch the independent event- and team-readiness Workflows after discovery is complete |
 
-The admin interface also exposes job inspection and lifecycle controls where supported by the operation: preview, start, pause, resume, and cancel.
+Each Workflow owns its own batching, checkpoints, retries, progress record, and completion outcome. A successful Season Ingest run means its readiness Workflows were dispatched; it does not mean their child work has completed. Inspect the event- and team-readiness runs separately.
 
-**Use Runtime Admin for deliberate recovery or targeted administrative work.** Do not use it as a replacement for the automatic polling coordinator.
+**Use the narrowest operation that matches the repair.** Do not start a season-wide readiness pass to repair one team or event, and do not use analytics rebuilds to reacquire provider data.
 
-For resumable operations, resume only after inspecting the previous execution and its persisted progress. Do not start duplicate jobs while an equivalent execution is still running.
+The admin interface exposes preview, start, pause, resume, and cancel controls where supported by the owning Workflow.
 
 ## 5. Recommended season bring-up procedure
 
@@ -246,7 +250,7 @@ Use this order for a new season or a full season reinitialization:
 5. **Initialize team runtimes.** Run Team Season Readiness. These readiness workflows can proceed independently once both directories are published.
 6. **Wait for child work.** Inspect child/batch executions; do not infer completion from parent dispatch alone.
 7. **Audit coverage.** Run Coverage Audit after readiness has settled.
-8. **Repair gaps.** Use the relevant readiness or Runtime Admin operation for the identified problem; do not expect the audit to repair anything.
+8. **Repair gaps.** Use the relevant readiness or dedicated administrative Workflow operation for the identified problem; do not expect the audit to repair anything.
 9. **Refresh the weekly projection.** Run Weekly Event Projection if it is missing or stale.
 10. **Return to automatic operation.** Polling Coordinator maintains recurring refreshes.
 11. **Check analytics.** Verify Event Analytics executions and publications for events with usable source data.
@@ -264,11 +268,11 @@ A season is not ready merely because discovery or a parent readiness dispatcher 
 | Team runtime not registered | Run Team Season Readiness and inspect the team's child result |
 | Runtime registered but initial data missing | Inspect that runtime's readiness and provider resource state |
 | Coverage report is stale | Run a new audit after discovery has stopped changing |
-| Coverage shows missing/partial resources | Repair the owning runtime using readiness or an appropriate admin operation, then re-audit |
+| Coverage shows missing/partial resources | Repair the owning runtime using readiness or an appropriate dedicated administrative Workflow, then re-audit |
 | Weekly event list missing or stale | Run Weekly Event Projection; verify `/events/this-week` |
 | Polling run has no dispatches | Check weekly projection, event lifecycle eligibility, due intervals, and runtime readiness; an empty run can be normal |
 | Analytics missing or failed | Inspect Event Analytics execution/retry details and source revisions; verify EventRuntime and TeamRuntime inputs |
-| Admin operation appears stuck | Inspect the Runtime Admin execution and persisted job progress before starting another operation |
+| Admin operation appears stuck | Inspect the dedicated administrative Workflow execution and persisted job progress before starting another operation |
 
 ## 7. Production and Preview safety
 
@@ -302,12 +306,17 @@ The admin frontend is an operator client of the runtime's administrative API. Th
 When updating this runbook, consult these implementation files first:
 
 - `workers/fieldview/wrangler.toml` — Workflow registrations, concurrency limits, cron schedules, and Preview bindings.
-- `workers/fieldview/src/jobs/index.ts` — Season Discovery and Coverage Audit orchestration.
+- `workers/fieldview/src/jobs/index.ts` — Season Discovery, Coverage Audit, and thin administrative Workflow dispatch.
 - `workers/fieldview/src/jobs/season-readiness.ts` — Season Status Resolver and event/team readiness.
 - `workers/fieldview/src/jobs/polling-coordinator.ts` — Polling selection and dispatch.
 - `workers/fieldview/src/jobs/weekly-event-projection.ts` — Weekly projection generation.
 - `workers/fieldview/src/jobs/event-analytics.ts` — Cross-runtime analytics orchestration.
-- `workers/fieldview/src/jobs/runtime-admin.ts` — Administrative operation lifecycle.
+- `workers/fieldview/src/jobs/admin-workflow-base.ts` — Shared administrative Workflow record lifecycle only.
+- `workers/fieldview/src/jobs/team-seed.ts` — Team Seed Workflow.
+- `workers/fieldview/src/jobs/event-team-seed.ts` — Event Team Seed Workflow and participant batching.
+- `workers/fieldview/src/jobs/team-season-analytics.ts` — Team Season Analytics Workflow.
+- `workers/fieldview/src/jobs/season-ingest.ts` — Season Ingest Workflow.
+- `workers/fieldview/src/jobs/admin-workflows.ts` — Export surface for the dedicated administrative Workflows.
 - `workers/fieldview/src/runtime/index.ts` — Runtime administrative routes and scheduled dispatch.
 
 **Maintenance rule:** Update this document whenever Workflow registration, cron schedules, operation inputs, dispatch behavior, or administrative lifecycle semantics change.
