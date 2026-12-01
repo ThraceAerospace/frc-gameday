@@ -10,8 +10,8 @@ This runbook explains what each Cloudflare Workflow does, how the workflows rela
 
 FieldView separates application orchestration from data ownership:
 
-- **Season Discovery** establishes the season's event and team directories.
-- **Event Season Readiness** and **Team Season Readiness** initialize the corresponding runtime objects.
+- **Season Discovery** is the single season-ingestion Workflow. It discovers the event directory, registers and hydrates every event runtime, then discovers the team directory and registers and hydrates every team runtime.
+- **Event Season Readiness** and **Team Season Readiness** remain separate, explicitly triggerable recovery/inspection operations; they are not dispatched by season ingestion.
 - **Polling Coordinator** dispatches recurring refresh work; EventRuntime and TeamRuntime own provider acquisition and their canonical runtime state.
 - **Coverage Audit** measures completeness. It is diagnostic; it does not repair data.
 - **Event Analytics** coordinates derived analytics across EventRuntime and TeamRuntime.
@@ -98,7 +98,7 @@ The record supplies the canonical season pointer and the TBA team-directory pagi
 
 **Purpose:** Discover and publish a season's event and team directories.
 
-Discovery is phased and team-directory acquisition is resumable. The event phase obtains the requested year's event directory, publishes chunked data when needed, and registers EventRuntime identities in batches. The team phase obtains the paginated team directory and records page-level progress so incomplete pages can be retried.
+Discovery is phased and team-directory acquisition is resumable. The event phase obtains the requested year's event directory, publishes chunked data when needed, then sends bounded event batches to the dedicated Queue. The Queue consumer registers each EventRuntime and hydrates all twelve TBA event resources plus the event Statbotics matches resource. The Workflow waits for every event batch to finish before it begins team-directory discovery. The team phase obtains the paginated team directory, then sends bounded team batches to the same Queue consumer. Each TeamRuntime is registered and hydrated with all seven defined TBA, Statbotics, and FRC-Colors resources. Per-entity completion records make retries resumable.
 
 The workflow uses the canonical season record for TBA pagination metadata. The requested discovery year remains an explicit input and does not have to equal the canonical current season.
 
@@ -119,7 +119,7 @@ The workflow uses the canonical season record for TBA pagination metadata. The r
 
 **Purpose:** Register and initialize EventRuntime instances for the discovered events in a season.
 
-The workflow reads the published event directory, checks runtime registration/readiness, and dispatches bounded baseline initialization work for events that need it. It records outcomes for inspection.
+The workflow reads the published event directory, checks runtime registration/readiness, and dispatches bounded baseline initialization work for events that need it. It remains a separate manual recovery operation and is not part of the unified season-ingestion path. It records outcomes for inspection.
 
 **Run it when:**
 - Initializing event runtimes after discovery.
@@ -132,7 +132,7 @@ The workflow reads the published event directory, checks runtime registration/re
 
 **Purpose:** Register and initialize TeamRuntime instances for the season's published team directory.
 
-The workflow checks team runtime registration and readiness, initializes missing baseline resources, and records per-team outcomes.
+The workflow checks team runtime registration and readiness, initializes missing baseline resources, and records per-team outcomes. It remains a separate manual recovery operation and is not part of the unified season-ingestion path.
 
 **Run it when:**
 - Initializing team runtimes after the team directory is complete.
