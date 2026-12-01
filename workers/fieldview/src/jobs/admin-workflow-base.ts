@@ -48,8 +48,15 @@ export abstract class AdministrativeWorkflowBase extends WorkflowEntrypoint<Admi
   protected abstract execute(
     p: AdministrativeWorkflowParameters,
     step: WorkflowStep,
-    update: (patch: Partial<AdministrativeWorkflowRecord>) => Promise<AdministrativeWorkflowRecord | null>,
+    update: AdministrativeWorkflowUpdate,
   ): Promise<AdministrativeWorkflowRecord>;
+
+  protected progressFields(
+    _current: AdministrativeWorkflowRecord,
+    _patch: Partial<AdministrativeWorkflowRecord>,
+  ): Partial<AdministrativeWorkflowRecord> { return {}; }
+
+  protected failureFields(_current: AdministrativeWorkflowRecord): Partial<AdministrativeWorkflowRecord> { return {}; }
 
   protected async runOperation(
     event: WorkflowEvent<AdministrativeWorkflowParameters>,
@@ -80,10 +87,7 @@ export abstract class AdministrativeWorkflowBase extends WorkflowEntrypoint<Admi
       const next = {
         ...current, ...patch,
         ...(patch.phase === undefined ? {} : { stage: patch.phase }),
-        ...(current.operation === "event-team-seed" && patch.processed !== undefined
-          ? { cursor: patch.processed } : {}),
-        ...(current.operation === "team-seed" && patch.processed !== undefined
-          ? { registered_events: patch.processed } : {}),
+        ...this.progressFields(current, patch),
         updated_at: Date.now(),
       };
       await write(createDiscoveryServiceClient(this.env), key, next);
@@ -95,8 +99,7 @@ export abstract class AdministrativeWorkflowBase extends WorkflowEntrypoint<Admi
       if (current.status === "running") {
         const failed = {
         ...current, status: "failed" as const, phase: "failed", stage: "failed", updated_at: Date.now(),
-        ...(current.operation === "event-team-seed"
-          ? { failed_teams: Math.max(0, current.total - (current.seeded_teams ?? 0)) } : {}),
+        ...this.failureFields(current),
         errors: [...current.errors, { key: p.workflowId, detail: detail.slice(0, 400), at: Date.now() }].slice(-100),
         };
         await write(createDiscoveryServiceClient(this.env), key, failed);
