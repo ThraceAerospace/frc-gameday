@@ -536,7 +536,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
           // the next batch. Do not apply the same counters twice.
           return { cursor: record.cursor, done: record.cursor >= record.total, counts: record.counts };
         }
-        const batchSize = 5;
+        const batchSize = 20;
         const batch = items.slice(cursor, cursor + batchSize);
         const counts = { ...record.counts };
         const missing = (item: CoverageAuditItem) => {
