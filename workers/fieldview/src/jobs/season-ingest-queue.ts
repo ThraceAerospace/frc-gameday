@@ -310,11 +310,20 @@ export async function consumeSeasonIngestQueue(
         continue;
       }
 
-      const failedKeys = failure ? [failure] : [];
-      if (failure) {
-        await store.put(failureKey(payload.year, payload.phase, failure.key), JSON.stringify({
-          year: payload.year, kind: payload.phase, entity_key: failure.key,
-          error: failure.error, attempts: message.attempts, failed_at: Date.now(),
+      const completedSet = new Set(completedKeys);
+      const failedKeys = failure
+        ? payload.keys.filter((key) => !completedSet.has(key)).map((key) => ({
+            key,
+            error: key === failure!.key
+              ? failure!.error
+              : "Not attempted because an earlier entity in this batch exhausted retries",
+          }))
+        : [];
+      for (const item of failedKeys) {
+        await store.put(failureKey(payload.year, payload.phase, item.key), JSON.stringify({
+          year: payload.year, kind: payload.phase, entity_key: item.key,
+          status: item.key === failure?.key ? "failed" : "blocked",
+          error: item.error, attempts: message.attempts, failed_at: Date.now(),
         }));
       }
       const completion: SeasonIngestCompletion = {
