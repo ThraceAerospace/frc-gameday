@@ -23,10 +23,10 @@ test("season ingestion waits for every event hydration batch before discovering 
   assert.ok(dispatch >= 0);
   assert.ok(teamDiscovery > dispatch, "team discovery must start after the event Queue phase resolves");
   assert.match(registration, /phase: "event"/);
-  assert.match(registration, /workflowId: event\\.instanceId/);
-  assert.doesNotMatch(registration, /EVENT_SEASON_READINESS\\.create/);
+  assert.match(registration, /workflowId: event\.instanceId/);
+  assert.doesNotMatch(registration, /EVENT_SEASON_READINESS\.create/);
   assert.match(queue, /waitForEvent<SeasonIngestCompletion>/);
-  assert.match(queue, /event_type: "season-ingest-" \\+ input\\.phase/);
+  assert.match(queue, /event_type: "season-ingest-" \+ input\.phase/);
 });
 
 test("baseline event seeding acquires only TBA Event and event-team roster resources", () => {
@@ -56,14 +56,14 @@ test("season ingestion covers every runtime-owned resource endpoint", () => {
   const eventStart = eventRuntime.indexOf("export function eventResourceEndpoints");
   const eventEnd = eventRuntime.indexOf("/**", eventStart);
   const eventInventory = eventRuntime.slice(eventStart, eventEnd);
-  assert.equal((eventInventory.match(/TBA_ENDPOINTS\\./g) ?? []).length, 12);
-  assert.match(queue, /eventResourceEndpoints\\(key\\)/);
-  assert.match(queue, /STATBOTICS_ENDPOINTS\\.matches/);
+  assert.equal((eventInventory.match(/TBA_ENDPOINTS\./g) ?? []).length, 12);
+  assert.match(queue, /eventResourceEndpoints\(key\)/);
+  assert.match(queue, /STATBOTICS_ENDPOINTS\.matches/);
   const teamStart = teamRuntime.indexOf("export function teamResourceEndpoints");
   const teamEnd = teamRuntime.indexOf("function maxAge", teamStart);
   const teamInventory = teamRuntime.slice(teamStart, teamEnd);
-  assert.equal((teamInventory.match(/\\{ provider:/g) ?? []).length, 7);
-  assert.match(queue, /teamResourceEndpoints\\(key, message\\.year\\)/);
+  assert.equal((teamInventory.match(/\{ provider:/g) ?? []).length, 7);
+  assert.match(queue, /teamResourceEndpoints\(key, message\.year\)/);
   assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState/);
 });
 test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
@@ -96,9 +96,9 @@ test("daily polling coordinator starts the unified season-ingestion Workflow", (
   const dispatch = polling.indexOf('step.do("dispatch-daily-unified-season-ingest"');
   const noEvents = polling.indexOf("if (allThisWeekEvents.length === 0)");
   assert.ok(dispatch >= 0 && noEvents > dispatch);
-  assert.match(polling, /this\\.env\\.SEASON_DISCOVERY!\\.create/);
+  assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
   assert.match(polling, /operation: "discover-season"/);
-  assert.doesNotMatch(polling, /EVENT_SEASON_READINESS!\\.create/);
+  assert.doesNotMatch(polling, /EVENT_SEASON_READINESS!\.create/);
   assert.match(polling, /routine_polling_skipped: true/);
 });
 
