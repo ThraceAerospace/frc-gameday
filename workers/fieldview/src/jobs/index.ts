@@ -246,7 +246,7 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
             const response = await namespace.get(namespace.idFromName(key)).fetch(new Request("https://event-runtime/register", {
               method: "POST",
               headers: {
-                Authorization: "Bearer " + this.RUNTIME_ADMIN_TOKEN,
+                Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
                 "X-FieldView-Event-Key": key,
               },
             }));
@@ -614,7 +614,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ service: "runtime-workflows", status: "ok" });
     if (url.pathname === "/internal/admin/runtime-job" && (request.method === "GET" || request.method === "POST")) {
-      if (!RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const operationValues = ["team-seed", "event-team-seed", "team-season-analytics", "season-ingest"] as const;
@@ -725,8 +725,8 @@ export default {
       return Response.json(initial, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/coverage-audit" && request.method === "GET") {
-      if (!RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const year = Number(url.searchParams.get("year"));
@@ -754,8 +754,8 @@ export default {
       }, { headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/coverage-audit" && request.method === "POST") {
-      if (!RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body: unknown = await request.json().catch(() => null);
@@ -823,8 +823,8 @@ export default {
       });
     }
     if (url.pathname === "/internal/admin/discovery-job" && request.method === "GET") {
-      if (!RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const year = Number(url.searchParams.get("year"));
@@ -847,8 +847,8 @@ export default {
       });
     }
     if (url.pathname === "/internal/admin/discover-year" && request.method === "POST") {
-      if (!RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body: unknown = await request.json().catch(() => null);
@@ -892,7 +892,7 @@ export default {
       return Response.json(job, { status: 202, headers: { "Cache-Control": "no-store" } });
     }
     if (url.pathname === "/internal/admin/workflow-runs" && request.method === "GET") {
-      if (!RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const type = url.searchParams.get("type");
@@ -974,8 +974,8 @@ export default {
 
     if (url.pathname === "/internal/admin/events-this-week/refresh" &&
         (request.method === "GET" || request.method === "POST")) {
-      if (!RUNTIME_ADMIN_TOKEN ||
-          request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN ||
+          request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const workflow = env.WEEKLY_EVENT_PROJECTION;
@@ -1008,7 +1008,7 @@ export default {
 
     if ((url.pathname === "/internal/admin/event-season-readiness" ||
          url.pathname === "/internal/admin/team-season-readiness") && request.method === "POST") {
-      if (!RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) {
+      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
         return Response.json({ error: "Unauthorized" }, { status: 401 });
       }
       const body = await request.json().catch(() => null) as { year?: unknown } | null;
@@ -1059,7 +1059,7 @@ export default {
     }
 
     if (url.pathname === "/internal/admin/season-status-resolver" && request.method === "POST") {
-      if (!RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${RUNTIME_ADMIN_TOKEN}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const scheduledAt = Date.now();
       const id = "season-status-resolver-" + scheduledAt;
       try { await env.SEASON_STATUS_RESOLVER.create({ id, params: { requestedAt: scheduledAt } }); }
