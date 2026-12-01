@@ -128,11 +128,21 @@ async function hydrateEntity(
     results?: Array<{ endpoint?: string; success?: boolean; status?: string; last_error?: string | null }>;
     failed_endpoints?: string[];
   } | null;
-  const failed = (result?.results ?? []).filter((item) =>
+  if (!Array.isArray(result?.results) || result.results.length !== endpoints.length) {
+    throw new Error(`${message.phase} resource hydration for ${key} returned an incomplete result set`);
+  }
+  const receivedEndpoints = new Set(result.results.map((item) => item.endpoint).filter((endpoint): endpoint is string =>
+    typeof endpoint === "string",
+  ));
+  const missingEndpoints = endpoints.filter((endpoint) => !receivedEndpoints.has(endpoint));
+  const failed = result.results.filter((item) =>
     item.success !== true && item.status !== "unavailable",
   );
-  if (!response.ok || failed.length > 0) {
-    const detail = failed.map((item) => item.endpoint + ": " + (item.last_error ?? item.status ?? "failed")).join("; ");
+  if (!response.ok || failed.length > 0 || missingEndpoints.length > 0) {
+    const detail = [
+      ...failed.map((item) => item.endpoint + ": " + (item.last_error ?? item.status ?? "failed")),
+      ...missingEndpoints.map((endpoint) => endpoint + ": missing result"),
+    ].join("; ");
     throw new Error(
       `${message.phase} resource hydration for ${key} returned HTTP ${response.status}` +
       (detail ? `: ${detail.slice(0, 350)}` : ""),
