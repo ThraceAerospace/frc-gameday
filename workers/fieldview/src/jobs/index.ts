@@ -5,17 +5,19 @@ import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
 
 import { isValidEventLifecycleInput, lifecycleFor } from "./calendar.ts";
 import type { TbaEvent } from "./calendar.ts";
-import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow } from "./admin-workflows.ts";
+import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow } from "./admin-workflows.ts";
 import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
+import { consumeSeasonIngestQueue, dispatchAndWaitForSeasonIngestPhase } from "./season-ingest-queue.ts";
+import type { SeasonIngestQueueBatch, SeasonIngestQueueBinding, SeasonIngestQueueEnvironment } from "./season-ingest-queue.ts";
 import type { AdministrativeWorkflowParameters } from "./admin-workflows.ts";
 import { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow } from "./season-readiness.ts";
 import type { SeasonEnvironment } from "./season-readiness.ts";
 export { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow };
-export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow };
+export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow };
 
 interface DiscoveryDocument {
   year: number;
@@ -31,7 +33,7 @@ interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   TEAM_SEED_WORKFLOW: Workflow;
   EVENT_TEAM_SEED_WORKFLOW: Workflow;
   TEAM_SEASON_ANALYTICS_WORKFLOW: Workflow;
-  SEASON_INGEST_WORKFLOW: Workflow;
+  SEASON_INGEST_QUEUE: SeasonIngestQueueBinding;
   POLLING_COORDINATOR?: Workflow;
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
@@ -61,6 +63,10 @@ interface AdminDiscoveryJobRecord {
   team_directory_complete?: boolean;
   team_generation?: number;
   event_baseline_seed_workflow_id?: string;
+  events_hydrated?: number;
+  teams_registered?: number;
+  teams_hydrated?: number;
+  unavailable_resources?: number;
   steps: number;
   error: string | null;
   started_at: number;
@@ -233,72 +239,34 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
       }
 
       if (payload.operation === "register-event-batch") {
-        const kind = "event";
         const keys = (await readJson<DiscoveryDocument>(store, `discovery/events/${season}.json`))?.events.map(item => item.key) ?? [];
-        const valid = [...new Set(keys)].filter(key => /^[a-zA-Z0-9_-]+$/.test(key));
-        const cursor = Math.max(0, Math.floor(payload.cursor ?? 0));
-        const batchSize = 10;
-        const batch = valid.slice(cursor, cursor + batchSize);
-        const namespace = this.env.EVENT_RUNTIME;
-        if (!namespace) throw new Error("event runtime namespace is unavailable");
-        const markerPrefix = "registry/runtime-events/";
-        for (const key of batch) {
-          await step.do("register-event-" + key, async () => {
-            if (await store.get(markerPrefix + key + ".json") !== null) return { alreadyRegistered: true };
-            const response = await namespace.get(namespace.idFromName(key)).fetch(new Request("https://event-runtime/register", {
-              method: "POST",
-              headers: {
-                Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
-                "X-FieldView-Event-Key": key,
-              },
-            }));
-            if (!response.ok) throw new Error("event runtime registration failed for " + key + " with HTTP " + response.status);
-            await store.put(markerPrefix + key + ".json", "{}");
-            return { registered: true };
-          });
-        }
-        const next = cursor + batch.length;
-        if (next < valid.length) {
-          const nextId = jobId + "-event-registration-" + String(next).padStart(4, "0");
-          await child(nextId, "register-event-batch", next);
-          await update("record-event-registration-progress-" + cursor, {
-            stage: "registering_events", events: valid.length,
-          });
-          return { kind, registered: next, total: valid.length, next: nextId };
-        }
-        // Season seeding must publish a baseline EventState for every discovered
-        // event, independent of the current-week projection. The dedicated
-        // EventSeasonReadiness workflow acquires only TBA Event + event teams
-        // into each EventRuntime; full hydration remains week-window driven.
-        const baselineSeedWorkflowId = jobId + "-event-baseline-seed";
-        await step.do("dispatch-event-baseline-seed", async () => {
-          try {
-            await this.env.EVENT_SEASON_READINESS.create({
-              id: baselineSeedWorkflowId,
-              params: { year: season, requestedAt },
-            });
-            return { workflow_id: baselineSeedWorkflowId, dispatched: true };
-          } catch (error) {
-            // Workflow creation is idempotent across a retried final registration
-            // batch. Accept an existing active or completed instance, but surface
-            // a terminal failure rather than silently claiming the seed ran.
-            const existing = await this.env.EVENT_SEASON_READINESS.get(baselineSeedWorkflowId).catch(() => null);
-            if (!existing) throw error;
-            const status = await existing.status();
-            if (status.status === "errored" || status.status === "terminated") {
-              throw new Error("Event baseline seed workflow " + status.status + ": " + baselineSeedWorkflowId);
-            }
-            return { workflow_id: baselineSeedWorkflowId, dispatched: false, existing_status: status.status };
-          }
-        });
-        await update("record-event-registration-complete", {
+        const valid = [...new Set(keys)].filter(key => /^[a-zA-Z0-9_-]+$/.test(key)).sort();
+        if (!valid.length) throw new Error("No valid events were discovered for " + season);
+        const hydration = await dispatchAndWaitForSeasonIngestPhase(
+          this.env as JobsEnvironment & SeasonIngestQueueEnvironment,
+          step,
+          {
+            workflowId: event.instanceId,
+            jobId,
+            year: season,
+            phase: "event",
+            keys: valid,
+            requestedAt,
+          },
+        );
+        await update("record-event-ingestion-complete", {
           stage: "discovering_teams",
-          event_baseline_seed_workflow_id: baselineSeedWorkflowId,
+          events: valid.length,
+          events_hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
         });
         await child(jobId + "-team-directory", "discover-team-directory");
         return {
-          kind, registered: valid.length, next: "discover-team-directory",
-          event_baseline_seed_workflow_id: baselineSeedWorkflowId,
+          kind: "event",
+          registered: valid.length,
+          hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
+          next: "discover-team-directory",
         };
       }
 
@@ -373,16 +341,34 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
           }
         }
         if (teamKeys.length === 0) throw new Error("TBA returned an empty team directory");
-        // Team directory publication is discovery only. TeamRuntime identities
-        // are registered lazily from active EventRuntime rosters, or by the
-        // separately triggerable baseline team-seed workflow.
-        await update("record-team-directory-complete", {
-          stage: "complete", status: "completed", teams: teamKeys.length, team_pages: expectedPages,
-          expected_team_pages: expectedPages, failed_team_pages: [], warnings,
-          team_directory_complete: true, team_generation: generation,
+        // The team phase starts only after every event batch has reported
+        // successful registration and full available-resource hydration.
+        const hydration = await dispatchAndWaitForSeasonIngestPhase(
+          this.env as JobsEnvironment & SeasonIngestQueueEnvironment,
+          step,
+          {
+            workflowId: event.instanceId,
+            jobId,
+            year: season,
+            phase: "team",
+            keys: teamKeys,
+            requestedAt,
+          },
+        );
+        await update("record-team-ingestion-complete", {
+          stage: "complete", status: "completed", teams: teamKeys.length,
+          teams_registered: teamKeys.length, teams_hydrated: hydration.completed,
+          team_pages: expectedPages, expected_team_pages: expectedPages,
+          failed_team_pages: [], warnings, team_directory_complete: true,
+          team_generation: generation,
+          unavailable_resources: (job?.unavailable_resources ?? 0) + hydration.unavailable,
         });
-        return { year: season, stage: "complete", status: "completed", teams: teamKeys.length,
-          team_runtimes_registered: 0 };
+        return {
+          year: season, stage: "complete", status: "completed",
+          teams: teamKeys.length, team_runtimes_registered: teamKeys.length,
+          teams_hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
+        };
       }
 
       throw new Error("Unsupported season discovery operation: " + String(payload.operation));
@@ -1164,6 +1150,9 @@ export default {
       return Response.json({ workflow_id: id, scheduled_at: scheduledAt, status: "queued" }, { status: 202 });
     }
     return Response.json({ error: "Not found" }, { status: 404 });
+  },
+  async queue(batch: SeasonIngestQueueBatch, env: JobsEnvironment): Promise<void> {
+    await consumeSeasonIngestQueue(batch, env as JobsEnvironment & SeasonIngestQueueEnvironment);
   },
 
 };
