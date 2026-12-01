@@ -119,9 +119,12 @@ async function hydrateEntity(
     if (!registered.ok) {
       throw new Error(`TeamRuntime registration for ${key} returned HTTP ${registered.status}`);
     }
-    await store.put("registry/runtime-teams/" + key + ".json", JSON.stringify({
-      year: message.year, registered_at: Date.now(), source: "season-ingest",
-    }));
+    const registryKey = "registry/runtime-teams/" + key + ".json";
+    if (await store.get(registryKey) === null) {
+      await store.put(registryKey, JSON.stringify({
+        year: message.year, registered_at: Date.now(), source: "season-ingest",
+      }));
+    }
   }
 
   const endpoints = message.phase === "event"
@@ -165,9 +168,12 @@ async function hydrateEntity(
     resource_count: endpoints.length, hydrated_at: Date.now(),
     unavailable_resources: unavailableResources,
   }));
-  await store.put(failureKey(message.year, message.phase, key), JSON.stringify({
-    year: message.year, kind: message.phase, entity_key: key, status: "recovered", recovered_at: Date.now(),
-  }));
+  const previousFailure = await store.get(failureKey(message.year, message.phase, key));
+  if (previousFailure !== null) {
+    await store.put(failureKey(message.year, message.phase, key), JSON.stringify({
+      year: message.year, kind: message.phase, entity_key: key, status: "recovered", recovered_at: Date.now(),
+    }));
+  }
   return unavailableResources.length;
 }
 
