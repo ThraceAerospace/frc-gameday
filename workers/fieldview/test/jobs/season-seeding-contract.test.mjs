@@ -92,8 +92,8 @@ test("daily polling starts unified season ingestion even when the current week h
   const noEvents = polling.indexOf("if (allThisWeekEvents.length === 0)");
   assert.ok(dispatch >= 0 && noEvents > dispatch,
     "daily season ingestion must be considered before the no-current-week-events early return");
-  assert.match(polling, /status === "already_completed"/);
-  assert.match(polling, /status === "already_running"/);
+  assert.match(polling, /status: "already_completed"/);
+  assert.match(polling, /status: "already_running"/);
 });
 
 test("event and team baseline readiness workflows retain bounded parallel batches", () => {
