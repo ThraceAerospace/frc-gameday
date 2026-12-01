@@ -220,6 +220,59 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     const pollTeams = event.payload?.pollTeams === true;
     const store = () => createDiscoveryServiceClient(this.env);
 
+    const seasonForIngest = pollTeams
+      ? await step.do("load-current-season-for-season-ingest", async () => {
+          const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
+          if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
+            throw new Error("The authoritative TBA current-season discovery record is unavailable");
+          }
+          return current;
+        })
+      : null;
+
+    // The daily automation invokes the same season-ingestion Workflow as the
+    // administrator endpoint. It does not dispatch a separate readiness path.
+    let eventBaselineDispatch: Record<string, unknown> | null = null;
+    if (pollTeams && seasonForIngest && this.env.SEASON_DISCOVERY) {
+      eventBaselineDispatch = await step.do("dispatch-daily-unified-season-ingest", async () => {
+        const jobKey = `admin/discovery-jobs/${seasonForIngest.year}.json`;
+        const current = await readJson<{
+          workflow_id?: string; status?: string; started_at?: number;
+        }>(store(), jobKey);
+        if (current?.status === "completed") {
+          return { year: seasonForIngest.year, status: "already_completed", workflow_id: current.workflow_id ?? null };
+        }
+        if (current?.status === "running" && current.workflow_id) {
+          const active = await this.env.SEASON_DISCOVERY!.get(current.workflow_id).catch(() => null);
+          const status = active ? await active.status().then((value) => value.status).catch(() => null) : null;
+          if (status && ["queued", "running", "waiting", "waitingForPause", "paused"].includes(status)) {
+            return { year: seasonForIngest.year, status: "already_running", workflow_id: current.workflow_id, workflow_status: status };
+          }
+        }
+        const workflowId = "season-ingest-auto-" + seasonForIngest.year + "-" + scheduledAt;
+        const job = {
+          year: seasonForIngest.year, mode: "year", workflow_id: workflowId,
+          status: "running", stage: "queued", events: 0, teams: 0, team_pages: 0,
+          steps: 0, error: null, started_at: scheduledAt, updated_at: scheduledAt,
+        };
+        await store().put(jobKey, JSON.stringify(job));
+        await store().put(`admin/runtime-job-index/season-ingest/${seasonForIngest.year}.json`, JSON.stringify({ workflow_id: workflowId }));
+        try {
+          await this.env.SEASON_DISCOVERY!.create({
+            id: workflowId,
+            params: { operation: "discover-season", year: seasonForIngest.year, requestedAt: scheduledAt, jobId: workflowId },
+          });
+          return { year: seasonForIngest.year, workflow_id: workflowId, status: "dispatched" };
+        } catch (error) {
+          await store().put(jobKey, JSON.stringify({
+            ...job, status: "failed", stage: "failed", updated_at: Date.now(),
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          }));
+          throw error;
+        }
+      });
+    }
+
     const discovery = await step.do("load-current-season-and-week-projection", async () => {
       const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
       if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
@@ -244,48 +297,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       item && typeof item.key === "string" && item.key.startsWith(String(discovery.year)));
     const allThisWeekEvents = selectThisWeekEvents(projectionEvents, scheduledAt);
 
-    // The daily automation invokes the same season-ingestion Workflow as the
-    // administrator endpoint. It does not dispatch a separate readiness path.
-    let eventBaselineDispatch: Record<string, unknown> | null = null;
-    if (pollTeams && this.env.SEASON_DISCOVERY) {
-      eventBaselineDispatch = await step.do("dispatch-daily-unified-season-ingest", async () => {
-        const jobKey = `admin/discovery-jobs/${discovery.year}.json`;
-        const current = await readJson<{
-          workflow_id?: string; status?: string; started_at?: number;
-        }>(store(), jobKey);
-        if (current?.status === "completed") {
-          return { year: discovery.year, status: "already_completed", workflow_id: current.workflow_id ?? null };
-        }
-        if (current?.status === "running" && current.workflow_id) {
-          const active = await this.env.SEASON_DISCOVERY!.get(current.workflow_id).catch(() => null);
-          const status = active ? await active.status().then((value) => value.status).catch(() => null) : null;
-          if (status && ["queued", "running", "waiting", "waitingForPause", "paused"].includes(status)) {
-            return { year: discovery.year, status: "already_running", workflow_id: current.workflow_id, workflow_status: status };
-          }
-        }
-        const workflowId = "season-ingest-auto-" + discovery.year + "-" + scheduledAt;
-        const job = {
-          year: discovery.year, mode: "year", workflow_id: workflowId,
-          status: "running", stage: "queued", events: 0, teams: 0, team_pages: 0,
-          steps: 0, error: null, started_at: scheduledAt, updated_at: scheduledAt,
-        };
-        await store().put(jobKey, JSON.stringify(job));
-        await store().put(`admin/runtime-job-index/season-ingest/${discovery.year}.json`, JSON.stringify({ workflow_id: workflowId }));
-        try {
-          await this.env.SEASON_DISCOVERY!.create({
-            id: workflowId,
-            params: { operation: "discover-season", year: discovery.year, requestedAt: scheduledAt, jobId: workflowId },
-          });
-          return { year: discovery.year, workflow_id: workflowId, status: "dispatched" };
-        } catch (error) {
-          await store().put(jobKey, JSON.stringify({
-            ...job, status: "failed", stage: "failed", updated_at: Date.now(),
-            error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
-          }));
-          throw error;
-        }
-      });
-    }
+
 
     // A polling run with no upcoming or active event has no event/team work to
     // perform. Return before daily baseline seeding and analytics recovery scans:
