@@ -794,9 +794,10 @@ export default {
           );
         }
         try {
-          const instance = await env.COVERAGE_AUDIT.create({ params: { year } });
+          const workflowId = "coverage-audit-" + year + "-" + Date.now();
+          await env.COVERAGE_AUDIT.create({ id: workflowId, params: { year } });
           return Response.json({
-            year, workflow_id: instance.id, status: "queued",
+            year, workflow_id: workflowId, status: "queued",
           }, { status: 202, headers: { "Cache-Control": "no-store" } });
         } catch (error) {
           return Response.json({
