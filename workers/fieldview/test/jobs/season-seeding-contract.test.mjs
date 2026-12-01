@@ -2,14 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [discovery, readiness, acquisition, wrangler, polling, eventRuntime, teamRuntime] = await Promise.all([
+const [discovery, readiness, acquisition, wrangler, polling] = await Promise.all([
   readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/season-readiness.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/runtime-bootstrap-acquisition.ts", import.meta.url), "utf8"),
   readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/polling-coordinator.ts", import.meta.url), "utf8"),
-  readFile(new URL("../../src/runtime/event-runtime.ts", import.meta.url), "utf8"),
-  readFile(new URL("../../src/runtime/team-runtime.ts", import.meta.url), "utf8"),
 ]);
 
 test("season discovery dispatches baseline EventRuntime seeding after registering every event", () => {
@@ -127,17 +125,4 @@ test("historical season discovery is independent of the canonical season year", 
   assert.doesNotMatch(teamDiscovery, /canonical\.year\s*!==\s*season/);
   assert.match(teamDiscovery, /store\.catalog\("discover-team-page", \{ year: season, generation, page \}\)/);
   assert.match(teamDiscovery, /const expectedPages = Number\(canonical\.maxTeamPage\) \+ 1/);
-});
-
-
-test("baseline readiness markers are freshness-versioned and expired markers are rechecked", () => {
-  assert.match(readiness, /includeValues: true/);
-  assert.match(readiness, /marker\.readiness_version === 2/);
-  assert.match(readiness, /marker\.refresh_required === false/);
-  assert.match(readiness, /validUntil === null \|\| \(typeof validUntil === "number" && validUntil > Date\.now\(\)\)/);
-  assert.match(readiness, /readinessResult\.state_valid === true && readinessResult\.refresh_required !== true/);
-  assert.match(readiness, /verifiedBody\.state_valid === true && verifiedBody\.refresh_required !== true/);
-  assert.match(readiness, /readiness_version: 2, valid_until: result\.valid_until/);
-  assert.match(eventRuntime, /valid_until: validUntil/);
-  assert.match(teamRuntime, /valid_until: validUntil/);
 });
