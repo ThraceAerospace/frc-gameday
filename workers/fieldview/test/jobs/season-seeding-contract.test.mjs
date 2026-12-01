@@ -37,7 +37,11 @@ test("season ingestion hydrates every EventRuntime and TeamRuntime resource endp
   assert.equal((eventInventory.match(/TBA_ENDPOINTS\./g) ?? []).length, 12);
   assert.match(queue, /eventResourceEndpoints\(key\)/);
   assert.match(queue, /STATBOTICS_ENDPOINTS\.matches/);
-  assert.match(teamRuntime, /export function teamResourceEndpoints/);
+  const teamInventory = teamRuntime.slice(
+    teamRuntime.indexOf("export function teamResourceEndpoints"),
+    teamRuntime.indexOf("function maxAge", teamRuntime.indexOf("export function teamResourceEndpoints")),
+  );
+  assert.equal((teamInventory.match(/\{ provider:/g) ?? []).length, 7);
   assert.match(queue, /teamResourceEndpoints\(key, message\.year\)/);
   assert.match(queue, /dispatchRuntime\(env, message\.phase, key, "refresh", \{ endpoints \}/);
 });
@@ -65,9 +69,12 @@ test("season ingestion uses one dedicated bounded Queue consumer", () => {
   assert.match(wrangler, /max_batch_size = 1/);
   assert.match(wrangler, /max_concurrency = 1/);
   assert.match(wrangler, /dead_letter_queue = "fieldview-season-ingest-dlq"/);
+  assert.match(wrangler, /queue = "fieldview-season-ingest-dlq"/);
+  assert.match(queue, /consumeSeasonIngestDeadLetters/);
   assert.match(queue, /EVENT_KEYS_PER_MESSAGE = 6/);
   assert.match(queue, /TEAM_KEYS_PER_MESSAGE = 10/);
   assert.match(queue, /MAX_DELIVERIES = 6/);
+  assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState|season-analytics/);
 });
 
 test("baseline readiness operations remain independent of season ingestion", () => {
@@ -94,6 +101,7 @@ test("daily polling starts unified season ingestion even when the current week h
     "daily season ingestion must be considered before the no-current-week-events early return");
   assert.match(polling, /status: "already_completed"/);
   assert.match(polling, /status: "already_running"/);
+  assert.match(polling, /routine_polling_skipped: true/);
 });
 
 test("event and team baseline readiness workflows retain bounded parallel batches", () => {
