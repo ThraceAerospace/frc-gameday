@@ -522,9 +522,13 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             counts.event_state_missing += 1;
             counts.event_analytics_missing += 1;
             counts.event_cohort_missing += 1;
+            counts.event_resources_incomplete += 1;
+            counts.event_full_hydration_incomplete += 1;
           } else {
             counts.team_runtime_missing += 1;
             counts.team_snapshot_missing += 1;
+            counts.team_resources_incomplete += 1;
+            counts.team_full_snapshot_incomplete += 1;
           }
         };
         for (const item of batch) {
