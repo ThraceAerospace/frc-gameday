@@ -23,7 +23,7 @@ A parent Workflow may only dispatch child Workflows. A parent reporting completi
 
 ## 2. Workflow inventory
 
-The Worker registers twelve Workflow classes:
+The Worker registers eleven Workflow classes. The administrator-facing season-ingest operation is an alias that starts SeasonDiscoveryWorkflow; it is not a separate Cloudflare Workflow.
 
 | Cloudflare Workflow name | Binding | Class | Purpose |
 |---|---|---|---|
@@ -38,7 +38,6 @@ The Worker registers twelve Workflow classes:
 | `team-seed` | `TEAM_SEED_WORKFLOW` | `TeamSeedWorkflow` | Initialize one team and register historical event identities |
 | `event-team-seed` | `EVENT_TEAM_SEED_WORKFLOW` | `EventTeamSeedWorkflow` | Initialize an event and seed its participating teams |
 | `team-season-analytics` | `TEAM_SEASON_ANALYTICS_WORKFLOW` | `TeamSeasonAnalyticsWorkflow` | Rebuild team-season analytics for an event roster |
-| `season-ingest` | `SEASON_INGEST_WORKFLOW` | `SeasonIngestWorkflow` | Dispatch the independent season readiness workflows |
 
 Configured Workflow concurrency limits:
 
@@ -55,7 +54,6 @@ Configured Workflow concurrency limits:
 | Team Seed | 1 |
 | Event Team Seed | 1 |
 | Team Season Analytics | 1 |
-| Season Ingest | 1 |
 
 These are Cloudflare Workflow concurrency settings, not promises about the number of provider requests made simultaneously inside every execution. Individual workflows also implement their own batching and concurrency.
 
@@ -115,7 +113,7 @@ The workflow uses the canonical season record for TBA pagination metadata. The r
 - The published team registry count agrees with the manifest.
 - The discovery job record is terminal and does not report failed pages or unresolved warnings.
 
-**Important:** Discovery and runtime readiness are separate. Publishing directories and registering identities does not guarantee that every runtime has a complete initial snapshot.
+**Important:** Season ingestion hydrates provider endpoint records only. It does not require or publish complete EventState or TeamState projections; those may not be derivable before matches have been played. Complete-state rehydration remains a separate explicit operation.
 
 ### 4.3 Event Season Readiness
 
@@ -231,9 +229,8 @@ Administrative operations are split by responsibility. The Jobs module remains a
 | Team Seed | Initialize one team and register its historical event identities |
 | Event Team Seed | Initialize one event, seed its participating teams, and register their historical event identities |
 | Team Season Analytics | Rebuild the season analytics cache for the participating teams in a published event roster |
-| Season Ingest | Dispatch the independent event- and team-readiness Workflows after discovery is complete |
 
-Each Workflow owns its own batching, checkpoints, retries, progress record, and completion outcome. A successful Season Ingest run means its readiness Workflows were dispatched; it does not mean their child work has completed. Inspect the event- and team-readiness runs separately.
+The administrator-facing Season Ingest control starts the same SeasonDiscoveryWorkflow used by daily automation. It performs event discovery and full available-resource hydration first, then team discovery and full available-resource hydration. The Workflow waits for Queue batch completion at each phase boundary. It does not dispatch the independent readiness workflows.
 
 **Use the narrowest operation that matches the repair.** Do not start a season-wide readiness pass to repair one team or event, and do not use analytics rebuilds to reacquire provider data.
 
@@ -315,7 +312,7 @@ When updating this runbook, consult these implementation files first:
 - `workers/fieldview/src/jobs/team-seed.ts` — Team Seed Workflow.
 - `workers/fieldview/src/jobs/event-team-seed.ts` — Event Team Seed Workflow and participant batching.
 - `workers/fieldview/src/jobs/team-season-analytics.ts` — Team Season Analytics Workflow.
-- `workers/fieldview/src/jobs/season-ingest.ts` — Season Ingest Workflow.
+- `workers/fieldview/src/jobs/season-ingest-queue.ts` — bounded Queue producer/consumer, per-entity idempotency, and Workflow phase acknowledgements.
 - `workers/fieldview/src/jobs/admin-workflows.ts` — Export surface for the dedicated administrative Workflows.
 - `workers/fieldview/src/runtime/index.ts` — Runtime administrative routes and scheduled dispatch.
 
