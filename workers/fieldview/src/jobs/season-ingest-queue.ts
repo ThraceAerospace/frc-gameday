@@ -1,0 +1,277 @@
+import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
+import { eventResourceEndpoints } from "../runtime/event-runtime.ts";
+import { teamResourceEndpoints } from "../runtime/team-runtime.ts";
+import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
+import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
+import { createDiscoveryServiceClient } from "./discovery-client.ts";
+
+export type SeasonIngestPhase = "event" | "team";
+
+export interface SeasonIngestQueueMessage {
+  version: 1;
+  workflow_id: string;
+  job_id: string;
+  year: number;
+  phase: SeasonIngestPhase;
+  batch_id: string;
+  event_type: string;
+  keys: string[];
+}
+
+export interface SeasonIngestQueueBinding {
+  sendBatch(messages: Array<{ body: SeasonIngestQueueMessage }>): Promise<void>;
+}
+
+export interface SeasonIngestQueueConsumerMessage {
+  body: unknown;
+  attempts: number;
+  ack(): void;
+  retry(options?: { delaySeconds?: number }): void;
+}
+
+export interface SeasonIngestQueueBatch {
+  queue: string;
+  messages: SeasonIngestQueueConsumerMessage[];
+}
+
+export interface SeasonIngestQueueEnvironment extends RuntimeEnvironment {
+  SEASON_INGEST_QUEUE: SeasonIngestQueueBinding;
+  SEASON_DISCOVERY: Workflow;
+}
+
+interface SeasonIngestCompletion {
+  workflow_id: string;
+  job_id: string;
+  year: number;
+  phase: SeasonIngestPhase;
+  batch_id: string;
+  success: boolean;
+  completed_keys: string[];
+  failed_keys: Array<{ key: string; error: string }>;
+}
+
+interface WorkflowStepWithEvents {
+  do<T>(name: string, callback: () => Promise<T>): Promise<T>;
+  waitForEvent<T>(name: string, options: { type: string; timeout?: string }): Promise<{ payload: T }>;
+}
+
+const EVENT_KEYS_PER_MESSAGE = 6;
+const TEAM_KEYS_PER_MESSAGE = 10;
+const MAX_DELIVERIES = 6;
+
+function validMessage(value: unknown): value is SeasonIngestQueueMessage {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  return item.version === 1 &&
+    typeof item.workflow_id === "string" && item.workflow_id.length > 0 &&
+    typeof item.job_id === "string" && item.job_id.length > 0 &&
+    Number.isInteger(item.year) && Number(item.year) >= 1992 && Number(item.year) <= 2200 &&
+    (item.phase === "event" || item.phase === "team") &&
+    typeof item.batch_id === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(item.batch_id) &&
+    typeof item.event_type === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(item.event_type) &&
+    Array.isArray(item.keys) && item.keys.length > 0 && item.keys.length <= 10 &&
+    item.keys.every((key) => typeof key === "string");
+}
+
+function progressKey(year: number, phase: SeasonIngestPhase, key: string): string {
+  return `admin/season-ingest-complete/${year}/${phase}/${key}.json`;
+}
+
+function failureKey(year: number, phase: SeasonIngestPhase, key: string): string {
+  return `admin/season-ingest-failures/${year}/${phase}/${key}.json`;
+}
+
+async function hydrateEntity(
+  env: SeasonIngestQueueEnvironment,
+  message: SeasonIngestQueueMessage,
+  key: string,
+): Promise<void> {
+  const store = createDiscoveryServiceClient(env);
+  if (await store.get(progressKey(message.year, message.phase, key)) !== null) return;
+
+  if (message.phase === "event") {
+    const registered = await dispatchRuntime(env, "event", key, "register", {}, message.year);
+    if (!registered.ok) {
+      throw new Error(`EventRuntime registration for ${key} returned HTTP ${registered.status}`);
+    }
+  } else {
+    if (!env.TEAM_RUNTIME) throw new Error("TeamRuntime namespace is unavailable");
+    const stub = env.TEAM_RUNTIME.get(env.TEAM_RUNTIME.idFromName(key));
+    const registered = await stub.fetch(new Request("https://team-runtime/register", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN,
+        "X-FieldView-Team-Key": key,
+      },
+    }));
+    if (!registered.ok) {
+      throw new Error(`TeamRuntime registration for ${key} returned HTTP ${registered.status}`);
+    }
+    await store.put("registry/runtime-teams/" + key + ".json", JSON.stringify({
+      year: message.year, registered_at: Date.now(), source: "season-ingest",
+    }));
+  }
+
+  const endpoints = message.phase === "event"
+    ? [
+        ...eventResourceEndpoints(key),
+        STATBOTICS_ENDPOINTS.matches({ event: key }, 1000, 0),
+      ]
+    : teamResourceEndpoints(key, message.year).map((resource) => resource.endpoint);
+
+  const response = await dispatchRuntime(env, message.phase, key, "refresh", { endpoints }, message.year);
+  const result = await response.json().catch(() => null) as {
+    results?: Array<{ endpoint?: string; success?: boolean; status?: string; last_error?: string | null }>;
+    failed_endpoints?: string[];
+  } | null;
+  const failed = (result?.results ?? []).filter((item) =>
+    item.success !== true && item.status !== "unavailable",
+  );
+  if (!response.ok || failed.length > 0) {
+    const detail = failed.map((item) => item.endpoint + ": " + (item.last_error ?? item.status ?? "failed")).join("; ");
+    throw new Error(
+      `${message.phase} resource hydration for ${key} returned HTTP ${response.status}` +
+      (detail ? `: ${detail.slice(0, 350)}` : ""),
+    );
+  }
+
+  await store.put(progressKey(message.year, message.phase, key), JSON.stringify({
+    year: message.year, kind: message.phase, entity_key: key,
+    resource_count: endpoints.length, hydrated_at: Date.now(),
+    unavailable_resources: (result?.results ?? [])
+      .filter((item) => item.status === "unavailable")
+      .map((item) => item.endpoint),
+  }));
+  await store.delete(failureKey(message.year, message.phase, key));
+}
+
+export async function dispatchAndWaitForSeasonIngestPhase(
+  env: SeasonIngestQueueEnvironment,
+  step: WorkflowStepWithEvents,
+  input: {
+    workflowId: string;
+    jobId: string;
+    year: number;
+    phase: SeasonIngestPhase;
+    keys: string[];
+    requestedAt: number;
+  },
+): Promise<{ total: number; completed: number; failed: number; unavailable: number }> {
+  const chunkSize = input.phase === "event" ? EVENT_KEYS_PER_MESSAGE : TEAM_KEYS_PER_MESSAGE;
+  const chunks: string[][] = [];
+  for (let offset = 0; offset < input.keys.length; offset += chunkSize) {
+    chunks.push(input.keys.slice(offset, offset + chunkSize));
+  }
+  const messages: SeasonIngestQueueMessage[] = chunks.map((keys, index) => ({
+    version: 1,
+    workflow_id: input.workflowId,
+    job_id: input.jobId,
+    year: input.year,
+    phase: input.phase,
+    batch_id: input.phase + "-" + String(index).padStart(4, "0"),
+    event_type: "season-ingest-" + input.phase + "-" + String(index).padStart(4, "0"),
+    keys,
+  }));
+
+  await step.do("enqueue-season-ingest-" + input.phase + "-batches", async () => {
+    for (let offset = 0; offset < messages.length; offset += 100) {
+      await env.SEASON_INGEST_QUEUE.sendBatch(
+        messages.slice(offset, offset + 100).map((body) => ({ body })),
+      );
+    }
+    return { batches: messages.length, entities: input.keys.length };
+  });
+
+  const completions: SeasonIngestCompletion[] = [];
+  for (const message of messages) {
+    const completion = await step.waitForEvent<SeasonIngestCompletion>(
+      "wait-for-" + message.batch_id,
+      { type: message.event_type, timeout: "24 hours" },
+    );
+    completions.push(completion.payload);
+  }
+  const failed = completions.flatMap((completion) => completion.failed_keys);
+  const completed = completions.reduce((total, completion) => total + completion.completed_keys.length, 0);
+  if (failed.length > 0 || completions.some((completion) => !completion.success)) {
+    throw new Error(
+      `Season ${input.phase} hydration incomplete: ${completed}/${input.keys.length} completed; ` +
+      failed.map((item) => item.key + ": " + item.error).join("; ").slice(0, 700),
+    );
+  }
+  const store = createDiscoveryServiceClient(env);
+  const unavailable = await Promise.all(input.keys.map(async (key) =>
+    store.get<{ unavailable_resources?: string[] }>(progressKey(input.year, input.phase, key)),
+  ));
+  return {
+    total: input.keys.length,
+    completed,
+    failed: 0,
+    unavailable: unavailable.reduce((total, record) => total + (record?.unavailable_resources?.length ?? 0), 0),
+  };
+}
+
+export async function consumeSeasonIngestQueue(
+  batch: SeasonIngestQueueBatch,
+  env: SeasonIngestQueueEnvironment,
+): Promise<void> {
+  const store = createDiscoveryServiceClient(env);
+  for (const message of batch.messages) {
+    if (!validMessage(message.body)) {
+      console.error("[SEASON_INGEST_QUEUE] Invalid queue message", JSON.stringify({ queue: batch.queue }));
+      message.ack();
+      continue;
+    }
+    const payload = message.body;
+    const completedKeys: string[] = [];
+    let failure: { key: string; error: string } | null = null;
+    try {
+      for (const key of payload.keys) {
+        try {
+          await hydrateEntity(env, payload, key);
+          completedKeys.push(key);
+        } catch (error) {
+          failure = {
+            key,
+            error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+          };
+          break;
+        }
+      }
+      if (failure && message.attempts < MAX_DELIVERIES) {
+        console.warn("[SEASON_INGEST_QUEUE] Retrying entity batch", JSON.stringify({
+          job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+          attempts: message.attempts, failed_key: failure.key, error: failure.error,
+        }));
+        message.retry({ delaySeconds: 60 });
+        continue;
+      }
+
+      const failedKeys = failure ? [failure] : [];
+      if (failure) {
+        await store.put(failureKey(payload.year, payload.phase, failure.key), JSON.stringify({
+          year: payload.year, kind: payload.phase, entity_key: failure.key,
+          error: failure.error, attempts: message.attempts, failed_at: Date.now(),
+        }));
+      }
+      const completion: SeasonIngestCompletion = {
+        workflow_id: payload.workflow_id,
+        job_id: payload.job_id,
+        year: payload.year,
+        phase: payload.phase,
+        batch_id: payload.batch_id,
+        success: failedKeys.length === 0,
+        completed_keys: completedKeys,
+        failed_keys: failedKeys,
+      };
+      const workflow = await env.SEASON_DISCOVERY.get(payload.workflow_id);
+      await workflow.sendEvent({ type: payload.event_type, payload: completion });
+      message.ack();
+    } catch (error) {
+      console.error("[SEASON_INGEST_QUEUE] Consumer delivery failed", JSON.stringify({
+        job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+        attempts: message.attempts, error: error instanceof Error ? error.message : String(error),
+      }));
+      message.retry({ delaySeconds: 60 });
+    }
+  }
+}
