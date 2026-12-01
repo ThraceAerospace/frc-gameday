@@ -289,6 +289,13 @@ async function consumeSeasonIngestDeadLetters(
           unavailable_resources: unavailableResources,
         } satisfies SeasonIngestCompletion,
       });
+      if (failedKeys.length > 0) {
+        console.error("[SEASON_INGEST_QUEUE] Batch dead-lettered", JSON.stringify({
+          job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
+          completed: completedKeys.length, failed: failedKeys.length,
+          failed_keys: failedKeys.map((item) => item.key),
+        }));
+      }
     } catch (error) {
       console.error("[SEASON_INGEST_QUEUE] Unable to notify Workflow from DLQ", JSON.stringify({
         job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
