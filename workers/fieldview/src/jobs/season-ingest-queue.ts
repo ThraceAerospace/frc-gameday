@@ -154,7 +154,6 @@ export async function dispatchAndWaitForSeasonIngestPhase(
     year: number;
     phase: SeasonIngestPhase;
     keys: string[];
-    requestedAt: number;
   },
 ): Promise<{ total: number; completed: number; failed: number; unavailable: number }> {
   const chunkSize = input.phase === "event" ? EVENT_KEYS_PER_MESSAGE : TEAM_KEYS_PER_MESSAGE;
