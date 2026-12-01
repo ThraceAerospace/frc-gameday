@@ -6,7 +6,7 @@ import {
   type AdministrativeWorkflowParameters,
   type AdministrativeWorkflowRecord,
   type AdministrativeWorkflowUpdate,
-  dispatch, read, write, recordKey, initialRecord, validTeam, validEvent,
+  read, write, recordKey, initialRecord, validTeam, validEvent,
   type EventDirectory,
 } from "./admin-workflow-base.ts";
 
