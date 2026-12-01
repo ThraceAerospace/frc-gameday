@@ -219,7 +219,6 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       : event.schedule?.scheduledTime ?? Date.now();
     const pollTeams = event.payload?.pollTeams === true;
     const store = () => createDiscoveryServiceClient(this.env);
-    let eventBaselineDispatch: Record<string, unknown> | null = null;
 
     const discovery = await step.do("load-current-season-and-week-projection", async () => {
       const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
