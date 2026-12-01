@@ -1,3 +1,4 @@
+import type { WorkflowStep } from "cloudflare:workers";
 import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
 import { eventResourceEndpoints } from "../runtime/event-runtime.ts";
 import { teamResourceEndpoints } from "../runtime/team-runtime.ts";
@@ -49,11 +50,6 @@ interface SeasonIngestCompletion {
   completed_keys: string[];
   failed_keys: Array<{ key: string; error: string }>;
   unavailable_resources: number;
-}
-
-interface WorkflowStepWithEvents {
-  do<T>(name: string, callback: () => Promise<T>): Promise<T>;
-  waitForEvent<T>(name: string, options: { type: string; timeout?: string }): Promise<{ payload: T }>;
 }
 
 // Keep each message below the 100-request provider budget: six events use
@@ -179,7 +175,7 @@ async function hydrateEntity(
 
 export async function dispatchAndWaitForSeasonIngestPhase(
   env: SeasonIngestQueueEnvironment,
-  step: WorkflowStepWithEvents,
+  step: WorkflowStep,
   input: {
     workflowId: string;
     jobId: string;
