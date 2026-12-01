@@ -300,9 +300,10 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
 
 
     // A polling run with no upcoming or active event has no event/team work to
-    // perform. Return before daily baseline seeding and analytics recovery scans:
+    // perform. Return before routine polling and analytics recovery scans:
     // those can each dispatch or inspect hundreds of records despite there being
-    // nothing eligible for routine polling today.
+    // nothing eligible for routine polling today. Daily season ingestion has
+    // already been dispatched independently above.
     if (allThisWeekEvents.length === 0) {
       return {
         status: "no_active_events",
