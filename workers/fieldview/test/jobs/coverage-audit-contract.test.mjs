@@ -52,6 +52,7 @@ test("coverage audit pause and resume target the currently active child Workflow
   assert.match(audit, /active_workflow_id: firstChildId/);
   assert.match(audit, /active_workflow_id: nextChildId/);
   assert.match(audit, /active_workflow_id: null/);
-  assert.match(source, /const activeWorkflowId = record\.active_workflow_id \?\? record\.workflow_id/);\n  assert.match(source, /get\(activeWorkflowId\)/);
-  assert.match(source, /const activeWorkflowId = current\.active_workflow_id \?\? current\.workflow_id/);\n  assert.equal((source.match(/get\(activeWorkflowId\)/g) ?? []).length, 2);
+  assert.match(source, /const activeWorkflowId = record\.active_workflow_id \?\? record\.workflow_id/);
+  assert.match(source, /const activeWorkflowId = current\.active_workflow_id \?\? current\.workflow_id/);
+  assert.equal((source.match(/get\(activeWorkflowId\)/g) ?? []).length, 2);
 });
