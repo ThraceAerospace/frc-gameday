@@ -514,7 +514,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
 
       await step.do("record-active-coverage-audit-batch", async () => {
         const current = await readJson<CoverageAuditRecord>(store, auditKey);
-        if (current?.workflow_id === auditId && current.active_workflow_id !== workflowId) {
+        if (current?.workflow_id === auditId && current.status === "running" && current.active_workflow_id !== workflowId) {
           await store.put(auditKey, JSON.stringify({
             ...current, active_workflow_id: workflowId, updated_at: Date.now(),
           }));
@@ -651,7 +651,7 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
             }
           }
           const current = await readJson<CoverageAuditRecord>(store, auditKey);
-          if (current?.workflow_id === auditId && current.active_workflow_id !== nextChildId) {
+          if (current?.workflow_id === auditId && current.status === "running" && current.active_workflow_id !== nextChildId) {
             await store.put(auditKey, JSON.stringify({
               ...current, active_workflow_id: nextChildId, updated_at: Date.now(),
             }));
