@@ -218,7 +218,7 @@ A null affected-team list means the workflow must consider the full event roster
 
 The workflow has bounded retry handling for retryable failures and revision conflicts. It is normally dispatched by relevant runtime/webhook processing rather than started as routine manual maintenance.
 
-**Run or retry it when:** An event's analytics publication is missing or failed and the source runtime inputs are available. Prefer the supported application admin operation or normal event refresh/webhook path so the correct event key and affected-team semantics are preserved.
+**Run or retry it when:** An event's analytics publication is missing or failed and the source runtime inputs are available. Prefer the supported Team Season Analytics Workflow or normal event refresh/webhook path so the correct event key and affected-team semantics are preserved.
 
 **Verify:** Inspect the analytics execution record, status, retry workflow ID/reason where present, source revisions, published team-result counts, and EventRuntime's resulting analytics publication.
 
@@ -306,12 +306,17 @@ The admin frontend is an operator client of the runtime's administrative API. Th
 When updating this runbook, consult these implementation files first:
 
 - `workers/fieldview/wrangler.toml` — Workflow registrations, concurrency limits, cron schedules, and Preview bindings.
-- `workers/fieldview/src/jobs/index.ts` — Season Discovery and Coverage Audit orchestration.
+- `workers/fieldview/src/jobs/index.ts` — Season Discovery, Coverage Audit, and thin administrative Workflow dispatch.
 - `workers/fieldview/src/jobs/season-readiness.ts` — Season Status Resolver and event/team readiness.
 - `workers/fieldview/src/jobs/polling-coordinator.ts` — Polling selection and dispatch.
 - `workers/fieldview/src/jobs/weekly-event-projection.ts` — Weekly projection generation.
 - `workers/fieldview/src/jobs/event-analytics.ts` — Cross-runtime analytics orchestration.
-- `workers/fieldview/src/jobs/admin-workflows.ts` — Single-purpose administrative Workflow implementations.
+- `workers/fieldview/src/jobs/admin-workflow-base.ts` — Shared administrative Workflow record lifecycle only.
+- `workers/fieldview/src/jobs/team-seed.ts` — Team Seed Workflow.
+- `workers/fieldview/src/jobs/event-team-seed.ts` — Event Team Seed Workflow and participant batching.
+- `workers/fieldview/src/jobs/team-season-analytics.ts` — Team Season Analytics Workflow.
+- `workers/fieldview/src/jobs/season-ingest.ts` — Season Ingest Workflow.
+- `workers/fieldview/src/jobs/admin-workflows.ts` — Export surface for the dedicated administrative Workflows.
 - `workers/fieldview/src/runtime/index.ts` — Runtime administrative routes and scheduled dispatch.
 
 **Maintenance rule:** Update this document whenever Workflow registration, cron schedules, operation inputs, dispatch behavior, or administrative lifecycle semantics change.
