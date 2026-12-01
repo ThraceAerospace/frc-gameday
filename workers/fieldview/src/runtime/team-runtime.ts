@@ -771,15 +771,10 @@ export class TeamRuntime extends DurableObjectBase {
           (source.expiresAt !== null && source.expiresAt <= now);
       }).map((resource) => resource.endpoint);
       const refreshRequired = !validState || staleResources.length > 0;
-      const validUntil = expectedResources.reduce<number | null>((minimum, resource) => {
-        const expiresAt = states.get(endpointKey(resource.endpoint))?.expiresAt ?? null;
-        return expiresAt === null ? minimum : minimum === null ? expiresAt : Math.min(minimum, expiresAt);
-      }, null);
       return Response.json({
         team_key: this.teamKey,
         year,
         state_valid: validState,
-        valid_until: validUntil,
         hydration_scope: requireFullHydration ? "full" : "baseline",
         stale_resources: staleResources,
         refresh_required: refreshRequired,
