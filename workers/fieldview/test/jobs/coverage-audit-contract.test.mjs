@@ -10,7 +10,7 @@ const audit = source.slice(start, end);
 test("coverage audit isolates each bounded runtime inspection batch in a child Workflow", () => {
   assert.ok(start >= 0 && end > start);
   assert.match(audit, /const auditId = event\.payload\?\.auditId \?\? workflowId/);
-  assert.match(audit, /const batchSize = 5/);
+  assert.match(audit, /const batchSize = 20/);
   assert.match(audit, /this\.env\.COVERAGE_AUDIT\.create\(/);
   assert.match(audit, /params: \{ year, auditId, cursor: result\.cursor \}/);
   assert.match(audit, /audit-runtime-batch-\$\{cursor\}/);
