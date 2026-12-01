@@ -66,6 +66,30 @@ test("season ingestion covers every runtime-owned resource endpoint", () => {
   assert.match(queue, /teamResourceEndpoints\(key, message\.year\)/);
   assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState/);
 });
+test("season ingestion uses one bounded Queue with dead-letter reporting", () => {
+  assert.match(wrangler, /binding = "SEASON_INGEST_QUEUE"/);
+  assert.match(wrangler, /queue = "fieldview-season-ingest"/);
+  assert.match(wrangler, /max_batch_size = 1/);
+  assert.match(wrangler, /max_concurrency = 1/);
+  assert.match(wrangler, /dead_letter_queue = "fieldview-season-ingest-dlq"/);
+  assert.match(wrangler, /queue = "fieldview-season-ingest-dlq"/);
+  assert.match(queue, /EVENT_KEYS_PER_MESSAGE = 6/);
+  assert.match(queue, /TEAM_KEYS_PER_MESSAGE = 10/);
+  assert.match(queue, /MAX_DELIVERIES = 6/);
+  assert.match(queue, /consumeSeasonIngestDeadLetters/);
+  assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState|season-analytics/);
+});
+
+test("manual and automated season ingestion both start SeasonDiscoveryWorkflow", () => {
+  assert.match(discovery, /params: operation === "season-ingest"\s*\? \{ operation: "discover-season", year, requestedAt, jobId: workflowId \}/);
+  assert.match(discovery, /: env\.SEASON_DISCOVERY;/);
+  assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
+  assert.match(polling, /operation: "discover-season"/);
+  assert.doesNotMatch(polling, /EVENT_SEASON_READINESS!\.create/);
+  assert.doesNotMatch(wrangler, /name = "season-ingest"/);
+  assert.doesNotMatch(discovery, /SEASON_INGEST_WORKFLOW/);
+});
+
 test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
   assert.ok(readiness.includes("eventKeys?: string[]"));
   assert.ok(readiness.includes('kind === "event" ? 5 : 6'));
@@ -94,6 +118,7 @@ test("team baseline seeding fans out request-budgeted independent batches", () =
 
 test("daily polling coordinator starts the unified season-ingestion Workflow", () => {
   const dispatch = polling.indexOf('step.do("dispatch-daily-unified-season-ingest"');
+  const projection = polling.indexOf('const discovery = await step.do("load-current-season-and-week-projection"');
   const projection = polling.indexOf('const discovery = await step.do("load-current-season-and-week-projection"');
   const noEvents = polling.indexOf("if (allThisWeekEvents.length === 0)");
   assert.ok(dispatch >= 0 && projection > dispatch && noEvents > projection);
