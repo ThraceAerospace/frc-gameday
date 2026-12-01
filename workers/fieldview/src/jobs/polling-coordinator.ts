@@ -306,6 +306,17 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
       };
     }
 
+    if (pollTeams && ["dispatched", "already_running"].includes(String(eventBaselineDispatch?.status))) {
+      return {
+        status: "season_ingest_in_progress",
+        scheduled_at: scheduledAt,
+        current_season: discovery.year,
+        season_ingest: eventBaselineDispatch,
+        routine_polling_skipped: true,
+        reason: "The unified season-ingestion Workflow owns provider hydration until its event and team phases finish",
+      };
+    }
+
     const configuredEventInterval = Number(this.env.EVENT_ACTIVE_INTERVAL_MS ?? 5 * 60_000);
     const eventRotationInterval = Number.isFinite(configuredEventInterval) && configuredEventInterval > 0
       ? configuredEventInterval : 5 * 60_000;
