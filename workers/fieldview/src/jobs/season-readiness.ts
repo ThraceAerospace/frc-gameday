@@ -148,8 +148,16 @@ async function runSeasonReadiness(
     let cursor: string | undefined;
     do {
       const page = await step.do("list-completed-" + kind + "-baselines-" + completedKeys.size, () =>
-        store.list({ prefix: completedPrefix, limit: 1000, ...(cursor ? { cursor } : {}) }));
-      for (const key of page.keys) completedKeys.add(key.slice(completedPrefix.length).replace(/\.json$/, ""));
+        store.list({ prefix: completedPrefix, limit: 1000, includeValues: true, ...(cursor ? { cursor } : {}) }));
+      for (const record of page.records ?? []) {
+        const marker = record.value && typeof record.value === "object"
+          ? record.value as Record<string, unknown> : {};
+        const validUntil = marker.valid_until;
+        const fresh = marker.readiness_version === 2 && marker.state_valid === true &&
+          marker.refresh_required === false &&
+          (validUntil === null || (typeof validUntil === "number" && validUntil > Date.now()));
+        if (fresh) completedKeys.add(record.key.slice(completedPrefix.length).replace(/\.json$/, ""));
+      }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
     const pendingKeys = keys.filter((key) => !completedKeys.has(key));
@@ -206,7 +214,7 @@ async function runSeasonReadiness(
   if (registered.length !== keys.length) throw new Error("Not all discovered " + kind + " runtimes were registered");
 
   const results: Array<{
-    key: string; state_valid: boolean;
+    key: string; state_valid: boolean; refresh_required?: boolean; valid_until?: number | null;
     bootstrapped: boolean; already_initialized?: boolean; resource_status?: string; error?: string;
   }> = [];
   // Each entity gets its own Workflow step. Baseline bootstrap performs at
@@ -216,16 +224,19 @@ async function runSeasonReadiness(
   for (const key of registered) {
     const outcome = await step.do("bootstrap-" + kind + "-" + key, async () => {
       let result: {
-        key: string; state_valid: boolean;
+        key: string; state_valid: boolean; refresh_required?: boolean; valid_until?: number | null;
         bootstrapped: boolean; already_initialized?: boolean; resource_status?: string; error?: string;
       };
       try {
         const readiness = await dispatchRuntime(env, kind, key, "readiness", {}, year);
         if (!readiness.ok) throw new Error("Readiness inspection returned HTTP " + readiness.status);
-        const readinessResult = await readiness.json() as { state_valid?: boolean };
-        if (readinessResult.state_valid === true) {
+        const readinessResult = await readiness.json() as {
+          state_valid?: boolean; refresh_required?: boolean; valid_until?: number | null;
+        };
+        if (readinessResult.state_valid === true && readinessResult.refresh_required !== true) {
           result = {
-            key, state_valid: true,
+            key, state_valid: true, refresh_required: false,
+            valid_until: readinessResult.valid_until ?? null,
             bootstrapped: false, already_initialized: true, resource_status: "existing",
           };
         } else {
@@ -241,22 +252,29 @@ async function runSeasonReadiness(
           const resourceStatus = receipt.resource_status ?? "unknown";
           const verified = await dispatchRuntime(env, kind, key, "readiness", {}, year);
           if (!verified.ok) throw new Error("Post-bootstrap readiness returned HTTP " + verified.status);
-          const verifiedBody = await verified.json() as { state_valid?: unknown };
+          const verifiedBody = await verified.json() as {
+            state_valid?: unknown; refresh_required?: unknown; valid_until?: number | null;
+          };
+          const fresh = verifiedBody.state_valid === true && verifiedBody.refresh_required !== true;
           result = {
-            key, state_valid: verifiedBody.state_valid === true,
+            key, state_valid: fresh, refresh_required: !fresh,
+            valid_until: verifiedBody.valid_until ?? null,
             bootstrapped: true, already_initialized: false, resource_status: resourceStatus,
           };
         }
       } catch (error) {
         result = {
-          key, state_valid: false, bootstrapped: false, already_initialized: false,
+          key, state_valid: false, refresh_required: true, valid_until: null, bootstrapped: false, already_initialized: false,
           error: (error instanceof Error ? error.message : String(error)).slice(0, 300),
         };
       }
       await store.put(prefix + "/progress/" + key + ".json", JSON.stringify(result));
-      if (result.state_valid) {
+      if (result.state_valid && result.refresh_required !== true) {
         await store.put("admin/" + kind + "-baseline-complete/" + year + "/" + key + ".json",
-          JSON.stringify({ year, entity_key: key, kind, state_valid: true, completed_at: Date.now() }));
+          JSON.stringify({
+            year, entity_key: key, kind, state_valid: true, refresh_required: false,
+            readiness_version: 2, valid_until: result.valid_until ?? null, completed_at: Date.now(),
+          }));
       }
       return result;
     });
