@@ -142,6 +142,7 @@ binding = "TEAM_SEASON_ANALYTICS_WORKFLOW"
 class_name = "TeamSeasonAnalyticsWorkflow"
 concurrency = { limit = 1 }
 
+# Production-only Queue bindings. Preview has no isolated Workflow executor and remains read-only.
 [[queues.producers]]
 binding = "SEASON_INGEST_QUEUE"
 queue = "fieldview-season-ingest"
