@@ -190,6 +190,10 @@ export async function dispatchAndWaitForSeasonIngestPhase(
 ): Promise<{ total: number; completed: number; failed: number; unavailable: number }> {
   const keys = [...new Set(input.keys)].sort();
   if (keys.length === 0) throw new Error("Season " + input.phase + " ingestion has no entity keys");
+  const validKeys = keys.every((key) => input.phase === "event"
+    ? key.startsWith(String(input.year)) && /^[0-9]{4}[a-zA-Z0-9_-]+$/.test(key)
+    : /^frc[0-9]+$/.test(key));
+  if (!validKeys) throw new Error("Season " + input.phase + " ingestion contains an invalid entity key");
   const chunkSize = input.phase === "event" ? EVENT_KEYS_PER_MESSAGE : TEAM_KEYS_PER_MESSAGE;
   const chunks: string[][] = [];
   for (let offset = 0; offset < keys.length; offset += chunkSize) {
