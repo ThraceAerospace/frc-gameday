@@ -704,7 +704,7 @@ export default {
       const workflowBinding = operation === "team-seed" ? env.TEAM_SEED_WORKFLOW
         : operation === "event-team-seed" ? env.EVENT_TEAM_SEED_WORKFLOW
         : operation === "team-season-analytics" ? env.TEAM_SEASON_ANALYTICS_WORKFLOW
-        : env.SEASON_INGEST_WORKFLOW;
+        : env.SEASON_DISCOVERY;
       if (!operationValues.includes(operation as typeof operationValues[number])) return Response.json({ error: "Invalid runtime job operation" }, { status: 400 });
       const year = Number(request.method === "GET" ? url.searchParams.get("year") : value.year);
       if (!Number.isInteger(year) || year < 1992 || year > 2200) return Response.json({ error: "Invalid season year" }, { status: 400 });
@@ -717,7 +717,9 @@ export default {
       let pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
       if (request.method === "GET") {
         if (!pointer) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
-        const record = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
+        const record = operation === "season-ingest"
+          ? await readJson<AdminDiscoveryJobRecord>(createDiscoveryServiceClient(env), `admin/discovery-jobs/${year}.json`)
+          : await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         if (!record) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         let workflowStatus: string | null = null;
         try { workflowStatus = (await (await workflowBinding.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
@@ -725,7 +727,26 @@ export default {
           : workflowStatus === "terminated" ? "cancelled"
           : workflowStatus === "errored" ? "failed"
           : workflowStatus === "complete" ? record.status : record.status;
-        return Response.json({ ...record, status: mappedStatus, workflow_status: workflowStatus }, {
+        const responseRecord = operation === "season-ingest"
+          ? {
+              ...record,
+              operation: "season-ingest",
+              phase: (record as AdminDiscoveryJobRecord).stage,
+              processed: ((record as AdminDiscoveryJobRecord).events_hydrated ?? 0) + ((record as AdminDiscoveryJobRecord).teams_hydrated ?? 0),
+              total: ((record as AdminDiscoveryJobRecord).events ?? 0) + ((record as AdminDiscoveryJobRecord).teams ?? 0),
+              counts: {
+                events_discovered: (record as AdminDiscoveryJobRecord).events,
+                teams_discovered: (record as AdminDiscoveryJobRecord).teams,
+                events_hydrated: (record as AdminDiscoveryJobRecord).events_hydrated ?? 0,
+                teams_hydrated: (record as AdminDiscoveryJobRecord).teams_hydrated ?? 0,
+                unavailable_resources: (record as AdminDiscoveryJobRecord).unavailable_resources ?? 0,
+              },
+              errors: (record as AdminDiscoveryJobRecord).error
+                ? [{ key: "season", detail: (record as AdminDiscoveryJobRecord).error, at: (record as AdminDiscoveryJobRecord).updated_at }]
+                : [],
+            }
+          : record;
+        return Response.json({ ...responseRecord, status: mappedStatus, workflow_status: workflowStatus }, {
           headers: { "Cache-Control": "no-store" },
         });
       }
@@ -733,7 +754,9 @@ export default {
       let retryingPartial = false;
       if (!["start", "pause", "resume", "cancel", "preview"].includes(action)) return Response.json({ error: "Invalid runtime job action" }, { status: 400 });
       if (action === "resume" && pointer) {
-        const prior = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
+        const prior = operation === "season-ingest"
+          ? await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/discovery-jobs/${year}.json`)
+          : await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         const priorStatus = await workflowBinding.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
         if (prior?.status === "completed_with_errors" && priorStatus?.status === "complete") {
           action = "start";
@@ -795,8 +818,22 @@ export default {
         } : operation === "team-season-analytics" ? { event_key: eventKey, team_keys: [], counts: { teams_total: 0, season_analytics_published: 0, season_analytics_failed: 0 } } : {}),
       };
       await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(initial));
+      if (operation === "season-ingest") {
+        await createDiscoveryServiceClient(env).put(`admin/discovery-jobs/${year}.json`, JSON.stringify({
+          year, mode: "year", workflow_id: workflowId, status: "running", stage: "queued",
+          events: 0, teams: 0, team_pages: 0, steps: 0, error: null,
+          started_at: requestedAt, updated_at: requestedAt,
+        } satisfies AdminDiscoveryJobRecord));
+      }
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
-      try { await workflowBinding.create({ id: workflowId, params }); }
+      try {
+        await workflowBinding.create({
+          id: workflowId,
+          params: operation === "season-ingest"
+            ? { operation: "discover-season", year, requestedAt, jobId: workflowId }
+            : params,
+        });
+      }
       catch (error) {
         const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail: error instanceof Error ? error.message : String(error), at: Date.now() }] };
         await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(failed));
