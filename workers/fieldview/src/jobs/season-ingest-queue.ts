@@ -215,9 +215,15 @@ export async function dispatchAndWaitForSeasonIngestPhase(
     return { batches: messages.length, entities: keys.length };
   });
 
+  const workflowStep = step as WorkflowStep & {
+    waitForEvent<T>(
+      name: string,
+      options: { type: string; timeout?: string },
+    ): Promise<{ payload: T }>;
+  };
   const completions: SeasonIngestCompletion[] = [];
   for (const message of messages) {
-    const completion = await step.waitForEvent<SeasonIngestCompletion>(
+    const completion = await workflowStep.waitForEvent<SeasonIngestCompletion>(
       "wait-for-" + message.batch_id,
       { type: message.event_type, timeout: "24 hours" },
     );
@@ -274,7 +280,12 @@ async function consumeSeasonIngestDeadLetters(
       }));
     }
     try {
-      const workflow = await env.SEASON_DISCOVERY.get(payload.workflow_id);
+      const workflowBinding = env.SEASON_DISCOVERY as unknown as {
+        get(id: string): Promise<{
+          sendEvent(event: { type: string; payload: unknown }): Promise<void>;
+        }>;
+      };
+      const workflow = await workflowBinding.get(payload.workflow_id);
       await workflow.sendEvent({
         type: payload.event_type,
         payload: {
@@ -379,7 +390,12 @@ export async function consumeSeasonIngestQueue(
         failed_keys: failedKeys,
         unavailable_resources: unavailableResources,
       };
-      const workflow = await env.SEASON_DISCOVERY.get(payload.workflow_id);
+      const workflowBinding = env.SEASON_DISCOVERY as unknown as {
+        get(id: string): Promise<{
+          sendEvent(event: { type: string; payload: unknown }): Promise<void>;
+        }>;
+      };
+      const workflow = await workflowBinding.get(payload.workflow_id);
       await workflow.sendEvent({ type: payload.event_type, payload: completion });
       console.info("[SEASON_INGEST_QUEUE] Batch complete", JSON.stringify({
         job_id: payload.job_id, phase: payload.phase, batch_id: payload.batch_id,
