@@ -493,9 +493,18 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
         });
         const firstChildId = `coverage-audit-${year}-${auditId}-000000`;
         await step.do("dispatch-first-coverage-audit-batch", async () => {
-          await this.env.COVERAGE_AUDIT.create({
-            id: firstChildId, params: { year, auditId, cursor: 0 },
-          });
+          try {
+            await this.env.COVERAGE_AUDIT.create({
+              id: firstChildId, params: { year, auditId, cursor: 0 },
+            });
+          } catch (error) {
+            const existing = await this.env.COVERAGE_AUDIT.get(firstChildId).catch(() => null);
+            if (!existing) throw error;
+            const status = await existing.status();
+            if (status.status === "errored" || status.status === "terminated") {
+              throw new Error("First coverage audit batch is terminal: " + firstChildId);
+            }
+          }
           return { workflow_id: firstChildId };
         });
         return { year, workflow_id: auditId, status: "running", total: prepared.total, dispatched: firstChildId };
