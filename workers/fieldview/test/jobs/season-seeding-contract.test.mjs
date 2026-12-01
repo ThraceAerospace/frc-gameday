@@ -119,7 +119,6 @@ test("team baseline seeding fans out request-budgeted independent batches", () =
 test("daily polling coordinator starts the unified season-ingestion Workflow", () => {
   const dispatch = polling.indexOf('step.do("dispatch-daily-unified-season-ingest"');
   const projection = polling.indexOf('const discovery = await step.do("load-current-season-and-week-projection"');
-  const projection = polling.indexOf('const discovery = await step.do("load-current-season-and-week-projection"');
   const noEvents = polling.indexOf("if (allThisWeekEvents.length === 0)");
   assert.ok(dispatch >= 0 && projection > dispatch && noEvents > projection);
   assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
