@@ -142,7 +142,9 @@ async function hydrateEntity(
       .filter((item) => item.status === "unavailable")
       .map((item) => item.endpoint),
   }));
-  await store.delete(failureKey(message.year, message.phase, key));
+  await store.put(failureKey(message.year, message.phase, key), JSON.stringify({
+    year: message.year, kind: message.phase, entity_key: key, status: "recovered", recovered_at: Date.now(),
+  }));
 }
 
 export async function dispatchAndWaitForSeasonIngestPhase(
