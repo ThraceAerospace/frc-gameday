@@ -756,7 +756,9 @@ export default {
           ? await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/discovery-jobs/${year}.json`)
           : await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         const priorStatus = await workflowBinding.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
-        if (prior?.status === "completed_with_errors" && priorStatus?.status === "complete") {
+        if ((prior?.status === "completed_with_errors" ||
+             (operation === "season-ingest" && ["partial", "failed"].includes(String(prior?.status)))) &&
+            priorStatus && ["complete", "errored", "terminated"].includes(priorStatus.status)) {
           action = "start";
           retryingPartial = true;
         }
