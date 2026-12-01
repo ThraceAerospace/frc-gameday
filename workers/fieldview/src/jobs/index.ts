@@ -828,12 +828,19 @@ export default {
       }
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
       try {
-        await workflowBinding.create({
-          id: workflowId,
-          params: operation === "season-ingest"
-            ? { operation: "discover-season", year, requestedAt, jobId: workflowId }
-            : params,
-        });
+        if (operation === "season-ingest") {
+          await env.SEASON_DISCOVERY.create({
+            id: workflowId,
+            params: { operation: "discover-season", year, requestedAt, jobId: workflowId },
+          });
+        } else {
+          const administrativeWorkflowBinding = operation === "team-seed"
+            ? env.TEAM_SEED_WORKFLOW
+            : operation === "event-team-seed"
+              ? env.EVENT_TEAM_SEED_WORKFLOW
+              : env.TEAM_SEASON_ANALYTICS_WORKFLOW;
+          await administrativeWorkflowBinding.create({ id: workflowId, params });
+        }
       }
       catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
