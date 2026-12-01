@@ -26,9 +26,10 @@ export interface AdministrativeWorkflowRecord {
   team_keys?: string[]; cursor?: number; active_team_key?: string | null; team_seed_requests_accepted?: number;
   event_refresh?: { status: number; requested: number; succeeded: number; failed: number; failed_endpoints: string[] };
 }
+export type AdministrativeWorkflowUpdate = (patch: Partial<AdministrativeWorkflowRecord>) => Promise<AdministrativeWorkflowRecord | null>;
 export interface EventDirectory { year: number; events: Array<{ key: string; start_date: string; end_date: string; timezone: string }> }
 const json = (value: unknown) => JSON.stringify(value);
-const recordKey = (id: string) => "admin/runtime-jobs/" + id + ".json";
+export const recordKey = (id: string) => "admin/runtime-jobs/" + id + ".json";
 
 export async function read<T>(bucket: DiscoveryServiceClient, key: string): Promise<T | null> {
   return bucket.get<T>(key);
@@ -43,7 +44,7 @@ export async function dispatch(env: AdministrativeWorkflowEnvironment, kind: "te
 export function validTeam(key: unknown): key is string { return typeof key === "string" && /^frc\d+$/.test(key); }
 export function validEvent(key: unknown): key is string { return typeof key === "string" && /^[a-zA-Z0-9_-]+$/.test(key); }
 
-abstract class AdministrativeWorkflowBase extends WorkflowEntrypoint<AdministrativeWorkflowEnvironment, AdministrativeWorkflowParameters> {
+export abstract class AdministrativeWorkflowBase extends WorkflowEntrypoint<AdministrativeWorkflowEnvironment, AdministrativeWorkflowParameters> {
   protected abstract execute(
     p: AdministrativeWorkflowParameters,
     step: WorkflowStep,
