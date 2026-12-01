@@ -37,9 +37,11 @@ test("coverage audit distinguishes baseline readiness from lifecycle-driven full
   assert.match(audit, /stateStatus === "complete" \|\| stateStatus === "available"/);
 });
 
-test("coverage audit failure persistence is a bounded single-step operation", () => {
-  assert.match(audit, /const persistFailure = async \(detail: string\)/);
-  assert.match(audit, /record-coverage-audit-failure/);
+test("coverage audit failure persistence runs in a separate Workflow invocation", () => {
+  assert.match(audit, /action === "record-failure"/);
+  assert.match(audit, /persist-coverage-audit-failure/);
+  assert.match(audit, /failureWorkflowId = `coverage-audit-\$\{year\}-\$\{auditId\}-failure-/);
+  assert.match(audit, /this\.env\.COVERAGE_AUDIT\.create\(/);
   assert.match(audit, /current\?\.workflow_id === auditId/);
   assert.doesNotMatch(audit, /mapWithConcurrency/);
 });
