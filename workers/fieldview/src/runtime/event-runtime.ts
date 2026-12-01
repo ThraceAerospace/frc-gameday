@@ -521,7 +521,6 @@ export class EventRuntime extends DurableObjectBase {
       return Response.json({
         event_key: this.eventKey,
         state_valid: validState,
-        refresh_required: refreshRequired,
         valid_until: validUntil,
         hydration_scope: requireFullHydration ? "full" : "baseline",
         publication_status: stateStatus,
