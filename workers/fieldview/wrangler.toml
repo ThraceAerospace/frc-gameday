@@ -142,11 +142,27 @@ binding = "TEAM_SEASON_ANALYTICS_WORKFLOW"
 class_name = "TeamSeasonAnalyticsWorkflow"
 concurrency = { limit = 1 }
 
-[[workflows]]
-name = "season-ingest"
-binding = "SEASON_INGEST_WORKFLOW"
-class_name = "SeasonIngestWorkflow"
-concurrency = { limit = 1 }
+# Production-only Queue bindings. Preview has no isolated Workflow executor and remains read-only.
+[[queues.producers]]
+binding = "SEASON_INGEST_QUEUE"
+queue = "fieldview-season-ingest"
+
+[[queues.consumers]]
+queue = "fieldview-season-ingest"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "fieldview-season-ingest-dlq"
+max_concurrency = 1
+retry_delay = 60
+
+[[queues.consumers]]
+queue = "fieldview-season-ingest-dlq"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+max_concurrency = 1
+retry_delay = 60
 
 # Preview settings are explicit: they do not inherit production variables.
 # Durable Object namespaces/storage are provisioned independently for each Preview.

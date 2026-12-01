@@ -10,8 +10,8 @@ This runbook explains what each Cloudflare Workflow does, how the workflows rela
 
 FieldView separates application orchestration from data ownership:
 
-- **Season Discovery** establishes the season's event and team directories.
-- **Event Season Readiness** and **Team Season Readiness** initialize the corresponding runtime objects.
+- **Season Discovery** is the single season-ingestion Workflow. It discovers the event directory, registers and hydrates every event runtime, then discovers the team directory and registers and hydrates every team runtime.
+- **Event Season Readiness** and **Team Season Readiness** remain separate, explicitly triggerable recovery/inspection operations; they are not dispatched by season ingestion.
 - **Polling Coordinator** dispatches recurring refresh work; EventRuntime and TeamRuntime own provider acquisition and their canonical runtime state.
 - **Coverage Audit** measures completeness. It is diagnostic; it does not repair data.
 - **Event Analytics** coordinates derived analytics across EventRuntime and TeamRuntime.
@@ -23,7 +23,7 @@ A parent Workflow may only dispatch child Workflows. A parent reporting completi
 
 ## 2. Workflow inventory
 
-The Worker registers twelve Workflow classes:
+The Worker registers eleven Workflow classes. The administrator-facing season-ingest operation is an alias that starts SeasonDiscoveryWorkflow; it is not a separate Cloudflare Workflow.
 
 | Cloudflare Workflow name | Binding | Class | Purpose |
 |---|---|---|---|
@@ -38,7 +38,6 @@ The Worker registers twelve Workflow classes:
 | `team-seed` | `TEAM_SEED_WORKFLOW` | `TeamSeedWorkflow` | Initialize one team and register historical event identities |
 | `event-team-seed` | `EVENT_TEAM_SEED_WORKFLOW` | `EventTeamSeedWorkflow` | Initialize an event and seed its participating teams |
 | `team-season-analytics` | `TEAM_SEASON_ANALYTICS_WORKFLOW` | `TeamSeasonAnalyticsWorkflow` | Rebuild team-season analytics for an event roster |
-| `season-ingest` | `SEASON_INGEST_WORKFLOW` | `SeasonIngestWorkflow` | Dispatch the independent season readiness workflows |
 
 Configured Workflow concurrency limits:
 
@@ -55,7 +54,6 @@ Configured Workflow concurrency limits:
 | Team Seed | 1 |
 | Event Team Seed | 1 |
 | Team Season Analytics | 1 |
-| Season Ingest | 1 |
 
 These are Cloudflare Workflow concurrency settings, not promises about the number of provider requests made simultaneously inside every execution. Individual workflows also implement their own batching and concurrency.
 
@@ -71,7 +69,7 @@ The `runtime` Worker has these cron triggers in `wrangler.toml`:
 
 All times are UTC.
 
-The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path. The daily 16:00 trigger refreshes the weekly event projection.
+The five-minute and daily triggers both invoke the Polling Coordinator; the daily invocation enables the daily team-polling path and starts the unified Season Discovery/ingestion Workflow if the current season is not already complete. The daily 16:00 trigger refreshes the weekly event projection.
 
 Do not create separate cron triggers for individual EventRuntime or TeamRuntime objects. Polling is centrally coordinated; Durable Object alarm polling is not the operating model.
 
@@ -100,7 +98,7 @@ The record supplies the canonical season pointer and the TBA team-directory pagi
 
 **Purpose:** Discover and publish a season's event and team directories.
 
-Discovery is phased and team-directory acquisition is resumable. The event phase obtains the requested year's event directory, publishes chunked data when needed, and registers EventRuntime identities in batches. The team phase obtains the paginated team directory and records page-level progress so incomplete pages can be retried.
+Discovery is phased and team-directory acquisition is resumable. The event phase obtains the requested year's event directory, publishes chunked data when needed, then sends bounded event batches to the dedicated Queue. The Queue consumer registers each EventRuntime and hydrates all twelve TBA event resources plus the event Statbotics matches resource. The Workflow waits for every event batch to finish before it begins team-directory discovery. The team phase obtains the paginated team directory, then sends bounded team batches to the same Queue consumer. Each TeamRuntime is registered and hydrated with all seven defined TBA, Statbotics, and FRC-Colors resources. Per-entity completion records make retries resumable. Monitor the `fieldview-season-ingest` backlog and `fieldview-season-ingest-dlq`, along with structured `[SEASON_INGEST_QUEUE]` batch/retry/dead-letter logs; a completed Workflow must have no outstanding batch waits.
 
 The workflow uses the canonical season record for TBA pagination metadata. The requested discovery year remains an explicit input and does not have to equal the canonical current season.
 
@@ -115,13 +113,13 @@ The workflow uses the canonical season record for TBA pagination metadata. The r
 - The published team registry count agrees with the manifest.
 - The discovery job record is terminal and does not report failed pages or unresolved warnings.
 
-**Important:** Discovery and runtime readiness are separate. Publishing directories and registering identities does not guarantee that every runtime has a complete initial snapshot.
+**Important:** Season ingestion hydrates provider endpoint records only. It does not require or publish complete EventState or TeamState projections; those may not be derivable before matches have been played. Complete-state rehydration remains a separate explicit operation.
 
 ### 4.3 Event Season Readiness
 
 **Purpose:** Register and initialize EventRuntime instances for the discovered events in a season.
 
-The workflow reads the published event directory, checks runtime registration/readiness, and dispatches bounded baseline initialization work for events that need it. It records outcomes for inspection.
+The workflow reads the published event directory, checks runtime registration/readiness, and dispatches bounded baseline initialization work for events that need it. It remains a separate manual recovery operation and is not part of the unified season-ingestion path. It records outcomes for inspection.
 
 **Run it when:**
 - Initializing event runtimes after discovery.
@@ -134,7 +132,7 @@ The workflow reads the published event directory, checks runtime registration/re
 
 **Purpose:** Register and initialize TeamRuntime instances for the season's published team directory.
 
-The workflow checks team runtime registration and readiness, initializes missing baseline resources, and records per-team outcomes.
+The workflow checks team runtime registration and readiness, initializes missing baseline resources, and records per-team outcomes. It remains a separate manual recovery operation and is not part of the unified season-ingestion path.
 
 **Run it when:**
 - Initializing team runtimes after the team directory is complete.
@@ -231,9 +229,8 @@ Administrative operations are split by responsibility. The Jobs module remains a
 | Team Seed | Initialize one team and register its historical event identities |
 | Event Team Seed | Initialize one event, seed its participating teams, and register their historical event identities |
 | Team Season Analytics | Rebuild the season analytics cache for the participating teams in a published event roster |
-| Season Ingest | Dispatch the independent event- and team-readiness Workflows after discovery is complete |
 
-Each Workflow owns its own batching, checkpoints, retries, progress record, and completion outcome. A successful Season Ingest run means its readiness Workflows were dispatched; it does not mean their child work has completed. Inspect the event- and team-readiness runs separately.
+The administrator-facing Season Ingest control starts the same SeasonDiscoveryWorkflow used by daily automation. It performs event discovery and full available-resource hydration first, then team discovery and full available-resource hydration. The Workflow waits for Queue batch completion at each phase boundary. It does not dispatch the independent readiness workflows.
 
 **Use the narrowest operation that matches the repair.** Do not start a season-wide readiness pass to repair one team or event, and do not use analytics rebuilds to reacquire provider data.
 
@@ -244,16 +241,15 @@ The admin interface exposes preview, start, pause, resume, and cancel controls w
 Use this order for a new season or a full season reinitialization:
 
 1. **Resolve canonical season status.** Run Season Status Resolver and verify the canonical KV record.
-2. **Discover the requested season.** Run Season Discovery for the target year.
-3. **Verify discovery publication.** Confirm the event directory exists and the team manifest is complete; investigate failed team pages.
-4. **Initialize event runtimes.** Run Event Season Readiness.
-5. **Initialize team runtimes.** Run Team Season Readiness. These readiness workflows can proceed independently once both directories are published.
-6. **Wait for child work.** Inspect child/batch executions; do not infer completion from parent dispatch alone.
-7. **Audit coverage.** Run Coverage Audit after readiness has settled.
-8. **Repair gaps.** Use the relevant readiness or dedicated administrative Workflow operation for the identified problem; do not expect the audit to repair anything.
-9. **Refresh the weekly projection.** Run Weekly Event Projection if it is missing or stale.
-10. **Return to automatic operation.** Polling Coordinator maintains recurring refreshes.
-11. **Check analytics.** Verify Event Analytics executions and publications for events with usable source data.
+2. **Start Season Ingest.** Use the administrator control or the supported discovery trigger for the target year. Both start the same `SeasonDiscoveryWorkflow` used by daily automation.
+3. **Verify the event phase.** Confirm every discovered event runtime is registered and its available endpoint resources are hydrated before team discovery begins.
+4. **Verify the team phase.** Confirm the team directory is complete and every discovered team runtime is registered and hydrated.
+5. **Inspect failures and unavailable resources.** Unavailable provider resources (for example, match data that does not exist yet) are recorded but do not fail ingestion. Retry transient failures; do not treat unavailable resources as missing full-state publications.
+6. **Audit coverage.** Run Coverage Audit after season ingestion has settled.
+7. **Repair gaps.** Use the separate Event Season Readiness or Team Season Readiness operation for targeted baseline recovery. Use the separate complete-state rehydration operation when a full EventState or TeamState publication is required.
+8. **Refresh the weekly projection.** Run Weekly Event Projection if it is missing or stale.
+9. **Return to automatic operation.** Daily automation invokes the same SeasonDiscoveryWorkflow when the current season is not complete; Polling Coordinator maintains recurring refreshes.
+10. **Check analytics.** Verify Event Analytics executions and publications for events with usable source data.
 
 A season is not ready merely because discovery or a parent readiness dispatcher completed. Use published directories, child execution outcomes, runtime state, and a current coverage audit as evidence.
 
@@ -315,7 +311,7 @@ When updating this runbook, consult these implementation files first:
 - `workers/fieldview/src/jobs/team-seed.ts` — Team Seed Workflow.
 - `workers/fieldview/src/jobs/event-team-seed.ts` — Event Team Seed Workflow and participant batching.
 - `workers/fieldview/src/jobs/team-season-analytics.ts` — Team Season Analytics Workflow.
-- `workers/fieldview/src/jobs/season-ingest.ts` — Season Ingest Workflow.
+- `workers/fieldview/src/jobs/season-ingest-queue.ts` — bounded Queue producer/consumer, per-entity idempotency, and Workflow phase acknowledgements.
 - `workers/fieldview/src/jobs/admin-workflows.ts` — Export surface for the dedicated administrative Workflows.
 - `workers/fieldview/src/runtime/index.ts` — Runtime administrative routes and scheduled dispatch.
 

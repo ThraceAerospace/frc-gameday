@@ -2,29 +2,31 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [discovery, readiness, acquisition, wrangler, polling] = await Promise.all([
+const [discovery, readiness, acquisition, wrangler, polling, queue, eventRuntime, teamRuntime] = await Promise.all([
   readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/season-readiness.ts", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/runtime-bootstrap-acquisition.ts", import.meta.url), "utf8"),
   readFile(new URL("../../wrangler.toml", import.meta.url), "utf8"),
   readFile(new URL("../../src/jobs/polling-coordinator.ts", import.meta.url), "utf8"),
+  readFile(new URL("../../src/jobs/season-ingest-queue.ts", import.meta.url), "utf8"),
+  readFile(new URL("../../src/runtime/event-runtime.ts", import.meta.url), "utf8"),
+  readFile(new URL("../../src/runtime/team-runtime.ts", import.meta.url), "utf8"),
 ]);
 
-test("season discovery dispatches baseline EventRuntime seeding after registering every event", () => {
+test("season ingestion waits for every event hydration batch before discovering teams", () => {
   const registrationStart = discovery.indexOf('if (payload.operation === "register-event-batch")');
   const registrationEnd = discovery.indexOf('if (payload.operation === "discover-team-directory")', registrationStart);
   assert.ok(registrationStart >= 0 && registrationEnd > registrationStart);
   const registration = discovery.slice(registrationStart, registrationEnd);
-  const register = registration.indexOf('namespace.get(namespace.idFromName(key))');
-  const seed = registration.indexOf('step.do("dispatch-event-baseline-seed"');
+  const dispatch = registration.indexOf("dispatchAndWaitForSeasonIngestPhase");
   const teamDiscovery = registration.indexOf('child(jobId + "-team-directory", "discover-team-directory")');
-  assert.ok(register >= 0 && seed > register,
-    "the baseline seed must not race event Durable Object registration");
-  assert.ok(teamDiscovery > seed,
-    "the seed must be dispatched as part of the initial season-discovery path");
-  assert.match(registration, /EVENT_SEASON_READINESS\.create/);
-  assert.match(registration, /params: \{ year: season, requestedAt \}/);
-  assert.match(registration, /event_baseline_seed_workflow_id/);
+  assert.ok(dispatch >= 0);
+  assert.ok(teamDiscovery > dispatch, "team discovery must start after the event Queue phase resolves");
+  assert.match(registration, /phase: "event"/);
+  assert.match(registration, /workflowId: event\.instanceId/);
+  assert.doesNotMatch(registration, /EVENT_SEASON_READINESS\.create/);
+  assert.match(queue, /waitForEvent<SeasonIngestCompletion>/);
+  assert.match(queue, /event_type: "season-ingest-" \+ input\.phase/);
 });
 
 test("baseline event seeding acquires only TBA Event and event-team roster resources", () => {
@@ -42,14 +44,51 @@ test("baseline event seeding acquires only TBA Event and event-team roster resou
   assert.doesNotMatch(eventResources, /STATBOTICS|eventMatches|eventRankings/);
 });
 
-test("the season baseline seed is not gated by weekly projection membership", () => {
+test("season ingestion resource hydration is not gated by weekly projection membership", () => {
   const registrationStart = discovery.indexOf('if (payload.operation === "register-event-batch")');
   const registrationEnd = discovery.indexOf('if (payload.operation === "discover-team-directory")', registrationStart);
   const registration = discovery.slice(registrationStart, registrationEnd);
   assert.doesNotMatch(registration, /WEEKLY_EVENT_PROJECTION|events-this-week|weekStart|weekEnd/);
-  assert.match(registration, /EVENT_SEASON_READINESS\.create/);
+  assert.match(registration, /dispatchAndWaitForSeasonIngestPhase/);
 });
 
+test("season ingestion covers every runtime-owned resource endpoint", () => {
+  const eventStart = eventRuntime.indexOf("export function eventResourceEndpoints");
+  const eventEnd = eventRuntime.indexOf("/**", eventStart);
+  const eventInventory = eventRuntime.slice(eventStart, eventEnd);
+  assert.equal((eventInventory.match(/TBA_ENDPOINTS\./g) ?? []).length, 12);
+  assert.match(queue, /eventResourceEndpoints\(key\)/);
+  assert.match(queue, /STATBOTICS_ENDPOINTS\.matches/);
+  const teamStart = teamRuntime.indexOf("export function teamResourceEndpoints");
+  const teamEnd = teamRuntime.indexOf("function maxAge", teamStart);
+  const teamInventory = teamRuntime.slice(teamStart, teamEnd);
+  assert.equal((teamInventory.match(/\{ provider:/g) ?? []).length, 7);
+  assert.match(queue, /teamResourceEndpoints\(key, message\.year\)/);
+  assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState/);
+});
+test("season ingestion uses one bounded Queue with dead-letter reporting", () => {
+  assert.match(wrangler, /binding = "SEASON_INGEST_QUEUE"/);
+  assert.match(wrangler, /queue = "fieldview-season-ingest"/);
+  assert.match(wrangler, /max_batch_size = 1/);
+  assert.match(wrangler, /max_concurrency = 1/);
+  assert.match(wrangler, /dead_letter_queue = "fieldview-season-ingest-dlq"/);
+  assert.match(wrangler, /queue = "fieldview-season-ingest-dlq"/);
+  assert.match(queue, /EVENT_KEYS_PER_MESSAGE = 6/);
+  assert.match(queue, /TEAM_KEYS_PER_MESSAGE = 10/);
+  assert.match(queue, /MAX_DELIVERIES = 6/);
+  assert.match(queue, /consumeSeasonIngestDeadLetters/);
+  assert.doesNotMatch(queue, /publish-state|normalizeFieldViewEventState|normalizeFieldViewTeamState|season-analytics/);
+});
+
+test("manual and automated season ingestion both start SeasonDiscoveryWorkflow", () => {
+  assert.match(discovery, /if \(operation === "season-ingest"\) \{\s*await env\.SEASON_DISCOVERY\.create\(\{\s*id: workflowId,\s*params: \{ operation: "discover-season", year, requestedAt, jobId: workflowId \}/);
+  assert.match(discovery, /: env\.SEASON_DISCOVERY;/);
+  assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
+  assert.match(polling, /operation: "discover-season"/);
+  assert.doesNotMatch(polling, /EVENT_SEASON_READINESS!\.create/);
+  assert.doesNotMatch(wrangler, /name = "season-ingest"/);
+  assert.doesNotMatch(discovery, /SEASON_INGEST_WORKFLOW/);
+});
 
 test("daily event baseline dispatcher fans out request-budgeted independent batches", () => {
   assert.ok(readiness.includes("eventKeys?: string[]"));
@@ -77,10 +116,15 @@ test("team baseline seeding fans out request-budgeted independent batches", () =
   assert.ok(!readiness.includes("wait-team-baseline-child-"));
 });
 
-test("daily polling coordinator dispatches season baseline seeding", () => {
-  assert.ok(polling.includes("EVENT_SEASON_READINESS"));
-  assert.ok(polling.includes("dispatch-daily-event-baseline-seeding"));
-  assert.ok(polling.includes("if (pollTeams && this.env.EVENT_SEASON_READINESS)"));
+test("daily polling coordinator starts the unified season-ingestion Workflow", () => {
+  const dispatch = polling.indexOf('step.do("dispatch-daily-unified-season-ingest"');
+  const projection = polling.indexOf('const discovery = await step.do("load-current-season-and-week-projection"');
+  const noEvents = polling.indexOf("if (allThisWeekEvents.length === 0)");
+  assert.ok(dispatch >= 0 && projection > dispatch && noEvents > projection);
+  assert.match(polling, /this\.env\.SEASON_DISCOVERY!\.create/);
+  assert.match(polling, /operation: "discover-season"/);
+  assert.doesNotMatch(polling, /EVENT_SEASON_READINESS!\.create/);
+  assert.match(polling, /routine_polling_skipped: true/);
 });
 
 test("event and team baseline workflows permit bounded parallel batches", () => {

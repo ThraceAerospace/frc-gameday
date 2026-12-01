@@ -5,17 +5,19 @@ import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
 
 import { isValidEventLifecycleInput, lifecycleFor } from "./calendar.ts";
 import type { TbaEvent } from "./calendar.ts";
-import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow } from "./admin-workflows.ts";
+import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow } from "./admin-workflows.ts";
 import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
+import { consumeSeasonIngestQueue, dispatchAndWaitForSeasonIngestPhase } from "./season-ingest-queue.ts";
+import type { SeasonIngestQueueBatch, SeasonIngestQueueBinding, SeasonIngestQueueEnvironment } from "./season-ingest-queue.ts";
 import type { AdministrativeWorkflowParameters } from "./admin-workflows.ts";
 import { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow } from "./season-readiness.ts";
 import type { SeasonEnvironment } from "./season-readiness.ts";
 export { EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow };
-export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow };
+export { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow };
 
 interface DiscoveryDocument {
   year: number;
@@ -31,7 +33,7 @@ interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   TEAM_SEED_WORKFLOW: Workflow;
   EVENT_TEAM_SEED_WORKFLOW: Workflow;
   TEAM_SEASON_ANALYTICS_WORKFLOW: Workflow;
-  SEASON_INGEST_WORKFLOW: Workflow;
+  SEASON_INGEST_QUEUE: SeasonIngestQueueBinding;
   POLLING_COORDINATOR?: Workflow;
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
@@ -61,6 +63,10 @@ interface AdminDiscoveryJobRecord {
   team_directory_complete?: boolean;
   team_generation?: number;
   event_baseline_seed_workflow_id?: string;
+  events_hydrated?: number;
+  teams_registered?: number;
+  teams_hydrated?: number;
+  unavailable_resources?: number;
   steps: number;
   error: string | null;
   started_at: number;
@@ -233,72 +239,34 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
       }
 
       if (payload.operation === "register-event-batch") {
-        const kind = "event";
         const keys = (await readJson<DiscoveryDocument>(store, `discovery/events/${season}.json`))?.events.map(item => item.key) ?? [];
-        const valid = [...new Set(keys)].filter(key => /^[a-zA-Z0-9_-]+$/.test(key));
-        const cursor = Math.max(0, Math.floor(payload.cursor ?? 0));
-        const batchSize = 10;
-        const batch = valid.slice(cursor, cursor + batchSize);
-        const namespace = this.env.EVENT_RUNTIME;
-        if (!namespace) throw new Error("event runtime namespace is unavailable");
-        const markerPrefix = "registry/runtime-events/";
-        for (const key of batch) {
-          await step.do("register-event-" + key, async () => {
-            if (await store.get(markerPrefix + key + ".json") !== null) return { alreadyRegistered: true };
-            const response = await namespace.get(namespace.idFromName(key)).fetch(new Request("https://event-runtime/register", {
-              method: "POST",
-              headers: {
-                Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
-                "X-FieldView-Event-Key": key,
-              },
-            }));
-            if (!response.ok) throw new Error("event runtime registration failed for " + key + " with HTTP " + response.status);
-            await store.put(markerPrefix + key + ".json", "{}");
-            return { registered: true };
-          });
-        }
-        const next = cursor + batch.length;
-        if (next < valid.length) {
-          const nextId = jobId + "-event-registration-" + String(next).padStart(4, "0");
-          await child(nextId, "register-event-batch", next);
-          await update("record-event-registration-progress-" + cursor, {
-            stage: "registering_events", events: valid.length,
-          });
-          return { kind, registered: next, total: valid.length, next: nextId };
-        }
-        // Season seeding must publish a baseline EventState for every discovered
-        // event, independent of the current-week projection. The dedicated
-        // EventSeasonReadiness workflow acquires only TBA Event + event teams
-        // into each EventRuntime; full hydration remains week-window driven.
-        const baselineSeedWorkflowId = jobId + "-event-baseline-seed";
-        await step.do("dispatch-event-baseline-seed", async () => {
-          try {
-            await this.env.EVENT_SEASON_READINESS.create({
-              id: baselineSeedWorkflowId,
-              params: { year: season, requestedAt },
-            });
-            return { workflow_id: baselineSeedWorkflowId, dispatched: true };
-          } catch (error) {
-            // Workflow creation is idempotent across a retried final registration
-            // batch. Accept an existing active or completed instance, but surface
-            // a terminal failure rather than silently claiming the seed ran.
-            const existing = await this.env.EVENT_SEASON_READINESS.get(baselineSeedWorkflowId).catch(() => null);
-            if (!existing) throw error;
-            const status = await existing.status();
-            if (status.status === "errored" || status.status === "terminated") {
-              throw new Error("Event baseline seed workflow " + status.status + ": " + baselineSeedWorkflowId);
-            }
-            return { workflow_id: baselineSeedWorkflowId, dispatched: false, existing_status: status.status };
-          }
-        });
-        await update("record-event-registration-complete", {
+        const valid = [...new Set(keys)].filter(key => key.startsWith(String(season)) && /^[0-9]{4}[a-zA-Z0-9_-]+$/.test(key)).sort();
+        if (valid.length !== new Set(keys).size) throw new Error("The discovered event directory contains invalid or cross-season event keys");
+        if (!valid.length) throw new Error("No valid events were discovered for " + season);
+        const hydration = await dispatchAndWaitForSeasonIngestPhase(
+          this.env as JobsEnvironment & SeasonIngestQueueEnvironment,
+          step,
+          {
+            workflowId: event.instanceId,
+            jobId,
+            year: season,
+            phase: "event",
+            keys: valid,
+          },
+        );
+        await update("record-event-ingestion-complete", {
           stage: "discovering_teams",
-          event_baseline_seed_workflow_id: baselineSeedWorkflowId,
+          events: valid.length,
+          events_hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
         });
         await child(jobId + "-team-directory", "discover-team-directory");
         return {
-          kind, registered: valid.length, next: "discover-team-directory",
-          event_baseline_seed_workflow_id: baselineSeedWorkflowId,
+          kind: "event",
+          registered: valid.length,
+          hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
+          next: "discover-team-directory",
         };
       }
 
@@ -373,16 +341,33 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
           }
         }
         if (teamKeys.length === 0) throw new Error("TBA returned an empty team directory");
-        // Team directory publication is discovery only. TeamRuntime identities
-        // are registered lazily from active EventRuntime rosters, or by the
-        // separately triggerable baseline team-seed workflow.
-        await update("record-team-directory-complete", {
-          stage: "complete", status: "completed", teams: teamKeys.length, team_pages: expectedPages,
-          expected_team_pages: expectedPages, failed_team_pages: [], warnings,
-          team_directory_complete: true, team_generation: generation,
+        // The team phase starts only after every event batch has reported
+        // successful registration and full available-resource hydration.
+        const hydration = await dispatchAndWaitForSeasonIngestPhase(
+          this.env as JobsEnvironment & SeasonIngestQueueEnvironment,
+          step,
+          {
+            workflowId: event.instanceId,
+            jobId,
+            year: season,
+            phase: "team",
+            keys: teamKeys,
+          },
+        );
+        await update("record-team-ingestion-complete", {
+          stage: "complete", status: "completed", teams: teamKeys.length,
+          teams_registered: teamKeys.length, teams_hydrated: hydration.completed,
+          team_pages: expectedPages, expected_team_pages: expectedPages,
+          failed_team_pages: [], warnings, team_directory_complete: true,
+          team_generation: generation,
+          unavailable_resources: (job?.unavailable_resources ?? 0) + hydration.unavailable,
         });
-        return { year: season, stage: "complete", status: "completed", teams: teamKeys.length,
-          team_runtimes_registered: 0 };
+        return {
+          year: season, stage: "complete", status: "completed",
+          teams: teamKeys.length, team_runtimes_registered: teamKeys.length,
+          teams_hydrated: hydration.completed,
+          unavailable_resources: hydration.unavailable,
+        };
       }
 
       throw new Error("Unsupported season discovery operation: " + String(payload.operation));
@@ -718,7 +703,7 @@ export default {
       const workflowBinding = operation === "team-seed" ? env.TEAM_SEED_WORKFLOW
         : operation === "event-team-seed" ? env.EVENT_TEAM_SEED_WORKFLOW
         : operation === "team-season-analytics" ? env.TEAM_SEASON_ANALYTICS_WORKFLOW
-        : env.SEASON_INGEST_WORKFLOW;
+        : env.SEASON_DISCOVERY;
       if (!operationValues.includes(operation as typeof operationValues[number])) return Response.json({ error: "Invalid runtime job operation" }, { status: 400 });
       const year = Number(request.method === "GET" ? url.searchParams.get("year") : value.year);
       if (!Number.isInteger(year) || year < 1992 || year > 2200) return Response.json({ error: "Invalid season year" }, { status: 400 });
@@ -731,7 +716,9 @@ export default {
       let pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
       if (request.method === "GET") {
         if (!pointer) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
-        const record = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
+        const record = operation === "season-ingest"
+          ? await readJson<AdminDiscoveryJobRecord>(createDiscoveryServiceClient(env), `admin/discovery-jobs/${year}.json`)
+          : await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         if (!record) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         let workflowStatus: string | null = null;
         try { workflowStatus = (await (await workflowBinding.get(pointer.workflow_id)).status()).status; } catch { workflowStatus = null; }
@@ -739,7 +726,26 @@ export default {
           : workflowStatus === "terminated" ? "cancelled"
           : workflowStatus === "errored" ? "failed"
           : workflowStatus === "complete" ? record.status : record.status;
-        return Response.json({ ...record, status: mappedStatus, workflow_status: workflowStatus }, {
+        const responseRecord = operation === "season-ingest"
+          ? {
+              ...record,
+              operation: "season-ingest",
+              phase: (record as AdminDiscoveryJobRecord).stage,
+              processed: ((record as AdminDiscoveryJobRecord).events_hydrated ?? 0) + ((record as AdminDiscoveryJobRecord).teams_hydrated ?? 0),
+              total: ((record as AdminDiscoveryJobRecord).events ?? 0) + ((record as AdminDiscoveryJobRecord).teams ?? 0),
+              counts: {
+                events_discovered: (record as AdminDiscoveryJobRecord).events,
+                teams_discovered: (record as AdminDiscoveryJobRecord).teams,
+                events_hydrated: (record as AdminDiscoveryJobRecord).events_hydrated ?? 0,
+                teams_hydrated: (record as AdminDiscoveryJobRecord).teams_hydrated ?? 0,
+                unavailable_resources: (record as AdminDiscoveryJobRecord).unavailable_resources ?? 0,
+              },
+              errors: (record as AdminDiscoveryJobRecord).error
+                ? [{ key: "season", detail: (record as AdminDiscoveryJobRecord).error, at: (record as AdminDiscoveryJobRecord).updated_at }]
+                : [],
+            }
+          : record;
+        return Response.json({ ...responseRecord, status: mappedStatus, workflow_status: workflowStatus }, {
           headers: { "Cache-Control": "no-store" },
         });
       }
@@ -747,9 +753,13 @@ export default {
       let retryingPartial = false;
       if (!["start", "pause", "resume", "cancel", "preview"].includes(action)) return Response.json({ error: "Invalid runtime job action" }, { status: 400 });
       if (action === "resume" && pointer) {
-        const prior = await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
+        const prior = operation === "season-ingest"
+          ? await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/discovery-jobs/${year}.json`)
+          : await readJson<Record<string, unknown>>(createDiscoveryServiceClient(env), `admin/runtime-jobs/${pointer.workflow_id}.json`);
         const priorStatus = await workflowBinding.get(pointer.workflow_id).then((instance) => instance.status()).catch(() => null);
-        if (prior?.status === "completed_with_errors" && priorStatus?.status === "complete") {
+        if ((prior?.status === "completed_with_errors" ||
+             (operation === "season-ingest" && ["partial", "failed"].includes(String(prior?.status)))) &&
+            priorStatus && ["complete", "errored", "terminated"].includes(priorStatus.status)) {
           action = "start";
           retryingPartial = true;
         }
@@ -809,11 +819,40 @@ export default {
         } : operation === "team-season-analytics" ? { event_key: eventKey, team_keys: [], counts: { teams_total: 0, season_analytics_published: 0, season_analytics_failed: 0 } } : {}),
       };
       await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(initial));
+      if (operation === "season-ingest") {
+        await createDiscoveryServiceClient(env).put(`admin/discovery-jobs/${year}.json`, JSON.stringify({
+          year, mode: "year", workflow_id: workflowId, status: "running", stage: "queued",
+          events: 0, teams: 0, team_pages: 0, steps: 0, error: null,
+          started_at: requestedAt, updated_at: requestedAt,
+        } satisfies AdminDiscoveryJobRecord));
+      }
       await createDiscoveryServiceClient(env).put(indexKey, JSON.stringify({ workflow_id: workflowId }));
-      try { await workflowBinding.create({ id: workflowId, params }); }
+      try {
+        if (operation === "season-ingest") {
+          await env.SEASON_DISCOVERY.create({
+            id: workflowId,
+            params: { operation: "discover-season", year, requestedAt, jobId: workflowId },
+          });
+        } else {
+          const administrativeWorkflowBinding = operation === "team-seed"
+            ? env.TEAM_SEED_WORKFLOW
+            : operation === "event-team-seed"
+              ? env.EVENT_TEAM_SEED_WORKFLOW
+              : env.TEAM_SEASON_ANALYTICS_WORKFLOW;
+          await administrativeWorkflowBinding.create({ id: workflowId, params });
+        }
+      }
       catch (error) {
-        const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail: error instanceof Error ? error.message : String(error), at: Date.now() }] };
+        const detail = error instanceof Error ? error.message : String(error);
+        const failed = { ...initial, status: "failed", phase: "failed", errors: [{ key: subject, detail, at: Date.now() }] };
         await createDiscoveryServiceClient(env).put(`admin/runtime-jobs/${workflowId}.json`, JSON.stringify(failed));
+        if (operation === "season-ingest") {
+          await createDiscoveryServiceClient(env).put(`admin/discovery-jobs/${year}.json`, JSON.stringify({
+            year, mode: "year", workflow_id: workflowId, status: "failed", stage: "failed",
+            events: 0, teams: 0, team_pages: 0, steps: 0, error: detail.slice(0, 500),
+            started_at: requestedAt, updated_at: Date.now(),
+          } satisfies AdminDiscoveryJobRecord));
+        }
         return Response.json(failed, { status: 409 });
       }
       return Response.json(initial, { status: 202, headers: { "Cache-Control": "no-store" } });
@@ -975,6 +1014,7 @@ export default {
         started_at: requestedAt, updated_at: requestedAt,
       };
       await createDiscoveryServiceClient(env).put(key, JSON.stringify(job));
+      await createDiscoveryServiceClient(env).put(`admin/runtime-job-index/season-ingest/${year}.json`, JSON.stringify({ workflow_id: workflowId }));
       try {
         await env.SEASON_DISCOVERY.create({
           id: workflowId,
@@ -1164,6 +1204,9 @@ export default {
       return Response.json({ workflow_id: id, scheduled_at: scheduledAt, status: "queued" }, { status: 202 });
     }
     return Response.json({ error: "Not found" }, { status: 404 });
+  },
+  async queue(batch: SeasonIngestQueueBatch, env: JobsEnvironment): Promise<void> {
+    await consumeSeasonIngestQueue(batch, env as JobsEnvironment & SeasonIngestQueueEnvironment);
   },
 
 };
