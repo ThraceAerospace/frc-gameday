@@ -51,6 +51,9 @@ export default {
       }));
     }));
   },
+  queue(batch: Parameters<typeof jobsWorker.queue>[0], env: RuntimeWorkerEnvironment): Promise<void> {
+    return jobsWorker.queue(batch, env);
+  },
   fetch(request: Request, env: RuntimeWorkerEnvironment, context: RuntimeContext): Promise<Response> {
     const runtimeEnv: RuntimeEnvironment = {
       ...env,
@@ -61,4 +64,4 @@ export default {
 };
 
 export { EventRuntime, TeamRuntime, Multiplexer, RemoteSessionRuntime } from "./runtime/index.ts";
-export { SeasonDiscoveryWorkflow, EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow, CoverageAuditWorkflow, TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, SeasonIngestWorkflow, PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow } from "./jobs/index.ts";
+export { SeasonDiscoveryWorkflow, EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow, CoverageAuditWorkflow, TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow } from "./jobs/index.ts";
