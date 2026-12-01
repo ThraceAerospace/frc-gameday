@@ -241,16 +241,15 @@ The admin interface exposes preview, start, pause, resume, and cancel controls w
 Use this order for a new season or a full season reinitialization:
 
 1. **Resolve canonical season status.** Run Season Status Resolver and verify the canonical KV record.
-2. **Discover the requested season.** Run Season Discovery for the target year.
-3. **Verify discovery publication.** Confirm the event directory exists and the team manifest is complete; investigate failed team pages.
-4. **Initialize event runtimes.** Run Event Season Readiness.
-5. **Initialize team runtimes.** Run Team Season Readiness. These readiness workflows can proceed independently once both directories are published.
-6. **Wait for child work.** Inspect child/batch executions; do not infer completion from parent dispatch alone.
-7. **Audit coverage.** Run Coverage Audit after readiness has settled.
-8. **Repair gaps.** Use the relevant readiness or dedicated administrative Workflow operation for the identified problem; do not expect the audit to repair anything.
-9. **Refresh the weekly projection.** Run Weekly Event Projection if it is missing or stale.
-10. **Return to automatic operation.** Polling Coordinator maintains recurring refreshes.
-11. **Check analytics.** Verify Event Analytics executions and publications for events with usable source data.
+2. **Start Season Ingest.** Use the administrator control or the supported discovery trigger for the target year. Both start the same `SeasonDiscoveryWorkflow` used by daily automation.
+3. **Verify the event phase.** Confirm every discovered event runtime is registered and its available endpoint resources are hydrated before team discovery begins.
+4. **Verify the team phase.** Confirm the team directory is complete and every discovered team runtime is registered and hydrated.
+5. **Inspect failures and unavailable resources.** Unavailable provider resources (for example, match data that does not exist yet) are recorded but do not fail ingestion. Retry transient failures; do not treat unavailable resources as missing full-state publications.
+6. **Audit coverage.** Run Coverage Audit after season ingestion has settled.
+7. **Repair gaps.** Use the separate Event Season Readiness or Team Season Readiness operation for targeted baseline recovery. Use the separate complete-state rehydration operation when a full EventState or TeamState publication is required.
+8. **Refresh the weekly projection.** Run Weekly Event Projection if it is missing or stale.
+9. **Return to automatic operation.** Daily automation invokes the same SeasonDiscoveryWorkflow when the current season is not complete; Polling Coordinator maintains recurring refreshes.
+10. **Check analytics.** Verify Event Analytics executions and publications for events with usable source data.
 
 A season is not ready merely because discovery or a parent readiness dispatcher completed. Use published directories, child execution outcomes, runtime state, and a current coverage audit as evidence.
 
