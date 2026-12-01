@@ -549,18 +549,15 @@ export class CoverageAuditWorkflow extends WorkflowEntrypoint<JobsEnvironment, C
               analytics?: { status?: string; cohort_status?: string | null };
               event_state?: { status?: string; generated_at?: number | null; source_revision?: number | null };
             };
-            type EndpointAuditState = { key?: string; lastFetchedAt?: number | null; last_fetched_at?: number | null; lastWebhookAt?: number | null; last_webhook_at?: number | null; expiresAt?: number | null; expires_at?: number | null; status?: string };
-            const endpoints: EndpointAuditState[] = Array.isArray(state.endpoints)
-              ? state.endpoints as EndpointAuditState[]
-              : Object.entries(state.endpoints ?? {}).map(([key, value]) => ({ key, ...value }));
-            const acquired = endpoints.filter((resource) =>
-              resource.lastFetchedAt != null || resource.last_fetched_at != null ||
-              resource.lastWebhookAt != null || resource.last_webhook_at != null);
-            const incomplete = endpoints.filter((resource) =>
-              resource.status === "failed" || resource.status === "unavailable" ||
-              ((resource.expiresAt ?? resource.expires_at) != null &&
-                (resource.expiresAt ?? resource.expires_at)! < Date.now()));
+            // /state exposes the exact expected resource set for this runtime and
+            // season. Use it for coverage so old endpoint records from other
+            // seasons cannot make a current TeamRuntime look fully hydrated.
             const resourceRecords = state.resources ?? [];
+            const acquired = resourceRecords.filter((resource) =>
+              resource.last_fetched_at != null || resource.last_webhook_at != null);
+            const incomplete = resourceRecords.filter((resource) =>
+              resource.status === "failed" || resource.status === "unavailable" ||
+              (resource.expires_at != null && resource.expires_at < Date.now()));
             if (item.kind === "event") {
               // Baseline EventState requires only the event and its participant roster.
               // Other TBA/Statbotics resources are lifecycle-driven hydration.
