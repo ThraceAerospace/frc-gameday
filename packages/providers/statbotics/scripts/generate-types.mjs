@@ -6,6 +6,11 @@ import { join } from "node:path";
 const url = process.env.STATBOTICS_OPENAPI_URL?.trim() || "https://api.statbotics.io/openapi.json";
 const output = "packages/providers/statbotics/src/generated.ts";
 
+async function generatedOutputContainsFieldViewSchemas(path) {
+  const { readFile } = await import("node:fs/promises");
+  return (await readFile(path, "utf8")).includes("FieldViewStatbotics");
+}
+
 async function main() {
   let response;
   try {
@@ -14,16 +19,16 @@ async function main() {
       signal: AbortSignal.timeout(20_000),
     });
   } catch (error) {
-    if (existsSync(output)) {
-      console.warn(`Statbotics OpenAPI fetch failed; keeping existing generated types. ${error instanceof Error ? error.message : String(error)}`);
+    if (existsSync(output) && !await generatedOutputContainsFieldViewSchemas(output)) {
+      console.warn(`Statbotics OpenAPI fetch failed; keeping existing upstream-generated types. ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     throw new Error(`Statbotics OpenAPI fetch failed and no generated types exist: ${error instanceof Error ? error.message : String(error)}`);
   }
 
   if (!response.ok) {
-    if (existsSync(output)) {
-      console.warn(`Statbotics OpenAPI fetch failed with HTTP ${response.status}; keeping existing generated types.`);
+    if (existsSync(output) && !await generatedOutputContainsFieldViewSchemas(output)) {
+      console.warn(`Statbotics OpenAPI fetch failed with HTTP ${response.status}; keeping existing upstream-generated types.`);
       return;
     }
     throw new Error(`Statbotics OpenAPI fetch failed: HTTP ${response.status} (${url})`);
