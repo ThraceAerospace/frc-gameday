@@ -219,7 +219,6 @@ async function main() {
     'export type StatboticsRecordLine = NonNullable<NonNullable<StatboticsTeamEvent["record"]>["qual"]>;',
     'export type StatboticsTeamRecord = NonNullable<StatboticsTeamEvent["record"]>;',
     'export type StatboticsEpaProfile = NonNullable<StatboticsTeamYear["epa"]>;',
-    'export type StatboticsMatchStatus = "loading" | "ready" | "unavailable";',
     '',
   ].join("\n");
 
