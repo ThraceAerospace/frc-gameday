@@ -102,8 +102,10 @@ export function buildMatchFlags(
   context: MatchFlagContext = buildMatchFlagContext(data),
 ): FieldViewMatchFlags {
   const { match, statbotics } = record;
-  const redProbability = typeof statbotics?.pred?.red_win_prob === "number"
-    ? statbotics.pred.red_win_prob
+  const rawRedProbability = statbotics?.pred?.red_win_prob;
+  const redProbability = typeof rawRedProbability === "number" &&
+    Number.isFinite(rawRedProbability) && rawRedProbability >= 0 && rawRedProbability <= 1
+    ? rawRedProbability
     : null;
   const prediction = predictionClassification(redProbability);
   const predictedWinner = redProbability === null || redProbability === 0.5

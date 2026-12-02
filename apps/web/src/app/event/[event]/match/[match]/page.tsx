@@ -213,7 +213,7 @@ export default async function MatchPage({
               label="The Blue Alliance"
             />
 
-            {match.videos?.map((video: any) => (
+            {match.videos?.map((video) => (
               <ExternalLink
                 key={`${video.type}-${video.key}`}
                 href={

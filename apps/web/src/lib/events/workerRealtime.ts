@@ -347,7 +347,7 @@ class WorkerEventWebSocket {
       const current = this.analyticsPublications.get(eventKey);
       const headers = new Headers();
       if (current?.etag) headers.set("If-None-Match", current.etag);
-      let response = await fetch(url, { cache: "no-store", headers });
+      const response = await fetch(url, { cache: "no-store", headers });
       if (response.status === 304) return;
       if (!response.ok) throw new Error("Analytics request failed: HTTP " + response.status);
       const value = await response.json() as CanonicalAnalyticsPublication;
@@ -373,7 +373,7 @@ class WorkerEventWebSocket {
       const current = this.snapshots.get(eventKey);
       const headers = new Headers();
       if (current?.complete && current.etag) headers.set("If-None-Match", current.etag);
-      let response = await fetch(url, { cache: "no-store", headers });
+      const response = await fetch(url, { cache: "no-store", headers });
       if (response.status === 304) { recovered = true; return; }
       if (!response.ok) throw new Error(`Snapshot request failed: HTTP ${response.status}`);
       const version = Number(response.headers.get("X-FieldView-Snapshot-Version"));

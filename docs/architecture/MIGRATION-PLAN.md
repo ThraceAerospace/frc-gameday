@@ -18,7 +18,7 @@ This document is a release gate, not permission to deploy production. Merge and 
 4. EventState and TeamState are ephemeral normalized read projections derived from stored provider endpoint records. They are not persisted canonical publications.
 5. Snapshot reads are read-only: no provider calls, runtime registration, workflow dispatch, readiness mutation, or Durable Object storage writes.
 6. Workflows own durable multi-step orchestration. The polling coordinator owns lifecycle cadence, prioritization, bounded concurrency, overlap prevention, and refresh dispatch.
-7. Durable Object alarm polling, Cloudflare Queue refresh paths, Redis, R2, and browser IndexedDB normalized-state persistence are not part of the architecture.
+7. Durable Object alarm polling, provider-refresh Queue paths, Redis, R2, and browser IndexedDB normalized-state persistence are not part of the architecture. The bounded season-ingestion Queue/DLQ is the sole approved Queue path.
 8. Realtime is snapshot-first. The SharedWorker obtains the HTTP snapshot before subscribing to the single Multiplexer-owned `/stream`.
 9. State notifications carry the actual changed EventState snapshot or team-event patch/data, together with identity and ordering/revision metadata. Analytics notifications carry the committed analytics publication. Revision-only invalidations are invalid.
 10. Notifications, sequence gaps, disconnects, and reconnects never trigger hidden HTTP snapshot or analytics refetches. Reconnect restores subscriptions only.
@@ -32,7 +32,7 @@ The event publication path now includes the derived EventState in the notificati
 ## Gate 1 — Repository and contract validation
 
 - Review the complete branch diff against `main`; verify that only intended product, runtime, configuration, test, and current documentation changes remain.
-- Confirm there are no Redis/ioredis imports, Vercel WebSocket or webhook relays, browser provider clients, R2 bindings, Queue producers/consumers, or Durable Object alarm handlers/calls.
+- Confirm there are no Redis/ioredis imports, Vercel WebSocket or webhook relays, browser provider clients, R2 bindings, provider-refresh Queue paths, or Durable Object alarm handlers/calls. Confirm the only Queue producer/consumer is the bounded season-ingestion pipeline and its DLQ.
 - Confirm provider acquisition is not duplicated after first-registration bootstrap.
 - Confirm EventState/TeamState are derived from endpoint records at read time and no persisted normalized-state fallback exists.
 - Confirm all state-change publications contain changed data, not revision-only invalidations.

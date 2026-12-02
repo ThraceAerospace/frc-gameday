@@ -71,7 +71,7 @@ export default function MatchInsightsPanel({ match }: Props) {
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--fv-brand)]">FieldView Insights</p>
           <h2 className="mt-1 text-xl font-semibold">Match analytics</h2>
-          <p className="mt-1 text-sm text-neutral-400">Pre-match model estimates compared with the official result and the model's rating update.</p>
+          <p className="mt-1 text-sm text-neutral-400">Pre-match model estimates compared with the official result and the model&apos;s rating update.</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${hasStatbotics ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-200"}`}>{hasStatbotics ? "Statbotics data available" : "Statbotics data unavailable"}</span>
       </div>

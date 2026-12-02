@@ -31,7 +31,7 @@ Cloudflare Workflows own durable multi-step orchestration, including discovery, 
 
 The Worker-level polling coordinator selects eligible runtime identities, applies lifecycle cadence, prioritization, concurrency, overlap prevention, and aggregate request budgets, then dispatches bounded refresh commands. The coordinator does not fetch provider data or construct provider payloads. Each runtime performs its own subsequent provider acquisition and reconciliation.
 
-Durable Object alarms are not used for polling. Cloudflare Queues are not part of the refresh path. Do not introduce Redis, R2, or alternate compatibility infrastructure.
+Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The dedicated season-ingestion Queue/DLQ is an approved bounded batch-dispatch mechanism. Do not introduce Redis, R2, or alternate compatibility infrastructure.
 
 ## Read and realtime lifecycle
 
@@ -52,7 +52,7 @@ A new page/client read or an explicit user refresh may perform an HTTP read. Rea
 | KV | Small disposable projections and canonical pointers; never authoritative provider records |
 | Browser SharedWorker memory | Ephemeral normalized snapshot cache and realtime subscription state |
 
-R2, Redis/ioredis, Queue producer/consumer paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture.
+R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion Queue and its DLQ are the sole approved Queue path.
 
 ## Domain boundaries
 

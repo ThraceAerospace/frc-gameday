@@ -38,7 +38,7 @@ FieldView is a FIRST Robotics Competition data application. The repository is an
 - Durable Object SQLite is the canonical store for runtime-owned provider endpoint records and runtime-scoped state.
 - D1 owns discovery records and operational/system records, through typed repository methods.
 - KV is limited to small, disposable, non-authoritative projections and canonical pointers.
-- Do not introduce R2, Redis/ioredis, Cloudflare Queue producer/consumer paths, generic object-storage HTTP APIs, or browser IndexedDB persistence for normalized state.
+- Do not introduce R2, Redis/ioredis, generic object-storage HTTP APIs, or browser IndexedDB persistence for normalized state. The dedicated Cloudflare Queue and DLQ are reserved for bounded season ingestion; they are not a provider polling or runtime refresh path.
 - Durable Object alarm polling is not used. Do not add `alarm()` handlers or call `setAlarm()` / `deleteAlarm()`. The polling coordinator and explicitly started Workflows own scheduling.
 - EventState and TeamState are normalized client-facing projections. Build them at read time from the owning runtime's durable provider endpoint records. They may be retained in disposable memory as a hot cache, but must not be persisted as canonical state.
 - A snapshot read must not write Durable Object storage. Cache eviction must only cause the projection to be recomputed.

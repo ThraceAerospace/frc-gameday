@@ -27,7 +27,7 @@ This bootstrap is an intentional first-creation exception retained to solve unre
 
 After initialization, the owning EventRuntime or TeamRuntime performs every provider request for its scope. The Worker-level polling coordinator selects resources due for refresh according to event/team lifecycle policy and dispatches explicit refresh commands with bounded concurrency and provider request spacing. The target runtime performs acquisition, conditional requests, reconciliation, persistence, and publication.
 
-Workflows may orchestrate durable multi-step operations and record their outcomes, but they do not proxy ongoing provider requests. No Queue consumer, per-runtime polling queue, or Durable Object alarm is used.
+Workflows orchestrate durable multi-step operations and record their outcomes, but do not proxy ongoing provider requests. The season-ingestion workflow dispatches bounded entity batches through its dedicated Queue consumer and DLQ. That Queue is not a per-runtime polling queue; ongoing provider refresh remains explicit runtime dispatch. Durable Object alarm polling is not used.
 
 ## Read contract
 
