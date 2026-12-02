@@ -5,7 +5,7 @@
  * provider observability. Responses remain raw so the runtime owns durable
  * response/ETag state and interpretation (including 304).
  */
-import type { operations, paths } from "./generated.js";
+import { operationPaths, type operations, type paths } from "./generated.js";
 
 /** Operation IDs defined by the generated TBA OpenAPI document. */
 export type TBAOperation = keyof operations;
@@ -111,37 +111,94 @@ export class TBAApiClient {
     }
   }
 
-  // Path identities remain available during Alpha 4 so existing durable
-  // endpoint keys do not change. Route construction lives here, not in a
-  // separately maintained endpoint registry.
-  static eventPath(key: TBAOperationPathParameters<"getEvent">["event_key"]) { return "/event/" + segment(key); }
-  static eventTeamsPath(key: TBAOperationPathParameters<"getEventTeams">["event_key"]) { return this.eventPath(key) + "/teams"; }
-  static eventTeamStatusesPath(key: TBAOperationPathParameters<"getEventTeamsStatuses">["event_key"]) { return this.eventPath(key) + "/teams/statuses"; }
-  static eventMatchesPath(key: TBAOperationPathParameters<"getEventMatches">["event_key"]) { return this.eventPath(key) + "/matches"; }
-  static eventAlliancesPath(key: TBAOperationPathParameters<"getEventAlliances">["event_key"]) { return this.eventPath(key) + "/alliances"; }
-  static eventOPRsPath(key: TBAOperationPathParameters<"getEventOPRs">["event_key"]) { return this.eventPath(key) + "/oprs"; }
-  static eventPredictionsPath(key: TBAOperationPathParameters<"getEventPredictions">["event_key"]) { return this.eventPath(key) + "/predictions"; }
-  static eventRankingsPath(key: TBAOperationPathParameters<"getEventRankings">["event_key"]) { return this.eventPath(key) + "/rankings"; }
-  static eventAwardsPath(key: TBAOperationPathParameters<"getEventAwards">["event_key"]) { return this.eventPath(key) + "/awards"; }
-  static eventMediaPath(key: TBAOperationPathParameters<"getEventMedia">["event_key"]) { return this.eventPath(key) + "/media"; }
-  static eventDistrictPointsPath(key: TBAOperationPathParameters<"getEventDistrictPoints">["event_key"]) { return this.eventPath(key) + "/district_points"; }
-  static eventAdvancementPointsPath(key: TBAOperationPathParameters<"getEventAdvancementPoints">["event_key"]) { return this.eventPath(key) + "/advancement_points"; }
-  static teamPath(key: TBAOperationPathParameters<"getTeam">["team_key"]) { return "/team/" + segment(key); }
-  static teamDistrictsPath(key: TBAOperationPathParameters<"getTeamDistricts">["team_key"]) { return this.teamPath(key) + "/districts"; }
+  /**
+   * Resolve a generated OpenAPI route template and substitute its path
+   * parameters. The FieldView-facing identity helpers below remain handwritten,
+   * but no longer duplicate any TBA route strings.
+   */
+  private static routePath<Operation extends TBAOperation>(
+    operation: Operation,
+    parameters: Record<string, string | number>,
+  ): string {
+    const route = operationPaths[operation];
+    let path: string = route.path;
+    for (const [name, value] of Object.entries(parameters)) {
+      path = path.replace(`{${name}}`, segment(String(value)));
+    }
+    if (/\{[^}]+\}/.test(path)) {
+      throw new Error(`Missing path parameter for TBA operation ${operation}: ${path}`);
+    }
+    return path;
+  }
+
+  // These helpers intentionally preserve FieldView's established resource
+  // identities while taking every URL template from generated OpenAPI data.
+  static eventPath(key: TBAOperationPathParameters<"getEvent">["event_key"]) {
+    return this.routePath("getEvent", { event_key: key });
+  }
+  static eventTeamsPath(key: TBAOperationPathParameters<"getEventTeams">["event_key"]) {
+    return this.routePath("getEventTeams", { event_key: key });
+  }
+  static eventTeamStatusesPath(key: TBAOperationPathParameters<"getEventTeamsStatuses">["event_key"]) {
+    return this.routePath("getEventTeamsStatuses", { event_key: key });
+  }
+  static eventMatchesPath(key: TBAOperationPathParameters<"getEventMatches">["event_key"]) {
+    return this.routePath("getEventMatches", { event_key: key });
+  }
+  static eventAlliancesPath(key: TBAOperationPathParameters<"getEventAlliances">["event_key"]) {
+    return this.routePath("getEventAlliances", { event_key: key });
+  }
+  static eventOPRsPath(key: TBAOperationPathParameters<"getEventOPRs">["event_key"]) {
+    return this.routePath("getEventOPRs", { event_key: key });
+  }
+  static eventPredictionsPath(key: TBAOperationPathParameters<"getEventPredictions">["event_key"]) {
+    return this.routePath("getEventPredictions", { event_key: key });
+  }
+  static eventRankingsPath(key: TBAOperationPathParameters<"getEventRankings">["event_key"]) {
+    return this.routePath("getEventRankings", { event_key: key });
+  }
+  static eventAwardsPath(key: TBAOperationPathParameters<"getEventAwards">["event_key"]) {
+    return this.routePath("getEventAwards", { event_key: key });
+  }
+  static eventMediaPath(key: TBAOperationPathParameters<"getEventMedia">["event_key"]) {
+    return this.routePath("getEventMedia", { event_key: key });
+  }
+  static eventDistrictPointsPath(key: TBAOperationPathParameters<"getEventDistrictPoints">["event_key"]) {
+    return this.routePath("getEventDistrictPoints", { event_key: key });
+  }
+  static eventAdvancementPointsPath(key: TBAOperationPathParameters<"getEventAdvancementPoints">["event_key"]) {
+    return this.routePath("getEventAdvancementPoints", { event_key: key });
+  }
+  static teamPath(key: TBAOperationPathParameters<"getTeam">["team_key"]) {
+    return this.routePath("getTeam", { team_key: key });
+  }
+  static teamDistrictsPath(key: TBAOperationPathParameters<"getTeamDistricts">["team_key"]) {
+    return this.routePath("getTeamDistricts", { team_key: key });
+  }
   static teamEventsPath(
     key: TBAOperationPathParameters<"getTeamEventsByYear">["team_key"],
     year: TBAOperationPathParameters<"getTeamEventsByYear">["year"],
-  ) { return this.teamPath(key) + "/events/" + year; }
+  ) {
+    return this.routePath("getTeamEventsByYear", { team_key: key, year });
+  }
   static teamMediaPath(
     key: TBAOperationPathParameters<"getTeamMediaByYear">["team_key"],
     year: TBAOperationPathParameters<"getTeamMediaByYear">["year"],
-  ) { return this.teamPath(key) + "/media/" + year; }
-  static statusPath() { return "/status"; }
-  static eventsPath(year: TBAOperationPathParameters<"getEventsByYear">["year"]) { return "/events/" + year; }
+  ) {
+    return this.routePath("getTeamMediaByYear", { team_key: key, year });
+  }
+  static statusPath() {
+    return this.routePath("getStatus", {});
+  }
+  static eventsPath(year: TBAOperationPathParameters<"getEventsByYear">["year"]) {
+    return this.routePath("getEventsByYear", { year });
+  }
   static teamsByYearPageKeysPath(
     year: TBAOperationPathParameters<"getTeamsByYearKeys">["year"],
     page: TBAOperationPathParameters<"getTeamsByYearKeys">["page_num"],
-  ) { return "/teams/" + year + "/" + page + "/keys"; }
+  ) {
+    return this.routePath("getTeamsByYearKeys", { year, page_num: page });
+  }
 
   getEvent(key: TBAOperationPathParameters<"getEvent">["event_key"], etag?: string | null) { return this.execute("getEvent", key, TBAApiClient.eventPath(key), etag); }
   getEventTeams(key: TBAOperationPathParameters<"getEventTeams">["event_key"], etag?: string | null) { return this.execute("getEventTeams", key, TBAApiClient.eventTeamsPath(key), etag); }
