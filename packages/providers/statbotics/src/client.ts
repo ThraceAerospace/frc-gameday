@@ -1,29 +1,72 @@
-const DEFAULT_BASE_URL = "https://api.statbotics.io";
-
+/**
+ * Stateless, named Statbotics v3 provider operations. Durable response state
+ * and interpretation belong to the calling runtime.
+ */
 export interface StatboticsApiClientOptions {
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
+  logger?: (entry: ProviderRequestLog) => void;
 }
-
-/** Stateless Statbotics v3 HTTP transport. Cache policy belongs to the runtime adapter. */
+interface ProviderRequestLog {
+  provider: string; operation: string; resource: string; status: number | null;
+  duration_ms: number; conditional: boolean;
+  result: "modified" | "not-modified" | "http-error" | "network-error"; error?: string;
+}
+export interface StatboticsFilters {
+  team?: number; year?: number; event?: string; elim?: boolean;
+}
+function segment(value: string): string {
+  if (!value.length || value.trim() !== value) throw new Error("Statbotics path parameters must be non-empty and have no surrounding whitespace");
+  return encodeURIComponent(value);
+}
+function collectionPath(path: "/matches" | "/team_events", filters: StatboticsFilters, limit: number, offset: number): string {
+  if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid Statbotics pagination");
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) if (value !== undefined) query.set(key, String(value));
+  query.set("limit", String(limit)); query.set("offset", String(offset));
+  return path + "?" + query.toString();
+}
 export class StatboticsApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
-
+  private readonly logger: NonNullable<StatboticsApiClientOptions["logger"]>;
   constructor(options: StatboticsApiClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
-    // Cloudflare's global fetch requires the global object as its receiver.
-    // Preserve that receiver when storing the function for later invocation.
+    this.baseUrl = (options.baseUrl ?? "https://api.statbotics.io").replace(/\\/+$/, "");
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
-  }
-
-  request(endpoint: string, init: RequestInit = {}): Promise<Response> {
-    if (!endpoint.startsWith("/") || endpoint.startsWith("//")) {
-      throw new Error("Statbotics endpoint must be a provider-relative path");
-    }
-    return this.fetchImpl(this.baseUrl + "/v3" + endpoint, {
-      ...init,
-      cache: "no-store",
+    this.logger = options.logger ?? ((entry) => {
+      const write = entry.result === "network-error" || entry.result === "http-error" ? console.warn : console.info;
+      write("[provider]", JSON.stringify(entry));
     });
+  }
+  private async execute(operation: string, resource: string, path: string, etag?: string | null): Promise<Response> {
+    const headers = new Headers();
+    if (etag) headers.set("If-None-Match", etag);
+    const started = Date.now();
+    try {
+      const response = await this.fetchImpl(this.baseUrl + "/v3" + path, { headers, cache: "no-store" });
+      const result = response.status === 304 ? "not-modified" : response.ok ? "modified" : "http-error";
+      this.logger({ provider: "statbotics", operation, resource, status: response.status,
+        duration_ms: Date.now() - started, conditional: Boolean(etag), result });
+      return response;
+    } catch (error) {
+      this.logger({ provider: "statbotics", operation, resource, status: null,
+        duration_ms: Date.now() - started, conditional: Boolean(etag), result: "network-error",
+        error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+  }
+  static matchPath(key: string) { return "/match/" + segment(key); }
+  static teamYearPath(team: number, year: number) { return "/team_year/" + team + "/" + year; }
+  static teamEventPath(team: number, event: string) { return "/team_event/" + team + "/" + segment(event); }
+  static matchesPath(filters: StatboticsFilters = {}, limit = 1000, offset = 0) { return collectionPath("/matches", filters, limit, offset); }
+  static teamEventsPath(filters: Omit<StatboticsFilters, "elim"> = {}, limit = 1000, offset = 0) { return collectionPath("/team_events", filters, limit, offset); }
+  getMatch(key: string, etag?: string | null) { return this.execute("getMatch", key, StatboticsApiClient.matchPath(key), etag); }
+  getTeamYear(team: number, year: number, etag?: string | null) { return this.execute("getTeamYear", team + "/" + year, StatboticsApiClient.teamYearPath(team, year), etag); }
+  getTeamEvent(team: number, event: string, etag?: string | null) { return this.execute("getTeamEvent", team + "/" + event, StatboticsApiClient.teamEventPath(team, event), etag); }
+  getMatches(filters: StatboticsFilters = {}, limit = 1000, offset = 0, etag?: string | null) {
+    return this.execute("getMatches", JSON.stringify(filters), StatboticsApiClient.matchesPath(filters, limit, offset), etag);
+  }
+  getTeamEvents(filters: Omit<StatboticsFilters, "elim"> = {}, limit = 1000, offset = 0, etag?: string | null) {
+    return this.execute("getTeamEvents", JSON.stringify(filters), StatboticsApiClient.teamEventsPath(filters, limit, offset), etag);
   }
 }

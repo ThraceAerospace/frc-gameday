@@ -1,10 +1,7 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
 import { FRCColorsApiClient } from "../../../../packages/providers/frc-colors/src/client.ts";
-import { FRC_COLORS_ENDPOINTS } from "../../../../packages/providers/frc-colors/src/endpoints.ts";
 import type { StatboticsTeamEvent, StatboticsTeamYear } from "../../../../packages/providers/statbotics/src/types.ts";
 import type { FRCColorsTeam } from "../../../../packages/providers/frc-colors/src/types.ts";
 import { applyPollResponse, createEndpointState, createPollRequestSnapshot, type EndpointState } from "./endpoint-state.ts";
@@ -69,14 +66,48 @@ export function teamResourceEndpoints(teamKey: string, year: number): TeamResour
   const providerTeamKey = /^\d+$/.test(teamKey) ? "frc" + teamKey : teamKey;
   const teamNumber = Number(providerTeamKey.replace(/^frc/i, ""));
   return [
-    { provider: "tba", endpoint: TBA_ENDPOINTS.team(providerTeamKey) },
-    { provider: "tba", endpoint: TBA_ENDPOINTS.teamDistricts(providerTeamKey) },
-    { provider: "tba", endpoint: TBA_ENDPOINTS.teamEvents(providerTeamKey, year) },
-    { provider: "tba", endpoint: TBA_ENDPOINTS.teamMedia(providerTeamKey, year) },
-    { provider: "statbotics", endpoint: STATBOTICS_ENDPOINTS.teamYear(teamNumber, year) },
-    { provider: "statbotics", endpoint: STATBOTICS_ENDPOINTS.teamEvents({ team: teamNumber, year }) },
-    { provider: "frc-colors", endpoint: FRC_COLORS_ENDPOINTS.team(teamNumber) },
+    { provider: "tba", endpoint: TBAApiClient.teamPath(providerTeamKey) },
+    { provider: "tba", endpoint: TBAApiClient.teamDistrictsPath(providerTeamKey) },
+    { provider: "tba", endpoint: TBAApiClient.teamEventsPath(providerTeamKey, year) },
+    { provider: "tba", endpoint: TBAApiClient.teamMediaPath(providerTeamKey, year) },
+    { provider: "statbotics", endpoint: StatboticsApiClient.teamYearPath(teamNumber, year) },
+    { provider: "statbotics", endpoint: StatboticsApiClient.teamEventsPath({ team: teamNumber, year }) },
+    { provider: "frc-colors", endpoint: FRCColorsApiClient.teamPath(teamNumber) },
   ];
+}
+
+async function getTeamProviderResource(
+  resource: TeamResource,
+  tba: TBAApiClient,
+  statbotics: StatboticsApiClient,
+  colors: FRCColorsApiClient,
+  etag?: string | null,
+): Promise<Response> {
+  const { endpoint, provider } = resource;
+  if (provider === "tba") {
+    if (endpoint === TBAApiClient.teamPath(tbaTeamKey(endpoint))) return tba.getTeam(tbaTeamKey(endpoint), etag);
+    if (endpoint === TBAApiClient.teamDistrictsPath(tbaTeamKey(endpoint))) return tba.getTeamDistricts(tbaTeamKey(endpoint), etag);
+    const events = endpoint.match(/^\\/team\\/(frc[0-9]+)\\/events\\/(\\d{4})$/);
+    if (events) return tba.getTeamEvents(events[1]!, Number(events[2]), etag);
+    const media = endpoint.match(/^\\/team\\/(frc[0-9]+)\\/media\\/(\\d{4})$/);
+    if (media) return tba.getTeamMedia(media[1]!, Number(media[2]), etag);
+  }
+  if (provider === "statbotics") {
+    const year = endpoint.match(/^\\/team_year\\/(\\d+)\\/(\\d{4})$/);
+    if (year) return statbotics.getTeamYear(Number(year[1]), Number(year[2]), etag);
+    const events = endpoint.match(/^\\/team_events\\?team=(\\d+)&year=(\\d{4})&limit=(\\d+)&offset=(\\d+)$/);
+    if (events) return statbotics.getTeamEvents({ team: Number(events[1]), year: Number(events[2]) }, Number(events[3]), Number(events[4]), etag);
+  }
+  if (provider === "frc-colors") {
+    const number = endpoint.match(/^\\/team\\/(\\d+)$/);
+    if (number) return colors.getTeam(Number(number[1]), etag);
+  }
+  throw new Error("Unsupported TeamRuntime provider resource: " + endpoint);
+}
+function tbaTeamKey(endpoint: string): string {
+  const match = endpoint.match(/^\\/team\\/(frc[0-9]+)(?:\\/|$)/);
+  if (!match) throw new Error("Invalid TBA team resource identity: " + endpoint);
+  return match[1]!;
 }
 
 function maxAge(value: string | null): number | null {
@@ -233,8 +264,8 @@ export class TeamRuntime extends DurableObjectBase {
       if (!validateRuntimeBootstrapBundle(body, { kind: "team", key: this.teamKey, year })) {
         return Response.json({ error: "Invalid team bootstrap bundle" }, { status: 400 });
       }
-      const required = new Set([TBA_ENDPOINTS.team(this.teamKey), TBA_ENDPOINTS.teamEvents(this.teamKey, year)]);
-      const optional = new Set([FRC_COLORS_ENDPOINTS.team(Number(this.teamKey.replace(/^frc/i, "")))]);
+      const required = new Set([TBAApiClient.teamPath(this.teamKey), TBAApiClient.teamEventsPath(this.teamKey, year)]);
+      const optional = new Set([FRCColorsApiClient.teamPath(Number(this.teamKey.replace(/^frc/i, "")))]);
       const allowedBaseline = new Set([...required, ...optional]);
       if (body.resources.some((resource) => !allowedBaseline.has(resource.endpoint)) ||
           [...required].some((endpoint) => !body.resources.some((resource) => resource.endpoint === endpoint))) {
@@ -679,7 +710,7 @@ export class TeamRuntime extends DurableObjectBase {
         return Response.json({ error: "Refresh endpoints must belong to this team and season" }, { status: 400 });
       }
       const selected = resources.filter((resource) => requested.includes(resource.endpoint));
-      const historyEndpoint = TBA_ENDPOINTS.teamEvents(this.teamKey, year);
+      const historyEndpoint = TBAApiClient.teamEventsPath(this.teamKey, year);
       const prioritized = [
         ...selected.filter((resource) => resource.provider === "tba" && resource.endpoint === historyEndpoint),
         ...selected.filter((resource) => resource.endpoint !== historyEndpoint),
@@ -747,8 +778,8 @@ export class TeamRuntime extends DurableObjectBase {
         (body as Record<string, unknown>).require_full_hydration === true);
       const resources = this.endpoints(year);
       const baselineEndpoints = new Set([
-        TBA_ENDPOINTS.team(this.teamKey),
-        TBA_ENDPOINTS.teamEvents(this.teamKey, year),
+        TBAApiClient.teamPath(this.teamKey),
+        TBAApiClient.teamEventsPath(this.teamKey, year),
       ]);
       const expectedResources = requireFullHydration
         ? resources.filter((resource) => resource.provider !== "frc-colors")
@@ -1110,15 +1141,14 @@ export class TeamRuntime extends DurableObjectBase {
   > {
     const stored = await this.storage.get<TeamEndpointState<unknown>>(endpointKey(resource.endpoint));
     const initial: TeamEndpointState<unknown> = stored ?? createEndpointState<unknown>(resource.endpoint);
-    const requestState = createPollRequestSnapshot(initial), headers = new Headers();
-    if (requestState.ifNoneMatch) headers.set("If-None-Match", requestState.ifNoneMatch);
+    const requestState = createPollRequestSnapshot(initial);
     let result: { status: "modified"; data: unknown; etag: string | null; expiresAt: number | null } |
       { status: "not-modified"; expiresAt: number | null } | { status: "unavailable"; httpStatus: number } |
       { status: "failed"; httpStatus?: number; error?: string };
     try {
-      const client = resource.provider === "tba" ? this.api
-        : resource.provider === "statbotics" ? this.statboticsApi : this.frcColorsApi;
-      const response = await client.request(resource.endpoint, { headers });
+      const response = await getTeamProviderResource(
+        resource, this.api, this.statboticsApi, this.frcColorsApi, requestState.ifNoneMatch,
+      );
       const ttl = maxAge(response.headers.get("Cache-Control"));
       const expiresAt = ttl === null ? null : Date.now() + ttl * 1000;
       if (response.status === 304) result = { status: "not-modified", expiresAt: expiresAt ?? initial.expiresAt };

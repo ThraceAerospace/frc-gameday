@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EventRuntime } from "../../src/runtime/event-runtime.ts";
 import { TeamRuntime } from "../../src/runtime/team-runtime.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
-import { FRC_COLORS_ENDPOINTS } from "../../../../packages/providers/frc-colors/src/endpoints.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
+import { FRCColorsApiClient } from "../../../../packages/providers/frc-colors/src/client.ts";
 import { createEndpointState } from "../../src/runtime/endpoint-state.ts";
 
 class MemoryStorage {
@@ -50,13 +50,13 @@ test("EventRuntime accepts and idempotently republishes a workflow bootstrap", a
   const key = "2027boot";
   const acquiredAt = Date.now();
   const storage = new MemoryStorage();
-  const eventEndpoint = TBA_ENDPOINTS.event(key);
+  const eventEndpoint = TBAApiClient.eventPath(key);
   const event = {
     key, name: "Bootstrap Test", year: 2027,
     start_date: "2027-04-01", end_date: "2027-04-03",
     timezone: "America/New_York", event_type: 0,
   };
-  const endpoints = [eventEndpoint, TBA_ENDPOINTS.eventTeams(key)];
+  const endpoints = [eventEndpoint, TBAApiClient.eventTeamsPath(key)];
   const resources = endpoints.map((endpoint) => resource(
     endpoint, endpoint === eventEndpoint ? event : [], acquiredAt,
   ));
@@ -98,7 +98,7 @@ test("TeamRuntime accepts and idempotently republishes a year-scoped bootstrap",
   const key = "frc3461", year = 2027, acquiredAt = Date.now();
   const storage = new MemoryStorage();
   const endpoints = [
-    TBA_ENDPOINTS.team(key), TBA_ENDPOINTS.teamEvents(key, year), FRC_COLORS_ENDPOINTS.team(3461),
+    TBAApiClient.teamPath(key), TBAApiClient.teamEventsPath(key, year), FRCColorsApiClient.teamPath(3461),
   ];
   const resources = endpoints.map((endpoint, index) => resource(
     endpoint,
@@ -143,7 +143,7 @@ test("TeamRuntime rejects a bootstrap older than a webhook update", async () => 
   const key = "frc3461", year = 2027, acquiredAt = Date.now();
   const storage = new MemoryStorage();
   const endpoints = [
-    TBA_ENDPOINTS.team(key), TBA_ENDPOINTS.teamEvents(key, year), FRC_COLORS_ENDPOINTS.team(3461),
+    TBAApiClient.teamPath(key), TBAApiClient.teamEventsPath(key, year), FRCColorsApiClient.teamPath(3461),
   ];
   const resources = endpoints.map((endpoint, index) => resource(
     endpoint,

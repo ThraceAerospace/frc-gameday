@@ -1,5 +1,5 @@
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 import { createDiscoveryServiceClient } from "./discovery-client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import {
@@ -34,7 +34,7 @@ export class TeamSeedWorkflow extends AdministrativeWorkflowBase {
       return { dispatched: true };
     });
     await update({ phase: "waiting-for-team-history" });
-    const historyEndpoint = TBA_ENDPOINTS.teamEvents(teamKey, p.year);
+    const historyEndpoint = TBAApiClient.teamEventsPath(teamKey, p.year);
     let snapshot: { events?: Array<Record<string, unknown>> | null } | null = null;
     for (let attempt = 0; attempt < 30; attempt += 1) {
       const state = await step.do("team-state-" + attempt, async () => {

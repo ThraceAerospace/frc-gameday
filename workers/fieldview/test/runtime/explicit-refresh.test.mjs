@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EventRuntime, eventResourceEndpoints } from "../../src/runtime/event-runtime.ts";
 import { TeamRuntime } from "../../src/runtime/team-runtime.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -35,7 +35,7 @@ const teamEnv = (fetcher) => ({
 test("explicit EventRuntime refresh preserves endpoint validators and last-good data across 304", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026explicit";
-  const endpoint = TBA_ENDPOINTS.eventMatches(eventKey);
+  const endpoint = TBAApiClient.eventMatchesPath(eventKey);
   const calls = [];
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-key",

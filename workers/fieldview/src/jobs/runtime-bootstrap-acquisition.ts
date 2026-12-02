@@ -1,27 +1,25 @@
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 import { FRCColorsApiClient } from "../../../../packages/providers/frc-colors/src/client.ts";
-import { FRC_COLORS_ENDPOINTS } from "../../../../packages/providers/frc-colors/src/endpoints.ts";
 import { createEndpointState, type EndpointState } from "../runtime/endpoint-state.ts";
 import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
 import type { RuntimeBootstrapBundle, RuntimeBootstrapKind } from "../runtime/bootstrap.ts";
 
 type Provider = "tba" | "frc-colors";
-type Resource = { provider: Provider; endpoint: string };
+type Resource = { provider: Provider; endpoint: string; acquire: () => Promise<Response> };
 
-function eventResources(eventKey: string): Resource[] {
+function eventResources(eventKey: string, tba: TBAApiClient): Resource[] {
   return [
-    { provider: "tba", endpoint: TBA_ENDPOINTS.event(eventKey) },
-    { provider: "tba", endpoint: TBA_ENDPOINTS.eventTeams(eventKey) },
+    { provider: "tba", endpoint: TBAApiClient.eventPath(eventKey), acquire: () => tba.getEvent(eventKey) },
+    { provider: "tba", endpoint: TBAApiClient.eventTeamsPath(eventKey), acquire: () => tba.getEventTeams(eventKey) },
   ];
 }
 
-function teamResources(teamKey: string, year: number): Resource[] {
+function teamResources(teamKey: string, year: number, tba: TBAApiClient, colors: FRCColorsApiClient): Resource[] {
   const teamNumber = Number(teamKey.replace(/^frc/i, ""));
   return [
-    { provider: "tba", endpoint: TBA_ENDPOINTS.team(teamKey) },
-    { provider: "tba", endpoint: TBA_ENDPOINTS.teamEvents(teamKey, year) },
-    { provider: "frc-colors", endpoint: FRC_COLORS_ENDPOINTS.team(teamNumber) },
+    { provider: "tba", endpoint: TBAApiClient.teamPath(teamKey), acquire: () => tba.getTeam(teamKey) },
+    { provider: "tba", endpoint: TBAApiClient.teamEventsPath(teamKey, year), acquire: () => tba.getTeamEvents(teamKey, year) },
+    { provider: "frc-colors", endpoint: FRCColorsApiClient.teamPath(teamNumber), acquire: () => colors.getTeam(teamNumber) },
   ];
 }
 
@@ -41,10 +39,8 @@ export async function acquireRuntimeBootstrap(
   bootstrapId: string,
 ): Promise<RuntimeBootstrapBundle> {
   const tba = new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
-  const colors = kind === "team"
-    ? new FRCColorsApiClient(env.fetcher ? { fetch: env.fetcher } : {})
-    : null;
-  const resources = kind === "event" ? eventResources(key) : teamResources(key, year);
+  const colors = new FRCColorsApiClient(env.fetcher ? { fetch: env.fetcher } : {});
+  const resources = kind === "event" ? eventResources(key, tba) : teamResources(key, year, tba, colors);
 
   const states: EndpointState<unknown>[] = [];
   // Minimal baseline seed only: EventRuntime gets event + roster; TeamRuntime
@@ -54,9 +50,7 @@ export async function acquireRuntimeBootstrap(
     const state = createEndpointState<unknown>(resource.endpoint);
     const now = Date.now();
     try {
-      const client = resource.provider === "tba" ? tba : colors;
-      if (!client) throw new Error("Provider is not available for this bootstrap tier");
-      const response = await client.request(resource.endpoint);
+      const response = await resource.acquire();
       const expiresAt = cacheMaxAge(response.headers.get("Cache-Control"));
       if (response.status === 404) {
         states.push({ ...state, status: "unavailable", lastAttemptAt: now });

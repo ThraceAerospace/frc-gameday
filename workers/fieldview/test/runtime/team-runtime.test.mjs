@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TeamRuntime, teamResourceEndpoints } from "../../src/runtime/team-runtime.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
-import { FRC_COLORS_ENDPOINTS } from "../../../../packages/providers/frc-colors/src/endpoints.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
+import { FRCColorsApiClient } from "../../../../packages/providers/frc-colors/src/client.ts";
 
 class MemoryStorage {
   values = new Map(); alarmAt = null;
@@ -1034,7 +1034,7 @@ test("TeamRuntime baseline readiness treats FRC-Colors as optional while full hy
   const storage = new MemoryStorage();
   const teamKey = "frc3461", year = 2026, now = Date.now();
   storage.values.set("team-key", teamKey);
-  const colorsEndpoint = FRC_COLORS_ENDPOINTS.team(3461);
+  const colorsEndpoint = FRCColorsApiClient.teamPath(3461);
   for (const { endpoint } of teamResourceEndpoints(teamKey, year).filter((resource) => resource.endpoint !== colorsEndpoint)) {
     storage.values.set("endpoint:" + endpoint, {
       endpoint, status: "available", data: [], providerData: [], etag: null,
@@ -1101,18 +1101,18 @@ test("TeamRuntime accepts required team baseline and optional FRC-Colors only", 
       year, acquired_at: now, resources,
     }),
   });
-  const colorsEndpoint = FRC_COLORS_ENDPOINTS.team(3461);
+  const colorsEndpoint = FRCColorsApiClient.teamPath(3461);
   const baseline = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.team(teamKey)),
-    resource(TBA_ENDPOINTS.teamEvents(teamKey, year)),
+    resource(TBAApiClient.teamPath(teamKey)),
+    resource(TBAApiClient.teamEventsPath(teamKey, year)),
     resource(colorsEndpoint, "failed"),
   ], "test:team-baseline"));
   assert.equal(baseline.status, 200);
   assert.equal((await baseline.json()).accepted, true);
   const extra = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.team(teamKey)),
-    resource(TBA_ENDPOINTS.teamEvents(teamKey, year)),
-    resource(TBA_ENDPOINTS.teamDistricts(teamKey)),
+    resource(TBAApiClient.teamPath(teamKey)),
+    resource(TBAApiClient.teamEventsPath(teamKey, year)),
+    resource(TBAApiClient.teamDistrictsPath(teamKey)),
   ], "test:team-extra"));
   assert.equal(extra.status, 400, "deferred team resources cannot be included in baseline bootstrap");
 });

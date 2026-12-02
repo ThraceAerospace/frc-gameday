@@ -7,8 +7,7 @@
   "exports": {
     "./generated": "./src/generated.ts",
     "./types": "./src/types.ts",
-    "./client": "./src/client.ts",
-    "./endpoints": "./src/endpoints.ts"
+    "./client": "./src/client.ts"
   },
   "scripts": {
     "test": "node --experimental-strip-types --test test/*.test.mjs"

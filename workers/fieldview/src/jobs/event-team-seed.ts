@@ -1,5 +1,5 @@
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 import { createDiscoveryServiceClient } from "./discovery-client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
 
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
@@ -100,7 +100,7 @@ export class EventTeamSeedWorkflow extends AdministrativeWorkflowBase {
             const response = await dispatch(this.env, "team", teamKey, "state", {}, p.year);
             if (!response.ok) return { teamKey, ready: false, failed: false };
             const state = await response.json() as { endpoints?: Array<{ endpoint?: string; status?: string; last_fetched_at?: number | null; lastFetchedAt?: number | null }> };
-            const endpoint = TBA_ENDPOINTS.teamEvents(teamKey, p.year);
+            const endpoint = TBAApiClient.teamEventsPath(teamKey, p.year);
             const source = state.endpoints?.find((item) => item.endpoint === endpoint);
             if (source?.status === "unavailable") return { teamKey, ready: true, failed: true };
             return { teamKey, ready: (source?.last_fetched_at ?? source?.lastFetchedAt) != null, failed: false };

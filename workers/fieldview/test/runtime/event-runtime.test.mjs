@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EventRuntime, eventResourceEndpoints, hasStaleTeamAnalyticsPublication } from "../../src/runtime/event-runtime.ts";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
+import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -79,7 +79,7 @@ test("explicit registration binds event identity without provider acquisition", 
 test("EventRuntime derives EventState on demand after a match-score webhook", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026publication";
-  const matchesEndpoint = TBA_ENDPOINTS.eventMatches(eventKey);
+  const matchesEndpoint = TBAApiClient.eventMatchesPath(eventKey);
   const now = Date.now();
   const initialMatch = {
     key: eventKey + "_qm1",
@@ -350,7 +350,7 @@ test("EventState read projection composes canonical event-team domain objects wi
       },
     },
   });
-  const statboticsEndpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const statboticsEndpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   save(statboticsEndpoint, [{ key: "2026test_qm1", pred: { red_score: 105, blue_score: 95, red_win_prob: 0.6 }, pre_epas: { "3461": { epa: 100 } }, epas: { "3461": { epa: 110 } } }]);
 
   const env = {
@@ -430,7 +430,7 @@ test("EventRuntime serves event-scoped Statbotics matches from its durable provi
   const storage = new MemoryStorage();
   const eventKey = "2026test";
   seedEventIdentity(storage, eventKey);
-  const endpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const endpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   const records = [{
     key: "2026test_qm1",
     pred: { red_score: 105, blue_score: 95, red_win_prob: 0.6 },
@@ -665,7 +665,7 @@ test("EventRuntime ignores out-of-order multiplexer registration generations", a
 
 test("EventRuntime directly acquires participant discovery when its owned TBA resource is missing", async () => {
   const storage = new MemoryStorage(), eventKey = "2026participants";
-  const endpoint = TBA_ENDPOINTS.eventTeams(eventKey);
+  const endpoint = TBAApiClient.eventTeamsPath(eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
@@ -694,7 +694,7 @@ test("EventRuntime readiness inspects freshness without acquiring provider work"
   const storage = new MemoryStorage(), eventKey = "2027rikin", now = Date.now();
   seedEventIdentity(storage, eventKey);
   const endpoints = eventResourceEndpoints(eventKey);
-  for (const endpoint of [...endpoints, STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0)]) {
+  for (const endpoint of [...endpoints, StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0)]) {
     storage.values.set("endpoint:" + endpoint, {
       endpoint, status: "available", revision: 1, lastFetchedAt: now,
       lastWebhookAt: null, expiresAt: now + 60_000, etag: null, data: [],
@@ -733,7 +733,7 @@ test("EventRuntime readiness inspects freshness without acquiring provider work"
   assert.deepEqual(staleResult.stale_sources, [staleEndpoint]);
   assert.equal(storage.values.get("manual:poll-queue")?.length ?? 0, 0);
   assert.equal("alarmAt" in storage, false, "readiness does not interact with alarm storage");
-  const statboticsTask = storage.values.get("task:" + STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0));
+  const statboticsTask = storage.values.get("task:" + StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0));
   assert.equal(statboticsTask, undefined);
 });
 
@@ -802,7 +802,7 @@ test("EventRuntime admin state diagnostics do not fan out to TeamRuntime", async
 test("explicit EventRuntime refresh targets only the requested Statbotics resource", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026targeted";
-  const endpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const endpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   const calls = [];
   seedEventIdentity(storage, eventKey);
   const runtime = new EventRuntime({ storage }, {
@@ -877,7 +877,7 @@ test("EventRuntime accepts analytics publication only for the current event sour
 test("EventRuntime preserves its last-good publication when provider revalidation fails", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026lastgood";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Last Good Event", year: 2026,
@@ -991,7 +991,7 @@ test("EventRuntime inspection GETs do not bind an uninitialized identity", async
 test("EventRuntime treats a provider 304 as a strict no-op while retaining the last-good representation", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026notmodified";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Unchanged Event", year: 2026,
@@ -1046,7 +1046,7 @@ test("EventRuntime treats a provider 304 as a strict no-op while retaining the l
 test("EventRuntime recovers its last-good representation after a failed provider request", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026recovery";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Previous Event Name", year: 2026,
@@ -1186,7 +1186,7 @@ test("EventRuntime baseline readiness is independent from deferred competition h
   const storage = new MemoryStorage();
   const eventKey = "2027baseline";
   const now = Date.now();
-  for (const endpoint of [TBA_ENDPOINTS.event(eventKey), TBA_ENDPOINTS.eventTeams(eventKey)]) {
+  for (const endpoint of [TBAApiClient.eventPath(eventKey), TBAApiClient.eventTeamsPath(eventKey)]) {
     storage.values.set("endpoint:" + endpoint, {
       endpoint, status: "available", data: [], providerData: [], etag: null,
       lastFetchedAt: now, expiresAt: null, revision: 1, validatorRevision: 1,
@@ -1247,15 +1247,15 @@ test("EventRuntime accepts exactly the minimal event bootstrap resource set", as
     }),
   });
   const baseline = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.event(eventKey)),
-    resource(TBA_ENDPOINTS.eventTeams(eventKey)),
+    resource(TBAApiClient.eventPath(eventKey)),
+    resource(TBAApiClient.eventTeamsPath(eventKey)),
   ], "test:event-baseline"));
   assert.equal(baseline.status, 200);
   assert.equal((await baseline.json()).accepted, true);
   const extra = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.event(eventKey)),
-    resource(TBA_ENDPOINTS.eventTeams(eventKey)),
-    resource(TBA_ENDPOINTS.eventMatches(eventKey)),
+    resource(TBAApiClient.eventPath(eventKey)),
+    resource(TBAApiClient.eventTeamsPath(eventKey)),
+    resource(TBAApiClient.eventMatchesPath(eventKey)),
   ], "test:event-extra"));
   assert.equal(extra.status, 400, "competition resources cannot be smuggled into baseline bootstrap");
 });
