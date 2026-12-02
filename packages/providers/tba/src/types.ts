@@ -6,7 +6,6 @@
  * publishes that response as an empty object schema.
  */
 export type * from "./generated.js";
-export { operationPaths } from "./generated.js";
 
 import type { components } from "./generated.js";
 
