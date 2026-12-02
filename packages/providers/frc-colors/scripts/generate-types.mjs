@@ -31,9 +31,10 @@ async function main() {
   }
 
   const spec = await response.json();
-  if (!spec?.paths || !spec?.components) {
-    throw new Error("FRC Colors OpenAPI document is missing paths/components");
+  if (!spec?.paths) {
+    throw new Error("FRC Colors OpenAPI document is missing paths");
   }
+  spec.components ??= {};
 
   const teamRoute = Object.entries(spec.paths).find(([path, item]) =>
     /\/v1\/team\/\{[^}]+\}$/.test(path) && typeof item?.get === "object",
