@@ -1737,12 +1737,13 @@ export interface components {
             cutoffs: components["schemas"]["District_Advancement_Cutoffs"] | null;
         };
         District_Insight: {
+            /** @description District-wide and per-region insight data, or null if the district has no district-data insight. */
             district_data: {
                 region_data: {
                     [key: string]: components["schemas"]["DistrictInsightRegionData"];
                 } | null;
                 district_wide_data: components["schemas"]["DistrictInsightRegionData"] | null;
-            };
+            } | null;
             team_data: {
                 [key: string]: {
                     district_seasons: number;
@@ -1754,12 +1755,20 @@ export interface components {
                     individual_awards: number;
                     quals_record: components["schemas"]["WLT_Record"];
                     elims_record: components["schemas"]["WLT_Record"];
+                    /** @description Number of blue banner awards the team has won at this district's events. */
+                    blue_banners: number;
                     in_district_extra_play_count: number;
                     total_matches_played: number;
                     dcmp_appearances: number;
                     cmp_appearances: number;
                 };
             } | null;
+            /** @description Per-year district insights, keyed by year (for example `2024`), each mapping an insight name (for example `blue_banners`, `match_highscore`) to that insight's data. The shape of the data depends on the insight. A year with no insights is an empty object. */
+            seasonal_insights: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /** @description Rank of a team in a district. */
         District_Ranking: {
@@ -1865,6 +1874,8 @@ export interface components {
             totalPoints: number;
             transitionCount: number;
             transitionPoints: number;
+            /** @description Hub fuel count the FRC Events API reports as uncounted. */
+            uncounted?: number;
         };
         /** @enum {string} */
         EndgameRobot_2018: "Climbing" | "Levitate" | "None" | "Parking" | "Unknown";
@@ -1974,6 +1985,8 @@ export interface components {
                     award_points: number;
                     /** @description Points awarded for qualification match performance. */
                     qual_points: number;
+                    /** @description Team age points awarded at this event under the Regional Championship pool rules, included in `total`. Present only for teams that earned them at a regional event. */
+                    rookie_bonus?: number;
                 };
             };
             /** @description Tiebreaker values for each team at the event. Stored as a key-value pair with the team key as the key, and an object describing the tiebreaker elements as its value. */
@@ -1986,10 +1999,10 @@ export interface components {
         };
         /** @description A year-specific event insight object expressed as a JSON string, separated in to `qual` and `playoff` fields. See also Event_Insights_2016, Event_Insights_2017, etc. */
         Event_Insights: {
-            /** @description Inights for the qualification round of an event */
-            qual?: Record<string, never>;
-            /** @description Insights for the playoff round of an event */
-            playoff?: Record<string, never>;
+            /** @description Insights for the qualification round of an event, or null if the event has no played qualification matches (for example, a Championship or District Championship finals event, or an event that has not started). */
+            qual?: Record<string, never> | null;
+            /** @description Insights for the playoff round of an event, or null if the event has no played playoff matches. */
+            playoff?: Record<string, never> | null;
         };
         /** @description Insights for FIRST Stronghold qualification and elimination matches. */
         Event_Insights_2016: {
@@ -2501,7 +2514,7 @@ export interface components {
              */
             post_result_time: number | null;
             /** @description Score breakdown for auto, teleop, etc. points. Varies from year to year. May be null. */
-            score_breakdown: components["schemas"]["Match_Score_Breakdown_2015"] | components["schemas"]["Match_Score_Breakdown_2016"] | components["schemas"]["Match_Score_Breakdown_2017"] | components["schemas"]["Match_Score_Breakdown_2018"] | components["schemas"]["Match_Score_Breakdown_2019"] | components["schemas"]["Match_Score_Breakdown_2020"] | components["schemas"]["Match_Score_Breakdown_2022"] | components["schemas"]["Match_Score_Breakdown_2023"] | components["schemas"]["Match_Score_Breakdown_2024"] | components["schemas"]["Match_Score_Breakdown_2025"] | components["schemas"]["Match_Score_Breakdown_2026"] | null;
+            score_breakdown: components["schemas"]["Match_Score_Breakdown_2014"] | components["schemas"]["Match_Score_Breakdown_2015"] | components["schemas"]["Match_Score_Breakdown_2016"] | components["schemas"]["Match_Score_Breakdown_2017"] | components["schemas"]["Match_Score_Breakdown_2018"] | components["schemas"]["Match_Score_Breakdown_2019"] | components["schemas"]["Match_Score_Breakdown_2020"] | components["schemas"]["Match_Score_Breakdown_2022"] | components["schemas"]["Match_Score_Breakdown_2023"] | components["schemas"]["Match_Score_Breakdown_2024"] | components["schemas"]["Match_Score_Breakdown_2025"] | components["schemas"]["Match_Score_Breakdown_2026"] | null;
             /** @description Array of video objects associated with this match. */
             videos: {
                 /** @description Can be one of 'youtube' or 'tba' */
@@ -2510,12 +2523,27 @@ export interface components {
                 key: string;
             }[];
         };
+        /** @description 2014 score breakdowns exist only for matches uploaded through the trusted API, such as offseason events. */
+        Match_Score_Breakdown_2014: {
+            blue: components["schemas"]["Match_Score_Breakdown_2014_Alliance"];
+            red: components["schemas"]["Match_Score_Breakdown_2014_Alliance"];
+        };
+        Match_Score_Breakdown_2014_Alliance: {
+            /** @description Autonomous points. */
+            auto?: number;
+            /** @description Assist points. */
+            assist?: number;
+            /** @description Truss and catch points. */
+            "truss+catch"?: number;
+            /** @description Teleop goal points plus foul points. */
+            "teleop_goal+foul"?: number;
+        };
         /** @description See the 2015 FMS API documentation for a description of each value */
         Match_Score_Breakdown_2015: {
             blue: components["schemas"]["Match_Score_Breakdown_2015_Alliance"];
             red: components["schemas"]["Match_Score_Breakdown_2015_Alliance"];
             /** @enum {string} */
-            coopertition: "None" | "Unknown" | "Stack";
+            coopertition: "None" | "Unknown" | "Set" | "Stack";
             coopertition_points: number;
         };
         Match_Score_Breakdown_2015_Alliance: {
@@ -2545,6 +2573,8 @@ export interface components {
             litter_count_landfill?: number;
             litter_count_unprocessed?: number;
             robot_set?: boolean;
+            /** @description Coopertition points, present only on breakdowns uploaded through the trusted API (such as offseason events), which record them per alliance. FMS-sourced breakdowns record them in the top-level `coopertition_points` instead. */
+            coopertition_points?: number;
         };
         /** @description See the 2016 FMS API documentation for a description of each value. */
         Match_Score_Breakdown_2016: {
@@ -2867,9 +2897,12 @@ export interface components {
             foulCount: number;
             foulPoints: number;
             techFoulCount: number;
+            g405Penalty?: boolean;
+            h111Penalty?: boolean;
             linkPoints?: number;
             links?: {
-                nodes: ("None" | "Cone" | "Cube")[];
+                /** @description Indices (0-8) of the three adjacent nodes in the row that form the link. */
+                nodes: number[];
                 /** @enum {string} */
                 row: "Bottom" | "Mid" | "Top";
             }[] | null;
@@ -2961,7 +2994,7 @@ export interface components {
             autoLineRobot3: components["schemas"]["AutoLineRobot_2024"];
             autoMobilityPoints: number;
             autoPoints: number;
-            autoReef: {
+            autoReef?: {
                 topRow: components["schemas"]["ReefRow_2025"];
                 midRow: components["schemas"]["ReefRow_2025"];
                 botRow: components["schemas"]["ReefRow_2025"];
@@ -2977,22 +3010,22 @@ export interface components {
             coopertitionCriteriaMet?: boolean;
             coralBonusAchieved?: boolean;
             endGameBargePoints: number;
-            endGameRobot1: components["schemas"]["EndGameRobot_2025"];
-            endGameRobot2: components["schemas"]["EndGameRobot_2025"];
-            endGameRobot3: components["schemas"]["EndGameRobot_2025"];
-            foulCount: number;
+            endGameRobot1?: components["schemas"]["EndGameRobot_2025"];
+            endGameRobot2?: components["schemas"]["EndGameRobot_2025"];
+            endGameRobot3?: components["schemas"]["EndGameRobot_2025"];
+            foulCount?: number;
             foulPoints: number;
-            g206Penalty: boolean;
-            g410Penalty: boolean;
-            g418Penalty: boolean;
-            g428Penalty: boolean;
+            g206Penalty?: boolean;
+            g410Penalty?: boolean;
+            g418Penalty?: boolean;
+            g428Penalty?: boolean;
             netAlgaeCount: number;
             rp: number;
-            techFoulCount: number;
+            techFoulCount?: number;
             teleopCoralCount: number;
             teleopCoralPoints: number;
             teleopPoints: number;
-            teleopReef: {
+            teleopReef?: {
                 topRow: components["schemas"]["ReefRow_2025"];
                 midRow: components["schemas"]["ReefRow_2025"];
                 botRow: components["schemas"]["ReefRow_2025"];
@@ -3013,7 +3046,7 @@ export interface components {
             red: components["schemas"]["Match_Score_Breakdown_2026_Alliance"];
         };
         Match_Score_Breakdown_2026_Alliance: {
-            adjustPoints: number;
+            adjustPoints?: number;
             autoTowerPoints: number;
             autoTowerRobot1: components["schemas"]["TowerRobot_2026"];
             autoTowerRobot2: components["schemas"]["TowerRobot_2026"];
@@ -3025,6 +3058,8 @@ export interface components {
             energizedAchieved: boolean;
             foulPoints: number;
             g206Penalty: boolean;
+            /** @description Penalties the FRC Events API reports for the alliance, such as `G206`, or `None`. */
+            penalties?: string;
             hubScore: components["schemas"]["HubScore_2026"];
             majorFoulCount: number;
             minorFoulCount: number;
@@ -3147,7 +3182,7 @@ export interface components {
             dq_team_keys: string[];
         };
         /** @description The `Media` object contains a reference for most any media associated with a team or event on TBA. */
-        Media: components["schemas"]["Media_Avatar"] | components["schemas"]["Media_CdPhotoThread"] | components["schemas"]["Media_CdThread"] | components["schemas"]["Media_GrabCad"] | components["schemas"]["Media_NoDetails"] | components["schemas"]["Media_Onshape"] | components["schemas"]["Media_SmugmugAlbum"] | components["schemas"]["Media_SmugmugPhoto"];
+        Media: components["schemas"]["Media_Avatar"] | components["schemas"]["Media_CdPhotoThread"] | components["schemas"]["Media_CdThread"] | components["schemas"]["Media_GrabCad"] | components["schemas"]["Media_InstagramImage"] | components["schemas"]["Media_NoDetails"] | components["schemas"]["Media_Onshape"] | components["schemas"]["Media_SmugmugAlbum"] | components["schemas"]["Media_SmugmugPhoto"];
         Media_Avatar: components["schemas"]["Media_Base"] & components["schemas"]["Media_Avatar_Extras"] & {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -3224,16 +3259,59 @@ export interface components {
              */
             type: "grabcad";
         };
+        Media_InstagramImage: components["schemas"]["Media_Base"] & {
+            /** @constant */
+            type?: "instagram-image";
+            /** @description The Instagram oEmbed response stored when the media was added. Only instagram-image media added before TBA stopped calling Instagram's oEmbed API (November 2022) carry these fields; newer instagram-image media have empty details. */
+            details?: {
+                /** @description oEmbed version, `1.0`. */
+                version?: string;
+                /** @description oEmbed resource type, `rich`. */
+                type?: string;
+                /** @description The post's caption. */
+                title?: string;
+                /** @description Instagram username of the post's author. */
+                author_name?: string;
+                /** @description URL of the author's Instagram profile. */
+                author_url?: string;
+                /** @description Instagram user ID of the post's author. */
+                author_id?: number;
+                /** @description Instagram media ID of the post. */
+                media_id?: string;
+                /** @description `Instagram`. */
+                provider_name?: string;
+                /** @description `https://www.instagram.com`. */
+                provider_url?: string;
+                /** @description Instagram's embed HTML for the post. */
+                html?: string;
+                /** @description Width of the embed in pixels. */
+                width?: number;
+                /** @description Height of the embed in pixels; null, since the embed sizes itself. */
+                height?: number | null;
+                /** @description URL of the post's thumbnail image, as of when the media was added. Instagram CDN URLs expire, so it may no longer load. */
+                thumbnail_url?: string;
+                /** @description Width of the thumbnail in pixels. */
+                thumbnail_width?: number;
+                /** @description Height of the thumbnail in pixels. */
+                thumbnail_height?: number;
+            };
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "instagram-image";
+        };
         Media_NoDetails: components["schemas"]["Media_Base"] & {
             /** @enum {string} */
-            type?: "youtube" | "imgur" | "facebook-profile" | "youtube-channel" | "twitter-profile" | "github-profile" | "instagram-profile" | "periscope-profile" | "gitlab-profile" | "instagram-image" | "external-link";
+            type?: "youtube" | "imgur" | "facebook-profile" | "youtube-channel" | "twitter-profile" | "github-profile" | "instagram-profile" | "periscope-profile" | "gitlab-profile" | "external-link";
             details?: Record<string, never>;
         } & {
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            type: "youtube" | "imgur" | "facebook-profile" | "youtube-channel" | "twitter-profile" | "github-profile" | "instagram-profile" | "periscope-profile" | "gitlab-profile" | "instagram-image" | "external-link";
+            type: "youtube" | "imgur" | "facebook-profile" | "youtube-channel" | "twitter-profile" | "github-profile" | "instagram-profile" | "periscope-profile" | "gitlab-profile" | "external-link";
         };
         Media_Onshape: components["schemas"]["Media_Base"] & {
             /** @constant */
@@ -3359,6 +3437,8 @@ export interface components {
         Nexus_Map_Arrow: components["schemas"]["Nexus_Map_Element"] & {
             /** @enum {string} */
             type?: "single" | "double";
+            /** @description Arrow color as a color name set in Nexus, such as `blue`, `red`, `purple` or `gray`. Absent when the arrow uses the default color. */
+            color?: string;
         };
         /** @description The pit map for an event, as reported by Nexus. Each collection maps a Nexus element ID to that element. */
         Nexus_Pit_Map: {
@@ -3661,13 +3741,13 @@ export interface components {
             /** @description Numerical rank of the team, 1 being top rank. */
             rank: number;
             /** @description Any points added to a team as a result of the rookie bonus. */
-            rookie_bonus?: number;
+            rookie_bonus: number;
             /** @description Additional points awarded in lieu of a second event, based on first event performance */
-            single_event_bonus?: number;
+            single_event_bonus: number;
             /** @description Total district points for the team. */
             point_total: number;
             /** @description List of events that contributed to the point total for the team. */
-            event_points?: {
+            event_points: {
                 /** @description Total points awarded at this event. */
                 total: number;
                 /** @description Points awarded for alliance selection. */
@@ -3680,9 +3760,11 @@ export interface components {
                 event_key: string;
                 /** @description Points awarded for qualification match performance. */
                 qual_points: number;
+                /** @description Team age points awarded at this event under the Regional Championship pool rules, included in `total`. Present only for teams that earned them at a regional event. */
+                rookie_bonus?: number;
             }[];
             /** @description Any points adjustments applied to the team. */
-            adjustments?: number;
+            adjustments: number;
         };
         /** @enum {string} */
         RobotAuto_2016_WithUnknown: "Crossed" | "None" | "Reached" | "Unknown";
@@ -3788,7 +3870,7 @@ export interface components {
             in?: string;
         };
         /** @description Playoff status for this team, may be null if the team did not make playoffs, or playoffs have not begun. */
-        Team_Event_Status_playoff: null | {
+        Team_Event_Status_playoff: {
             /** @description Playoff bracket format, or null if unavailable. */
             playoff_type?: components["schemas"]["PlayoffType"] | null;
             /** @description Current double elimination round, if applicable. */
@@ -3806,6 +3888,10 @@ export interface components {
              * @description The average match score during playoffs. Year specific. May be null if not relevant for a given year.
              */
             playoff_average?: null | number;
+            /** @description Round robin playoffs only: the alliance's 1-indexed rank in the round robin standings, or null if it could not be determined. */
+            round_robin_rank?: number | null;
+            /** @description Round robin playoffs only: whether the alliance advanced from the round robin to the finals. */
+            advanced_to_round_robin_finals?: boolean;
         };
         Team_Event_Status_rank: {
             /** @description Number of teams ranked. */
@@ -3883,8 +3969,8 @@ export interface components {
         Playoff_Advancement_Alliance_Rank: {
             /** @description Team keys (eg `frc254`) making up the alliance. */
             team_keys: string[];
-            /** @description Name of the alliance (eg `Turing`, `Alliance 1`). */
-            alliance_name: string;
+            /** @description Name of the alliance (eg `Turing`, `Alliance 1`), or null if the alliance does not match one in the event's alliance selections (for example, an event with no alliance selections). */
+            alliance_name: string | null;
             /** @description For bracket levels, `red` or `blue`. Absent for round robin standings. */
             alliance_color?: string | null;
             /** @description 1-indexed rank within the advancement level. Absent for bracket levels. */
@@ -3907,7 +3993,7 @@ export interface components {
             /** @description Advancement level type (eg `round_robin`, `best_of_3`, `double_elim`, `average_score`). */
             type: string;
             /** @description Ranked alliances for this level. */
-            rankings?: components["schemas"]["Playoff_Advancement_Alliance_Rank"][] | null;
+            rankings: components["schemas"]["Playoff_Advancement_Alliance_Rank"][];
             /** @description Describes each element of every ranking's `sort_orders` array, in order. */
             sort_order_info: components["schemas"]["Playoff_Advancement_Sort_Order_Info"][];
             /** @description Describes each element of every ranking's `extra_stats` array, in order. */
@@ -7078,3 +7164,371 @@ export interface operations {
         };
     };
 }
+
+/** Runtime route metadata generated from the same OpenAPI document as the types above. */
+export const operationPaths = {
+  "getDistrictDCMPHistory": {
+    "method": "get",
+    "path": "/district/{district_abbreviation}/dcmp_history"
+  },
+  "getDistrictHistory": {
+    "method": "get",
+    "path": "/district/{district_abbreviation}/history"
+  },
+  "getDistrictInsights": {
+    "method": "get",
+    "path": "/district/{district_abbreviation}/insights"
+  },
+  "getDistrictAdvancement": {
+    "method": "get",
+    "path": "/district/{district_key}/advancement"
+  },
+  "getDistrictAwards": {
+    "method": "get",
+    "path": "/district/{district_key}/awards"
+  },
+  "getDistrictEvents": {
+    "method": "get",
+    "path": "/district/{district_key}/events"
+  },
+  "getDistrictEventsKeys": {
+    "method": "get",
+    "path": "/district/{district_key}/events/keys"
+  },
+  "getDistrictEventsSimple": {
+    "method": "get",
+    "path": "/district/{district_key}/events/simple"
+  },
+  "getDistrictRankings": {
+    "method": "get",
+    "path": "/district/{district_key}/rankings"
+  },
+  "getDistrictTeams": {
+    "method": "get",
+    "path": "/district/{district_key}/teams"
+  },
+  "getDistrictTeamsKeys": {
+    "method": "get",
+    "path": "/district/{district_key}/teams/keys"
+  },
+  "getDistrictTeamsSimple": {
+    "method": "get",
+    "path": "/district/{district_key}/teams/simple"
+  },
+  "getDistrictsByYear": {
+    "method": "get",
+    "path": "/districts/{year}"
+  },
+  "getEvent": {
+    "method": "get",
+    "path": "/event/{event_key}"
+  },
+  "getEventAdvancementPoints": {
+    "method": "get",
+    "path": "/event/{event_key}/advancement_points"
+  },
+  "getEventAlliances": {
+    "method": "get",
+    "path": "/event/{event_key}/alliances"
+  },
+  "getEventAwards": {
+    "method": "get",
+    "path": "/event/{event_key}/awards"
+  },
+  "getEventCOPRs": {
+    "method": "get",
+    "path": "/event/{event_key}/coprs"
+  },
+  "getEventDistrictPoints": {
+    "method": "get",
+    "path": "/event/{event_key}/district_points"
+  },
+  "getEventInsights": {
+    "method": "get",
+    "path": "/event/{event_key}/insights"
+  },
+  "getEventMatches": {
+    "method": "get",
+    "path": "/event/{event_key}/matches"
+  },
+  "getEventMatchesKeys": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/keys"
+  },
+  "getEventMatchesSimple": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/simple"
+  },
+  "getEventPracticeMatches": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/practice"
+  },
+  "getEventPracticeMatchesKeys": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/practice/keys"
+  },
+  "getEventPracticeMatchesSimple": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/practice/simple"
+  },
+  "getEventMatchTimeseries": {
+    "method": "get",
+    "path": "/event/{event_key}/matches/timeseries"
+  },
+  "getEventMedia": {
+    "method": "get",
+    "path": "/event/{event_key}/media"
+  },
+  "getEventNexusInfo": {
+    "method": "get",
+    "path": "/event/{event_key}/nexus_info"
+  },
+  "getEventOPRs": {
+    "method": "get",
+    "path": "/event/{event_key}/oprs"
+  },
+  "getEventPlayoffAdvancement": {
+    "method": "get",
+    "path": "/event/{event_key}/playoff_advancement"
+  },
+  "getEventPredictions": {
+    "method": "get",
+    "path": "/event/{event_key}/predictions"
+  },
+  "getEventRankings": {
+    "method": "get",
+    "path": "/event/{event_key}/rankings"
+  },
+  "getRegionalChampsPoolPoints": {
+    "method": "get",
+    "path": "/event/{event_key}/regional_champs_pool_points"
+  },
+  "getEventSimple": {
+    "method": "get",
+    "path": "/event/{event_key}/simple"
+  },
+  "getEventTeamMedia": {
+    "method": "get",
+    "path": "/event/{event_key}/team_media"
+  },
+  "getEventTeams": {
+    "method": "get",
+    "path": "/event/{event_key}/teams"
+  },
+  "getEventTeamsKeys": {
+    "method": "get",
+    "path": "/event/{event_key}/teams/keys"
+  },
+  "getEventTeamsSimple": {
+    "method": "get",
+    "path": "/event/{event_key}/teams/simple"
+  },
+  "getEventTeamsStatuses": {
+    "method": "get",
+    "path": "/event/{event_key}/teams/statuses"
+  },
+  "getEventsByYear": {
+    "method": "get",
+    "path": "/events/{year}"
+  },
+  "getEventsByYearKeys": {
+    "method": "get",
+    "path": "/events/{year}/keys"
+  },
+  "getEventsByYearSimple": {
+    "method": "get",
+    "path": "/events/{year}/simple"
+  },
+  "getInsightsLeaderboardsYear": {
+    "method": "get",
+    "path": "/insights/leaderboards/{year}"
+  },
+  "getInsightsNotablesYear": {
+    "method": "get",
+    "path": "/insights/notables/{year}"
+  },
+  "getInsightsV2Year": {
+    "method": "get",
+    "path": "/insights/{year}"
+  },
+  "getInsightsV2YearCategory": {
+    "method": "get",
+    "path": "/insights/{year}/{category}"
+  },
+  "getInsightsV2YearDistrict": {
+    "method": "get",
+    "path": "/insights/{year}/district/{district_abbreviation}"
+  },
+  "getInsightsV2YearCategoryDistrict": {
+    "method": "get",
+    "path": "/insights/{year}/{category}/district/{district_abbreviation}"
+  },
+  "getMatch": {
+    "method": "get",
+    "path": "/match/{match_key}"
+  },
+  "getMatchSimple": {
+    "method": "get",
+    "path": "/match/{match_key}/simple"
+  },
+  "getMatchTimeseries": {
+    "method": "get",
+    "path": "/match/{match_key}/timeseries"
+  },
+  "getMatchZebra": {
+    "method": "get",
+    "path": "/match/{match_key}/zebra_motionworks"
+  },
+  "getRegionalAdvancement": {
+    "method": "get",
+    "path": "/regional_advancement/{year}"
+  },
+  "getRegionalRankings": {
+    "method": "get",
+    "path": "/regional_advancement/{year}/rankings"
+  },
+  "getSearchIndex": {
+    "method": "get",
+    "path": "/search_index"
+  },
+  "getStatus": {
+    "method": "get",
+    "path": "/status"
+  },
+  "getSponsors": {
+    "method": "get",
+    "path": "/sponsors"
+  },
+  "getTeam": {
+    "method": "get",
+    "path": "/team/{team_key}"
+  },
+  "getTeamAwards": {
+    "method": "get",
+    "path": "/team/{team_key}/awards"
+  },
+  "getTeamAwardsByYear": {
+    "method": "get",
+    "path": "/team/{team_key}/awards/{year}"
+  },
+  "getTeamDistricts": {
+    "method": "get",
+    "path": "/team/{team_key}/districts"
+  },
+  "getTeamEventAwards": {
+    "method": "get",
+    "path": "/team/{team_key}/event/{event_key}/awards"
+  },
+  "getTeamEventMatches": {
+    "method": "get",
+    "path": "/team/{team_key}/event/{event_key}/matches"
+  },
+  "getTeamEventMatchesKeys": {
+    "method": "get",
+    "path": "/team/{team_key}/event/{event_key}/matches/keys"
+  },
+  "getTeamEventMatchesSimple": {
+    "method": "get",
+    "path": "/team/{team_key}/event/{event_key}/matches/simple"
+  },
+  "getTeamEventStatus": {
+    "method": "get",
+    "path": "/team/{team_key}/event/{event_key}/status"
+  },
+  "getTeamEvents": {
+    "method": "get",
+    "path": "/team/{team_key}/events"
+  },
+  "getTeamEventsKeys": {
+    "method": "get",
+    "path": "/team/{team_key}/events/keys"
+  },
+  "getTeamEventsSimple": {
+    "method": "get",
+    "path": "/team/{team_key}/events/simple"
+  },
+  "getTeamEventsByYear": {
+    "method": "get",
+    "path": "/team/{team_key}/events/{year}"
+  },
+  "getTeamEventsByYearKeys": {
+    "method": "get",
+    "path": "/team/{team_key}/events/{year}/keys"
+  },
+  "getTeamEventsByYearSimple": {
+    "method": "get",
+    "path": "/team/{team_key}/events/{year}/simple"
+  },
+  "getTeamEventsStatusesByYear": {
+    "method": "get",
+    "path": "/team/{team_key}/events/{year}/statuses"
+  },
+  "getTeamHistory": {
+    "method": "get",
+    "path": "/team/{team_key}/history"
+  },
+  "getTeamMatchesByYear": {
+    "method": "get",
+    "path": "/team/{team_key}/matches/{year}"
+  },
+  "getTeamMatchesByYearKeys": {
+    "method": "get",
+    "path": "/team/{team_key}/matches/{year}/keys"
+  },
+  "getTeamMatchesByYearSimple": {
+    "method": "get",
+    "path": "/team/{team_key}/matches/{year}/simple"
+  },
+  "getTeamMediaByTag": {
+    "method": "get",
+    "path": "/team/{team_key}/media/tag/{media_tag}"
+  },
+  "getTeamMediaByTagYear": {
+    "method": "get",
+    "path": "/team/{team_key}/media/tag/{media_tag}/{year}"
+  },
+  "getTeamMediaByYear": {
+    "method": "get",
+    "path": "/team/{team_key}/media/{year}"
+  },
+  "getTeamRobots": {
+    "method": "get",
+    "path": "/team/{team_key}/robots"
+  },
+  "getTeamSimple": {
+    "method": "get",
+    "path": "/team/{team_key}/simple"
+  },
+  "getTeamSocialMedia": {
+    "method": "get",
+    "path": "/team/{team_key}/social_media"
+  },
+  "getTeamYearsParticipated": {
+    "method": "get",
+    "path": "/team/{team_key}/years_participated"
+  },
+  "getTeams": {
+    "method": "get",
+    "path": "/teams/{page_num}"
+  },
+  "getTeamsKeys": {
+    "method": "get",
+    "path": "/teams/{page_num}/keys"
+  },
+  "getTeamsSimple": {
+    "method": "get",
+    "path": "/teams/{page_num}/simple"
+  },
+  "getTeamsByYear": {
+    "method": "get",
+    "path": "/teams/{year}/{page_num}"
+  },
+  "getTeamsByYearKeys": {
+    "method": "get",
+    "path": "/teams/{year}/{page_num}/keys"
+  },
+  "getTeamsByYearSimple": {
+    "method": "get",
+    "path": "/teams/{year}/{page_num}/simple"
+  }
+} as const;
