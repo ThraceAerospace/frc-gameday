@@ -1,50 +1,24 @@
+/**
+ * Public TBA provider type surface.
+ *
+ * Generated OpenAPI declarations are the default. The only handwritten
+ * response shape below is the event-predictions payload, because TBA currently
+ * publishes that response as an empty object schema.
+ */
+export type * from "./generated.js";
+export { operationPaths } from "./generated.js";
+
 import type { components } from "./generated.js";
 
 export type TBAEvent = components["schemas"]["Event"];
 export type TBAEventSimple = components["schemas"]["Event_Simple"];
 export type TBATeam = components["schemas"]["Team"];
 export type TBATeamSimple = components["schemas"]["Team_Simple"];
-
-// The live Team Event Status response includes these year/bracket-specific
-// playoff fields, although they are not currently described in TBA's OpenAPI
-// schema. Keep the generated file untouched and extend the provider-facing
-// type until the upstream schema catches up.
-type TBATeamEventPlayoffStatus = NonNullable<
-  components["schemas"]["Team_Event_Status"]["playoff"]
-> & {
-  playoff_type?: components["schemas"]["PlayoffType"] | null;
-  double_elim_round?: components["schemas"]["Double_Elim_Round"];
-};
-
-export type TBATeamEventStatus = Omit<components["schemas"]["Team_Event_Status"], "playoff"> & {
-  playoff?: TBATeamEventPlayoffStatus | null;
-};
-
+export type TBATeamEventStatus = components["schemas"]["Team_Event_Status"];
 export type TBAAward = components["schemas"]["Award"];
 export type TBATeamAvatar = components["schemas"]["Media_Avatar"];
 export type TBAMedia = components["schemas"]["Media"];
-// TBA's live 2026 match response includes hubScore.uncounted and
-// alliance-level penalties, which are missing from the generated schema.
-// Extend the affected nested provider types here; leave generated types alone.
-type TBA2026HubScore = components["schemas"]["HubScore_2026"] & {
-  uncounted?: number;
-};
-
-type TBA2026MatchAlliance =
-  components["schemas"]["Match_Score_Breakdown_2026_Alliance"] & {
-    hubScore: TBA2026HubScore;
-    penalties?: string;
-  };
-
-type TBA2026MatchScoreBreakdown =
-  components["schemas"]["Match_Score_Breakdown_2026"] & {
-    red: TBA2026MatchAlliance;
-    blue: TBA2026MatchAlliance;
-  };
-
-export type TBAMatch = components["schemas"]["Match"] & {
-  score_breakdown?: TBA2026MatchScoreBreakdown | null;
-};
+export type TBAMatch = components["schemas"]["Match"];
 export type TBAMatchSimple = components["schemas"]["Match_Simple"];
 export type TBAEliminationAlliance = components["schemas"]["Elimination_Alliance"];
 export type TBADistrict = components["schemas"]["District"];
@@ -57,11 +31,9 @@ export type TBAEventOPRs = components["schemas"]["Event_OPRs"];
 export type TBAEventAdvancementPoints = components["schemas"]["Event_District_Points"];
 
 /**
- * Provider-owned shape of one entry in TBA's event predictions dictionary.
- *
- * The TBA OpenAPI schema currently describes Event_Predictions as an empty
- * record, so this explicit type is based on the endpoint response shape
- * supplied for the 2026 game. Field names and units intentionally match TBA.
+ * TBA's OpenAPI document currently models Event_Predictions as an empty
+ * record. Keep this narrow compatibility definition until upstream describes
+ * the endpoint's year-specific response. Do not use it to model derived data.
  */
 export interface TBAEventAlliancePrediction {
   score: number;
@@ -84,23 +56,6 @@ export interface TBAEventMatchPrediction {
   blue: TBAEventAlliancePrediction;
 }
 
-/** TBA event-predictions response, keyed by the unchanged TBA match key. */
 export type TBAEventPredictions = Record<string, TBAEventMatchPrediction>;
-
-export type TBAEventWithTeams = TBAEvent & {
-  teams: TBATeam[];
-};
-
-export type TBAEventWithMatches = TBAEvent & {
-  teams: TBATeam[];
-  matches: TBAMatchSimple[];
-  flags: {
-    isPastStart: boolean;
-    hasDivisions: boolean;
-    hasMatches: boolean;
-    hasPlayedMatches: boolean;
-  };
-};
-
 export type TBAEventTeamStatuses = Record<string, TBATeamEventStatus | null>;
 export type TBADistrictAdvancementMap = Record<string, TBADistrictAdvancement>;
