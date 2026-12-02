@@ -1,4 +1,5 @@
 import type { WorkflowStep } from "cloudflare:workers";
+import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
 import { eventResourceEndpoints } from "../runtime/event-runtime.ts";
 import { teamResourceEndpoints } from "../runtime/team-runtime.ts";
 import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
