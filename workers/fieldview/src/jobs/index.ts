@@ -713,7 +713,7 @@ export default {
       if ((operation === "event-team-seed" || operation === "team-season-analytics") && (!/^[a-zA-Z0-9_-]+$/.test(eventKey) || !eventKey.startsWith(String(year)))) return Response.json({ error: "A valid event_key and matching year are required" }, { status: 400 });
       const subject = operation === "team-seed" ? teamKey : operation === "event-team-seed" || operation === "team-season-analytics" ? eventKey : String(year);
       const indexKey = `admin/runtime-job-index/${operation}/${subject}.json`;
-      let pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
+      const pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
       if (request.method === "GET") {
         if (!pointer) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         const record = operation === "season-ingest"
@@ -904,7 +904,7 @@ export default {
         return Response.json({ error: "Expected a valid year and start, continue, or pause action" }, { status: 400 });
       }
       const key = `admin/coverage-audits/${year}.json`;
-      let current = await readJson<CoverageAuditRecord>(createDiscoveryServiceClient(env), key);
+      const current = await readJson<CoverageAuditRecord>(createDiscoveryServiceClient(env), key);
       if (action === "start") {
         const directory = await readPublishedSeason(createDiscoveryServiceClient(env), year);
         if (!directory) return Response.json({

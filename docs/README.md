@@ -5,6 +5,7 @@ This documentation describes the intended production architecture and the curren
 ## Start here
 
 - [Architecture overview](ARCHITECTURE.md) — system boundaries and ownership.
+- [Alpha 4 repository audit](architecture/ALPHA-4-REPOSITORY-AUDIT.md) — inventory, provider boundaries, legacy test disposition, and verification.
 - [Runtime lifecycle](development/FIELDVIEW-RUNTIME.md) — acquisition, initialization, reads, polling, and realtime.
 - [Cloudflare deployment](development/CLOUDFLARE-ENVIRONMENTS.md) — the single Worker and Preview model.
 - [EventState and analytics](EVENT-STATE-AND-ANALYTICS.md) — client projections and analytics contracts.
@@ -19,6 +20,8 @@ This documentation describes the intended production architecture and the curren
 - [TBA schema gaps](providers/TBA-API-SCHEMA-GAPS.md)
 - [Analytics result contract](analytics/DOMAIN-RESULT-CONTRACT.md)
 - [Analytics calculation auditability](analytics/CALCULATION-AUDITABILITY.md)
+- [Manual analytics math audit](analytics/MANUAL-MATH-AUDIT.md)
+- [Durable Object SQLite persistence investigation](architecture/SQLITE-PERSISTENCE-DESIGN.md)
 - [Administrator authentication](architecture/ADMINISTRATOR-AUTHENTICATION.md)
 - [Runtime administration](architecture/ADMIN-RUNTIME-DASHBOARD.md)
 - [Remote session lifecycle](architecture/REMOTE-SESSION-LIFECYCLE.md)

@@ -7,6 +7,10 @@ import type { TBAMatch } from "@fieldview/provider-tba/types";
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
+function probabilityOrNull(value: unknown): number | null {
+  const probability = numberOrNull(value);
+  return probability !== null && probability >= 0 && probability <= 1 ? probability : null;
+}
 function statboticsTeamKey(teamKey: string): string {
   return String(Number(teamKey.replace(/^frc/i, "")));
 }
@@ -52,8 +56,14 @@ export function buildAllianceResults(records: AnalyticsMatch[], playoffType?: nu
     const rawActual = numberOrNull(alliance.score);
     const actual = rawActual !== null && rawActual >= 0 ? rawActual : null;
     const teamKeys = alliance.team_keys ?? [];
-    const values = teamKeys.map((key) => numberOrNull(statbotics?.pre_epas?.[statboticsTeamKey(key)]?.epa));
-    const preEpaTotal = values.every((value) => value !== null) ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null;
+    const hasCompleteRoster = teamKeys.length === 3 &&
+      new Set(teamKeys.map((key) => key.toLowerCase())).size === 3;
+    const values = hasCompleteRoster
+      ? teamKeys.map((key) => numberOrNull(statbotics?.pre_epas?.[statboticsTeamKey(key)]?.epa))
+      : [];
+    const preEpaTotal = hasCompleteRoster && values.every((value) => value !== null && value >= 0)
+      ? values.reduce<number>((sum, value) => sum + (value ?? 0), 0)
+      : null;
     const outcome = match.winning_alliance === color ? "win" as const
       : match.winning_alliance === (color === "red" ? "blue" : "red") ? "loss" as const
       : match.winning_alliance === "" ? "tie" as const : "unknown" as const;
@@ -67,7 +77,11 @@ export function buildTeamRows(
  ): TeamAnalyticsRow[] {
   const latest = new Map<string, { epa?: StatboticsEPA; matchesSeen: number }>();
   for (const record of records) {
-    for (const key of [...(record.match.alliances.red.team_keys ?? []), ...(record.match.alliances.blue.team_keys ?? [])]) {
+    const teamsInMatch = new Map(
+      [...(record.match.alliances.red.team_keys ?? []), ...(record.match.alliances.blue.team_keys ?? [])]
+        .map((key) => [key.toLowerCase(), key] as const),
+    );
+    for (const key of teamsInMatch.values()) {
       const id = statboticsTeamKey(key);
       const previous = latest.get(id);
       latest.set(id, { epa: epaFor(record, key, "epas") ?? epaFor(record, key, "pre_epas") ?? previous?.epa, matchesSeen: (previous?.matchesSeen ?? 0) + 1 });
@@ -77,7 +91,7 @@ export function buildTeamRows(
   for (const record of records) {
     for (const color of ["red", "blue"] as const) {
       const teamKeys = record.match.alliances[color].team_keys ?? [];
-      if (teamKeys.length !== 3) continue;
+      if (teamKeys.length !== 3 || new Set(teamKeys.map((key) => key.toLowerCase())).size !== 3) continue;
       const values = teamKeys.map((teamKey) => numberOrNull(epaFor(record, teamKey, "pre_epas")?.epa));
       if (values.some((value) => value === null || value < 0)) continue;
       const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
@@ -126,7 +140,8 @@ export function buildReviewFindings(records: AnalyticsMatch[], allianceResults: 
     return /_qm\d+$/i.test(item.matchKey);
   });
   const combinations = new Map<string, AllianceResult[]>();
-  for (const item of qualificationResults) if (item.residual !== null && item.teamKeys.length === 3) {
+  for (const item of qualificationResults) if (item.residual !== null && item.teamKeys.length === 3 &&
+    new Set(item.teamKeys.map((key) => key.toLowerCase())).size === 3) {
     const key = [...item.teamKeys].sort().join("-");
     combinations.set(key, [...(combinations.get(key) ?? []), item]);
   }
@@ -167,7 +182,7 @@ export function buildTeamInsights(
       const preEPA = numberOrNull(record.statbotics?.pre_epas?.[id]?.epa);
       const postEPA = numberOrNull(record.statbotics?.epas?.[id]?.epa);
       const deltaEPA = preEPA !== null && postEPA !== null ? postEPA - preEPA : null;
-      const redProbability = numberOrNull(record.statbotics?.pred?.red_win_prob);
+      const redProbability = probabilityOrNull(record.statbotics?.pred?.red_win_prob);
       const winProbability = redProbability === null ? null : alliance === "red" ? redProbability : 1 - redProbability;
       const winner = record.match.winning_alliance;
       const won = winner === "red" || winner === "blue" ? winner === alliance : null;
@@ -432,7 +447,7 @@ export function buildQualificationAnomalies(records: AnalyticsMatch[], allianceR
   for (const item of qualifications) {
     if (item.actual === null || item.predicted === null || item.residual === null) continue;
     const record = matches.get(item.matchKey);
-    const redProbability = numberOrNull(record?.statbotics?.pred?.red_win_prob);
+    const redProbability = probabilityOrNull(record?.statbotics?.pred?.red_win_prob);
     const winProbability = redProbability === null ? null : item.color === "red" ? redProbability : 1 - redProbability;
     const winner = record?.match.winning_alliance;
     const highConfidenceMiss = winProbability !== null && winProbability >= 0.8 &&
@@ -601,7 +616,8 @@ function officialPlayoffAlliance(
   teamKeys: string[],
   alliances: TBAEliminationAlliance[] | null,
 ): { name: string | null; teamKeys: string[] } | null {
-  if (!alliances?.length || teamKeys.length !== 3) return null;
+  if (!alliances?.length || teamKeys.length !== 3 ||
+      new Set(teamKeys.map((key) => key.toLowerCase())).size !== 3) return null;
   const played = new Set(teamKeys.map((key) => key.toLowerCase()));
   const candidates = alliances.flatMap((alliance) => {
     const picks = [...(alliance.picks ?? [])];
@@ -634,7 +650,8 @@ export function buildPlayoffAnalysis(
   const officialRosters = new Map<string, string[]>();
 
   for (const item of playoffs) {
-    if (item.teamKeys.length !== 3) continue;
+    if (item.teamKeys.length !== 3 ||
+        new Set(item.teamKeys.map((teamKey) => teamKey.toLowerCase())).size !== 3) continue;
     const official = officialPlayoffAlliance(item.teamKeys, officialAlliances);
     const roster = official?.teamKeys ?? [...new Set(item.teamKeys)].sort();
     const key = official

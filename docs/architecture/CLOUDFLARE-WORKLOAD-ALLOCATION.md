@@ -20,7 +20,7 @@ FieldView uses one environment-neutral Cloudflare Worker named `runtime`, config
 | Workflows | Season discovery, first-registration runtime initialization/bootstrap, season ingestion, polling orchestration, analytics, and admin jobs | Recurring provider proxy or long-lived canonical provider storage |
 | Worker Static Assets | Runtime admin dashboard | Application data |
 
-There is no R2 bucket/binding, Redis service, Cloudflare Queue refresh path, or Durable Object alarm polling.
+There is no R2 bucket/binding, Redis service, provider-refresh Queue path, or Durable Object alarm polling. The bounded season-ingestion Queue/DLQ is a separate, dedicated batch-dispatch path.
 
 ## Provider data lifecycle
 
@@ -34,7 +34,7 @@ There is no R2 bucket/binding, Redis service, Cloudflare Queue refresh path, or 
 
 ## Scheduling and backpressure
 
-Worker Cron triggers start coordinator Workflows. The coordinator selects eligible targets, applies bounded concurrency and provider request spacing, and dispatches explicit refresh commands. Runtime-local refresh logic owns provider requests, validators, reconciliation, persistence, and publication. Direct bounded dispatch is the default; no Queue or Durable Object alarm is retained as a fallback.
+Worker Cron triggers start coordinator Workflows. The coordinator selects eligible targets, applies bounded concurrency and provider request spacing, and dispatches explicit refresh commands. Runtime-local refresh logic owns provider requests, validators, reconciliation, persistence, and publication. Direct bounded dispatch is the default for provider refresh; the season-ingestion Queue is not used as a refresh fallback, and no Durable Object alarm is retained.
 
 ## Realtime and webhook paths
 

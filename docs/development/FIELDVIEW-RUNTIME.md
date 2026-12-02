@@ -23,7 +23,7 @@ This document describes the runtime lifecycle defined by ADR-0020.
 | D1 repositories | Discovery catalog and operational/system records |
 | KV | Small disposable projections and canonical pointers only |
 
-Durable Object alarm polling, Cloudflare Queue refresh paths, Redis, and R2 are not part of this runtime.
+Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The separate season-ingestion pipeline uses its dedicated bounded Queue/DLQ.
 
 ## Provider acquisition lifecycle
 
@@ -69,7 +69,7 @@ The polling coordinator is a Worker/Jobs responsibility. It evaluates lifecycle 
 
 Workflows own durable multi-step orchestration. First-registration bootstrap is the only permitted Workflow-owned provider acquisition and must not become recurring behavior.
 
-EventRuntime and TeamRuntime do not register Durable Object alarm handlers and do not schedule alarms. There is no Queue producer/consumer in the refresh path.
+EventRuntime and TeamRuntime do not register Durable Object alarm handlers and do not schedule alarms. There is no Queue producer/consumer in the provider refresh path; the dedicated season-ingestion Queue is independent.
 
 ## HTTP and realtime lifecycle
 

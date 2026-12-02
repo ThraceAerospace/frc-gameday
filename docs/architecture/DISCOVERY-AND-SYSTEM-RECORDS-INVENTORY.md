@@ -51,7 +51,7 @@ The client does not expose R2 object wrappers such as `.json()`, `.text()`, or `
 - Runtime registration and bootstrap markers are written only by explicit initialization workflows/operations.
 - Workflow/admin records are written by their owning operations.
 - EventState and TeamState snapshot reads do not use D1 to materialize projections; their owning Durable Objects derive projections from stored provider endpoint records.
-- No Queue producer/consumer, R2 binding, Redis store, or legacy DiscoveryStore Durable Object is part of the architecture.
+- No discovery/system-record Queue producer/consumer, R2 binding, Redis store, or legacy DiscoveryStore Durable Object is part of this storage architecture. The bounded season-ingestion Queue/DLQ is owned by the ingestion workflow and is not a discovery record store.
 
 ## Deployment
 

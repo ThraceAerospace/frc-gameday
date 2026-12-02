@@ -7,7 +7,7 @@
 
 Move analytics calculation and interpretation out of the Next.js application and into the FieldView backend. The frontend consumes published canonical results; it does not fetch TBA or Statbotics data to calculate analytics.
 
-The first migration preserves the existing formulas, thresholds, eligibility rules, comparison populations, and interpretation behavior. Existing calculations are a behavioral reference, not an assertion that the math has already been independently verified. Hand verification is a separate follow-up activity.
+The first migration preserves the existing formulas, thresholds, eligibility rules, comparison populations, and interpretation behavior. Existing calculations are a behavioral reference, not an assertion that the math has already been independently verified. The [manual math audit](MANUAL-MATH-AUDIT.md) records the formula inventory, independently calculated examples, population rules, and the corresponding regression fixtures; it does not validate upstream model quality or source-data correctness.
 
 ## Canonical ownership
 
@@ -74,12 +74,12 @@ A migration can temporarily break a view or expose an existing calculation defec
 - `packages/analytics/src/definitions.ts` contains reviewable versioned definitions for the existing score residual, EPA, team contribution, qualification, penalty, playoff, season comparison, and match-review calculations.
 - `packages/analytics/src/audit.ts` creates a deterministic SHA-256 digest over a normalized input manifest and records the exact definition versions used.
 - Match review flags are calculated in the analytics package and attached to the server-produced event analytics response. The dashboard renders supplied flag evidence instead of recomputing those thresholds in the browser.
-- EventRuntime calculates canonical analytics in a persisted, coalesced alarm job triggered by changed provider endpoint revisions and match webhooks. Public snapshot reads do not execute analytics calculations; they overlay the most recently published analytics projection onto the latest canonical provider state.
+- EventRuntime records analytics invalidations and accepts explicit analytics orchestration/publication commands. EventAnalyticsWorkflow coordinates cross-runtime TeamEventState calculations, checks source revisions, and publishes the aggregate back to EventRuntime. Durable Object alarm handlers and alarm-driven analytics polling are not used. Public snapshot reads do not execute analytics calculations; they overlay the most recently published analytics projection onto the latest canonical provider state.
 - The job calculates and publishes `FieldViewMatch.analysis` (actual/predicted scores, residuals, alliance pre/post EPA totals and input coverage) and `FieldViewMatch.flags` (prediction classification, winner/upset, phase anomaly, large residual, high alliance EPA, and penalty flags).
 - `FieldViewEventState.analytics` now contains event-wide mean residual, residual standard deviation, MAE, RMSE, winner-prediction accuracy, and review findings.
 - `FieldViewTeamState.analytics` now contains the team's latest event EPA and components, event-relative EPA percentile, mean eligible alliance EPA contribution share, match appearances, and team-specific match review findings. OPR/DPR/CCWM remain available through the canonical event-team association.
 - Match, event, and team results share an audit manifest with TBA match/team and Statbotics match source revisions, fetch times, record/inclusion/exclusion counts, availability status, calculation ID, engine version, definition versions, warnings, and a deterministic SHA-256 input-manifest digest.
-- The match flag definitions preserve the existing implementation's threshold behavior, including upper-middle median/MAD selection for even-sized samples and nearest-rank quantiles. Those conventions remain subject to independent hand verification; they were not silently corrected during migration.
+- The match flag definitions preserve the existing implementation's threshold behavior, including upper-middle median/MAD selection for even-sized samples and nearest-rank quantiles. Those conventions remain subject to independent hand verification; they were not silently corrected during the ownership migration.
 - `FieldViewEventState` is now the primary event-state normalizer and Worker return type. `FieldViewEventSnapshot` and its normalizer remain deprecated compatibility aliases. `FieldViewTeamState` is assembled per team/event and includes only that team's canonical match participation.
 
 ### Remaining ownership work
