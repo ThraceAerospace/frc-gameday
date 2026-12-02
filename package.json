@@ -23,8 +23,8 @@
     "preview:worker": "npm run build:admin && npx --yes wrangler@^4.135.0 preview --config workers/fieldview/wrangler.toml",
     "build:admin": "node apps/admin-cloudflare/build.mjs",
     "generate:frc-colors-types": "node packages/providers/frc-colors/scripts/generate-types.mjs",
-    "pretypecheck": "npm run generate:frc-colors-types",
-    "pretest": "npm run generate:frc-colors-types"
+    "pretypecheck": "npm run generate:tba-types && npm run generate:statbotics-types && npm run generate:frc-colors-types",
+    "pretest": "npm run generate:tba-types && npm run generate:statbotics-types && npm run generate:frc-colors-types"
   },
   "devDependencies": {
     "eslint": "^9",
