@@ -73,7 +73,7 @@ Predictions are separate first-class concepts:
 
 They may agree, disagree, or be unavailable independently. Neither is selected as a silent replacement for the other.
 
-The generated TBA OpenAPI currently models the event-predictions response too loosely to serve as the typed per-match prediction contract. The TBA provider package now defines `TBAEventMatchPrediction` and `TBAEventPredictions` from the supplied endpoint response shape. These remain provider-owned types used by the domain to preserve the endpoint's source shape; do not replace them with `Record<string, unknown>` or an untyped data bag.
+The generated TBA OpenAPI currently models the event-predictions response as an empty record, so it cannot serve as the typed per-match prediction contract. This is the one remaining handwritten TBA response compatibility type: the provider package defines `TBAEventMatchPrediction` and `TBAEventPredictions` from the observed endpoint response shape. Other TBA response types, including the current playoff-status and 2026 match fields, come directly from the generated OpenAPI declarations. Remove the prediction compatibility type when upstream publishes an adequate schema.
 
 ### 3.4 Team associations
 
