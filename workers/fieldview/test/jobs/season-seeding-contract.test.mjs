@@ -39,8 +39,10 @@ test("baseline event seeding acquires only TBA Event and event-team roster resou
     acquisition.indexOf("function eventResources"),
     acquisition.indexOf("function teamResources"),
   );
-  assert.match(eventResources, /TBA_ENDPOINTS\.event\(eventKey\)/);
-  assert.match(eventResources, /TBA_ENDPOINTS\.eventTeams\(eventKey\)/);
+  assert.match(eventResources, /TBAApiClient\.eventPath\(eventKey\)/);
+  assert.match(eventResources, /tba\.getEvent\(eventKey\)/);
+  assert.match(eventResources, /TBAApiClient\.eventTeamsPath\(eventKey\)/);
+  assert.match(eventResources, /tba\.getEventTeams\(eventKey\)/);
   assert.doesNotMatch(eventResources, /STATBOTICS|eventMatches|eventRankings/);
 });
 
@@ -56,9 +58,9 @@ test("season ingestion covers every runtime-owned resource endpoint", () => {
   const eventStart = eventRuntime.indexOf("export function eventResourceEndpoints");
   const eventEnd = eventRuntime.indexOf("/**", eventStart);
   const eventInventory = eventRuntime.slice(eventStart, eventEnd);
-  assert.equal((eventInventory.match(/TBA_ENDPOINTS\./g) ?? []).length, 12);
+  assert.equal((eventInventory.match(/TBAApiClient\.\w+Path\(/g) ?? []).length, 12);
   assert.match(queue, /eventResourceEndpoints\(key\)/);
-  assert.match(queue, /STATBOTICS_ENDPOINTS\.matches/);
+  assert.match(queue, /StatboticsApiClient\.matchesPath/);
   const teamStart = teamRuntime.indexOf("export function teamResourceEndpoints");
   const teamEnd = teamRuntime.indexOf("function maxAge", teamStart);
   const teamInventory = teamRuntime.slice(teamStart, teamEnd);

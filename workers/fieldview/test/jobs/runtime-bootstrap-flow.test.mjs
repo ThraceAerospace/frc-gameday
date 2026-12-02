@@ -34,11 +34,17 @@ test("polling coordinator uses bootstrap only for missing initial states", () =>
 });
 
 test("workflow bootstrap acquisition covers all current EventRuntime and TeamRuntime providers", () => {
-  assert.match(acquisition, /TBA_ENDPOINTS\.event\(eventKey\)/);
-  assert.match(acquisition, /TBA_ENDPOINTS\.eventTeams\(eventKey\)/);
-  assert.match(acquisition, /TBA_ENDPOINTS\.team\(teamKey\)/);
-  assert.match(acquisition, /TBA_ENDPOINTS\.teamEvents\(teamKey, year\)/);
-  assert.match(acquisition, /FRC_COLORS_ENDPOINTS\.team/);
+  assert.match(acquisition, /TBAApiClient\.eventPath\(eventKey\)/);
+  assert.match(acquisition, /tba\.getEvent\(eventKey\)/);
+  assert.match(acquisition, /TBAApiClient\.eventTeamsPath\(eventKey\)/);
+  assert.match(acquisition, /tba\.getEventTeams\(eventKey\)/);
+  assert.match(acquisition, /TBAApiClient\.teamPath\(teamKey\)/);
+  assert.match(acquisition, /tba\.getTeam\(teamKey\)/);
+  assert.match(acquisition, /TBAApiClient\.teamEventsPath\(teamKey, year\)/);
+  assert.match(acquisition, /tba\.getTeamEvents\(teamKey, year\)/);
+  assert.match(acquisition, /FRCColorsApiClient\.teamPath/);
+  assert.match(acquisition, /colors\.getTeam\(teamNumber\)/);
+  assert.doesNotMatch(acquisition, /\.request\(/);
   assert.match(acquisition, /for \(const resource of resources\)/);
 });
 
