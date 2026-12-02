@@ -5,7 +5,7 @@
  * provider observability. Responses remain raw so the runtime owns durable
  * response/ETag state and interpretation (including 304).
  */
-import { operationPaths, type operations, type paths } from "./generated.js";
+import { operationPaths, type operations, type paths } from "./generated.ts";
 
 /** Operation IDs defined by the generated TBA OpenAPI document. */
 export type TBAOperation = keyof operations;
