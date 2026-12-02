@@ -23,87 +23,30 @@ export type TBAOperationResponses<Operation extends TBAOperation> =
   operations[Operation]["responses"];
 
 /**
- * The generated path and HTTP method associated with an operation ID.
- *
- * This is a type-only reverse lookup over OpenAPI's paths interface. It
- * intentionally does not create runtime route metadata.
+ * Assert that each handwritten adapter's operation is still the GET
+ * operation assigned to its expected OpenAPI path. The generated `paths`
+ * interface is the authority for this association.
  */
-export type TBAOperationRoute<Operation extends TBAOperation> = {
-  [Path in keyof paths]: {
-    [Method in keyof paths[Path]]: paths[Path][Method] extends operations[Operation]
-      ? { path: Path; method: Method }
-      : never;
-  }[keyof paths[Path]];
-}[keyof paths];
-
-type Equal<Left, Right> =
-  (<Value>() => Value extends Left ? 1 : 2) extends
-  (<Value>() => Value extends Right ? 1 : 2)
-    ? true
-    : false;
 type Assert<Condition extends true> = Condition;
-
-// Keep the handwritten adapters tied to the exact generated route/method.
-// These assertions catch upstream operation renames, route changes, and verb
-// changes during type-checking without making the generated spec the runtime
-// implementation of the FieldView-facing client.
-type _GetEventRoute = Assert<
-  Equal<TBAOperationRoute<"getEvent">, { path: "/event/{event_key}"; method: "get" }>
->;
-type _GetEventTeamsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventTeams">, { path: "/event/{event_key}/teams"; method: "get" }>
->;
-type _GetEventTeamStatusesRoute = Assert<
-  Equal<TBAOperationRoute<"getEventTeamsStatuses">, { path: "/event/{event_key}/teams/statuses"; method: "get" }>
->;
-type _GetEventMatchesRoute = Assert<
-  Equal<TBAOperationRoute<"getEventMatches">, { path: "/event/{event_key}/matches"; method: "get" }>
->;
-type _GetEventAlliancesRoute = Assert<
-  Equal<TBAOperationRoute<"getEventAlliances">, { path: "/event/{event_key}/alliances"; method: "get" }>
->;
-type _GetEventOPRsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventOPRs">, { path: "/event/{event_key}/oprs"; method: "get" }>
->;
-type _GetEventPredictionsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventPredictions">, { path: "/event/{event_key}/predictions"; method: "get" }>
->;
-type _GetEventRankingsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventRankings">, { path: "/event/{event_key}/rankings"; method: "get" }>
->;
-type _GetEventAwardsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventAwards">, { path: "/event/{event_key}/awards"; method: "get" }>
->;
-type _GetEventMediaRoute = Assert<
-  Equal<TBAOperationRoute<"getEventMedia">, { path: "/event/{event_key}/media"; method: "get" }>
->;
-type _GetEventDistrictPointsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventDistrictPoints">, { path: "/event/{event_key}/district_points"; method: "get" }>
->;
-type _GetEventAdvancementPointsRoute = Assert<
-  Equal<TBAOperationRoute<"getEventAdvancementPoints">, { path: "/event/{event_key}/advancement_points"; method: "get" }>
->;
-type _GetTeamRoute = Assert<
-  Equal<TBAOperationRoute<"getTeam">, { path: "/team/{team_key}"; method: "get" }>
->;
-type _GetTeamDistrictsRoute = Assert<
-  Equal<TBAOperationRoute<"getTeamDistricts">, { path: "/team/{team_key}/districts"; method: "get" }>
->;
-type _GetTeamEventsByYearRoute = Assert<
-  Equal<TBAOperationRoute<"getTeamEventsByYear">, { path: "/team/{team_key}/events/{year}"; method: "get" }>
->;
-type _GetTeamMediaByYearRoute = Assert<
-  Equal<TBAOperationRoute<"getTeamMediaByYear">, { path: "/team/{team_key}/media/{year}"; method: "get" }>
->;
-type _GetStatusRoute = Assert<
-  Equal<TBAOperationRoute<"getStatus">, { path: "/status"; method: "get" }>
->;
-type _GetEventsByYearRoute = Assert<
-  Equal<TBAOperationRoute<"getEventsByYear">, { path: "/events/{year}"; method: "get" }>
->;
-type _GetTeamsByYearKeysRoute = Assert<
-  Equal<TBAOperationRoute<"getTeamsByYearKeys">, { path: "/teams/{year}/{page_num}/keys"; method: "get" }>
->;
+type _getEventRoute = Assert<operations["getEvent"] extends paths["/event/{event_key}"]["get"] ? true : false>;
+type _getEventTeamsRoute = Assert<operations["getEventTeams"] extends paths["/event/{event_key}/teams"]["get"] ? true : false>;
+type _getEventTeamsStatusesRoute = Assert<operations["getEventTeamsStatuses"] extends paths["/event/{event_key}/teams/statuses"]["get"] ? true : false>;
+type _getEventMatchesRoute = Assert<operations["getEventMatches"] extends paths["/event/{event_key}/matches"]["get"] ? true : false>;
+type _getEventAlliancesRoute = Assert<operations["getEventAlliances"] extends paths["/event/{event_key}/alliances"]["get"] ? true : false>;
+type _getEventOPRsRoute = Assert<operations["getEventOPRs"] extends paths["/event/{event_key}/oprs"]["get"] ? true : false>;
+type _getEventPredictionsRoute = Assert<operations["getEventPredictions"] extends paths["/event/{event_key}/predictions"]["get"] ? true : false>;
+type _getEventRankingsRoute = Assert<operations["getEventRankings"] extends paths["/event/{event_key}/rankings"]["get"] ? true : false>;
+type _getEventAwardsRoute = Assert<operations["getEventAwards"] extends paths["/event/{event_key}/awards"]["get"] ? true : false>;
+type _getEventMediaRoute = Assert<operations["getEventMedia"] extends paths["/event/{event_key}/media"]["get"] ? true : false>;
+type _getEventDistrictPointsRoute = Assert<operations["getEventDistrictPoints"] extends paths["/event/{event_key}/district_points"]["get"] ? true : false>;
+type _getEventAdvancementPointsRoute = Assert<operations["getEventAdvancementPoints"] extends paths["/event/{event_key}/advancement_points"]["get"] ? true : false>;
+type _getTeamRoute = Assert<operations["getTeam"] extends paths["/team/{team_key}"]["get"] ? true : false>;
+type _getTeamDistrictsRoute = Assert<operations["getTeamDistricts"] extends paths["/team/{team_key}/districts"]["get"] ? true : false>;
+type _getTeamEventsByYearRoute = Assert<operations["getTeamEventsByYear"] extends paths["/team/{team_key}/events/{year}"]["get"] ? true : false>;
+type _getTeamMediaByYearRoute = Assert<operations["getTeamMediaByYear"] extends paths["/team/{team_key}/media/{year}"]["get"] ? true : false>;
+type _getStatusRoute = Assert<operations["getStatus"] extends paths["/status"]["get"] ? true : false>;
+type _getEventsByYearRoute = Assert<operations["getEventsByYear"] extends paths["/events/{year}"]["get"] ? true : false>;
+type _getTeamsByYearKeysRoute = Assert<operations["getTeamsByYearKeys"] extends paths["/teams/{year}/{page_num}/keys"]["get"] ? true : false>;
 
 export interface TBAApiClientOptions {
   apiKey: string;
