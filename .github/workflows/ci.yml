@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Generate FRC Colors types
+        run: npm run generate:frc-colors-types
+
       # Exercise the committed D1 migration against a fresh local database.
       # This is intentionally local-only; it must never touch Production or Preview databases.
       - name: Apply and verify local D1 schema
