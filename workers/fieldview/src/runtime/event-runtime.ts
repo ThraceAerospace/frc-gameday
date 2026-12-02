@@ -24,6 +24,7 @@ import type { FieldViewSourceRecordMetadata } from "../../../../packages/domain/
 import type { FieldViewAnalyticsInputRecord } from "../../../../packages/domain/src/analytics.ts";
 import { normalizeFieldViewEventState } from "../../../../packages/domain/src/normalization/event-state.ts";
 import { calculateCanonicalMatchAnalytics } from "../../../../packages/analytics/src/canonical-match-analytics.ts";
+import {
   mergeAnalyticsInvalidations,
   planAnalyticsInvalidation,
   type AnalyticsInvalidation,
