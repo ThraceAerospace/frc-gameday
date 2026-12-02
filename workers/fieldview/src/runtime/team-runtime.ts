@@ -85,29 +85,25 @@ async function getTeamProviderResource(
 ): Promise<Response> {
   const { endpoint, provider } = resource;
   if (provider === "tba") {
-    if (endpoint === TBAApiClient.teamPath(tbaTeamKey(endpoint))) return tba.getTeam(tbaTeamKey(endpoint), etag);
-    if (endpoint === TBAApiClient.teamDistrictsPath(tbaTeamKey(endpoint))) return tba.getTeamDistricts(tbaTeamKey(endpoint), etag);
-    const events = endpoint.match(/^\\/team\\/(frc[0-9]+)\\/events\\/(\\d{4})$/);
+    const team = endpoint.match(/^\/team\/(frc[0-9]+)(?:\/|$)/)?.[1];
+    if (team && endpoint === TBAApiClient.teamPath(team)) return tba.getTeam(team, etag);
+    if (team && endpoint === TBAApiClient.teamDistrictsPath(team)) return tba.getTeamDistricts(team, etag);
+    const events = endpoint.match(/^\/team\/(frc[0-9]+)\/events\/(\d{4})$/);
     if (events) return tba.getTeamEvents(events[1]!, Number(events[2]), etag);
-    const media = endpoint.match(/^\\/team\\/(frc[0-9]+)\\/media\\/(\\d{4})$/);
+    const media = endpoint.match(/^\/team\/(frc[0-9]+)\/media\/(\d{4})$/);
     if (media) return tba.getTeamMedia(media[1]!, Number(media[2]), etag);
   }
   if (provider === "statbotics") {
-    const year = endpoint.match(/^\\/team_year\\/(\\d+)\\/(\\d{4})$/);
+    const year = endpoint.match(/^\/team_year\/(\d+)\/(\d{4})$/);
     if (year) return statbotics.getTeamYear(Number(year[1]), Number(year[2]), etag);
-    const events = endpoint.match(/^\\/team_events\\?team=(\\d+)&year=(\\d{4})&limit=(\\d+)&offset=(\\d+)$/);
+    const events = endpoint.match(/^\/team_events\?team=(\d+)&year=(\d{4})&limit=(\d+)&offset=(\d+)$/);
     if (events) return statbotics.getTeamEvents({ team: Number(events[1]), year: Number(events[2]) }, Number(events[3]), Number(events[4]), etag);
   }
   if (provider === "frc-colors") {
-    const number = endpoint.match(/^\\/team\\/(\\d+)$/);
+    const number = endpoint.match(/^\/team\/(\d+)$/);
     if (number) return colors.getTeam(Number(number[1]), etag);
   }
   throw new Error("Unsupported TeamRuntime provider resource: " + endpoint);
-}
-function tbaTeamKey(endpoint: string): string {
-  const match = endpoint.match(/^\\/team\\/(frc[0-9]+)(?:\\/|$)/);
-  if (!match) throw new Error("Invalid TBA team resource identity: " + endpoint);
-  return match[1]!;
 }
 
 function maxAge(value: string | null): number | null {

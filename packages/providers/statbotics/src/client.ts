@@ -31,7 +31,7 @@ export class StatboticsApiClient {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly logger: NonNullable<StatboticsApiClientOptions["logger"]>;
   constructor(options: StatboticsApiClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? "https://api.statbotics.io").replace(/\\/+$/, "");
+    this.baseUrl = (options.baseUrl ?? "https://api.statbotics.io").replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.logger = options.logger ?? ((entry) => {
       const write = entry.result === "network-error" || entry.result === "http-error" ? console.warn : console.info;

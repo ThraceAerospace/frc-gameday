@@ -36,7 +36,7 @@ export class TBAApiClient {
 
   constructor(options: TBAApiClientOptions) {
     this.apiKey = options.apiKey;
-    this.baseUrl = (options.baseUrl ?? "https://www.thebluealliance.com/api/v3").replace(/\\/+$/, "");
+    this.baseUrl = (options.baseUrl ?? "https://www.thebluealliance.com/api/v3").replace(/\/+$/, "");
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.logger = options.logger ?? ((entry) => {
       const write = entry.result === "network-error" || entry.result === "http-error" ? console.warn : console.info;
