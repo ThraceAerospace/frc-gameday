@@ -1,9 +1,11 @@
 /**
  * EventRuntime-owned relational schema.
  *
- * The runtime identity is a FIRST event code; every occurrence/domain row is
- * partitioned by season_year. Provider bodies remain upstream-faithful and
- * separate from normalized event records and derived analytics.
+ * EventRuntime is the high-resolution evidence layer: event-scoped provider
+ * bodies, canonical matches, and match-by-match EPA observations live here.
+ * TeamRuntime consumes compact/versioned results rather than owning copies of
+ * these match observations. The runtime identity is a FIRST event code; every
+ * occurrence/domain row is partitioned by season_year.
  */
 export const EVENT_RUNTIME_SCHEMA_VERSION = 3;
 
