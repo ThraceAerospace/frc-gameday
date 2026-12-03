@@ -21,11 +21,14 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
 });
 
 test("SQL migration uses bounded batches and durable per-object receipts for retries", () => {
-  assert.match(migration, /const BATCH_SIZE = 20/);
-  assert.match(migration, /const CONCURRENCY = 5/);
+  assert.match(migration, /const BATCH_SIZE = 1/);
+  assert.match(migration, /const CONCURRENCY = 1/);
   assert.match(migration, /retries: \{ limit: 5/);
   assert.match(migration, /\/receipts\/.*target\.kind/);
   assert.match(migration, /if \(prior\) return prior/);
+  assert.match(migration, /resumeFromWorkflowId/);
+  assert.match(migration, /previousKey = RUN_PREFIX \+ resumeFromWorkflowId/);
+  assert.match(migration, /await store\.put\(receiptKey, JSON\.stringify\(previous\)\)/);
   assert.match(migration, /store\.put\(receiptKey, JSON\.stringify\(receipt\)\)/);
   assert.match(migration, /Runtime registry changed during migration/);
 });
@@ -44,6 +47,7 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
   assert.match(jobs, /\/internal\/admin\/storage-migration/);
   assert.match(jobs, /body\?\.confirm !== true/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.create/);
+  assert.match(jobs, /resumeFromWorkflowId/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.get\(id\)/);
   assert.match(jobs, /record\?\.status === "completed" \|\| status\.status === "complete"/);
   assert.match(worker, /SqlStorageMigrationWorkflow/);
