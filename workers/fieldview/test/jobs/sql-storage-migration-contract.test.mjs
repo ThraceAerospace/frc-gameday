@@ -21,8 +21,9 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
 });
 
 test("SQL migration uses bounded batches and durable per-object receipts for retries", () => {
-  assert.match(migration, /const BATCH_SIZE = 1/);
-  assert.match(migration, /const CONCURRENCY = 1/);
+  assert.match(migration, /const BATCH_SIZE = 10/);
+  assert.match(migration, /for \(const target of batch\)/);
+  assert.doesNotMatch(migration, /mapBounded|CONCURRENCY/);
   assert.match(migration, /retries: \{ limit: 5/);
   assert.match(migration, /\/receipts\/.*target\.kind/);
   assert.match(migration, /if \(prior\) return prior/);
@@ -31,6 +32,9 @@ test("SQL migration uses bounded batches and durable per-object receipts for ret
   assert.match(migration, /await store\.put\(receiptKey, JSON\.stringify\(previous\)\)/);
   assert.match(migration, /store\.put\(receiptKey, JSON\.stringify\(receipt\)\)/);
   assert.match(migration, /Runtime registry changed during migration/);
+  assert.match(migration, /migrate-runtime-batch-/);
+  assert.match(migration, /nextCompleted, imported_records: nextImportedRecords/);
+  assert.doesNotMatch(migration, /record-sql-storage-migration-progress-/);
 });
 
 test("SQL migration calls the existing authenticated object migration route without changing legacy migration semantics", () => {
