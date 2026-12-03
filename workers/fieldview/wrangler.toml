@@ -119,6 +119,12 @@ concurrency = { limit = 1 }
 # separately isolated Workflow executor can be provisioned without changing the one-Worker
 # deployment architecture. Runtime routes reject Preview mutations and Jobs dispatches.
 [[workflows]]
+name = "sql-storage-migration"
+binding = "STORAGE_MIGRATION_WORKFLOW"
+class_name = "SqlStorageMigrationWorkflow"
+concurrency = { limit = 1 }
+
+[[workflows]]
 name = "event-analytics"
 binding = "EVENT_ANALYTICS_WORKFLOW"
 class_name = "EventAnalyticsWorkflow"
