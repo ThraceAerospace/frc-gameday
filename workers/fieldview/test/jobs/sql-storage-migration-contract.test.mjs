@@ -22,7 +22,7 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
 });
 
 test("SQL migration dispatches bounded batches through Queue and waits for consumer completions", () => {
-  assert.match(migrationQueue, /SQL_MIGRATION_TARGETS_PER_MESSAGE = 6/);
+  assert.match(migrationQueue, /SQL_MIGRATION_TARGETS_PER_MESSAGE = 25/);
   assert.match(migration, /SQL_MIGRATION_TARGETS_PER_MESSAGE/);
   assert.match(migration, /sendBatch/);
   assert.match(migration, /waitForEvent/);
@@ -31,8 +31,17 @@ test("SQL migration dispatches bounded batches through Queue and waits for consu
   assert.match(migrationQueue, /for \(const target of payload\.targets\)/);
   assert.match(migrationQueue, /message\.retry/);
   assert.match(migrationQueue, /resume_from_workflow_id/);
+  assert.match(migrationQueue, /DO_ROWS_WRITTEN_QUOTA/);
+  assert.match(migrationQueue, /secondsUntilUtcQuotaReset/);
+  assert.match(migrationQueue, /QUOTA_PAUSE_KEY/);
+  assert.match(migrationQueue, /activeQuotaPause/);
+  assert.match(migration, /timeout: "48 hours"/);
   assert.match(migrationQueue, /\/receipts\/.*target\.kind/);
   assert.match(migrationQueue, /sendEvent\(\{ type: message\.event_type/);
+  assert.match(migrationQueue, /workflow\.status\(\)/);
+  assert.match(migrationQueue, /terminal Workflow/);
+  const workflowTypes = await readFile(new URL("../../src/jobs/types.d.ts", import.meta.url), "utf8");
+  assert.match(workflowTypes, /sendEvent\(event:/);
   assert.match(migrationQueue, /fieldview-sql-storage-migration-dlq/);
   assert.match(migration, /Runtime registry changed during migration/);
   assert.match(migration, /receiptIdentities/);
