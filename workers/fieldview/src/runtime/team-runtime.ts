@@ -7,7 +7,6 @@ import type { FRCColorsTeam } from "../../../../packages/providers/frc-colors/sr
 import { applyPollResponse, createEndpointState, createPollRequestSnapshot, type EndpointState } from "./endpoint-state.ts";
 import { validateRuntimeBootstrapBundle } from "./bootstrap.ts";
 import type { DurableObjectStateLike, RuntimeEnvironment } from "./cloudflare.ts";
-import { D1RecordStore } from "./d1-record-store.ts";
 import type { TBADistrict, TBAMedia, TBAEvent, TBATeam } from "../../../../packages/providers/tba/src/types.ts";
 import type { FieldViewSourceRecordMetadata } from "../../../../packages/domain/src/source-metadata.ts";
 import { normalizeFieldViewTeamState } from "../../../../packages/domain/src/normalization/team-state.ts";
@@ -183,13 +182,10 @@ export class TeamRuntime extends DurableObjectBase {
     return interval;
   }
   private async currentSeasonYear(): Promise<number | null> {
-    const store = this.env.DISCOVERY_STORAGE ?? (this.env.DB ? new D1RecordStore(this.env.DB) : null);
-    if (!store) return null;
-    const raw = await store.get<string>("discovery/current-season.json");
-    if (typeof raw !== "string") return null;
-    const current = JSON.parse(raw) as { year?: unknown };
-    return current && Number.isInteger(current.year) && Number(current.year) >= 1992 && Number(current.year) <= 2200
-      ? Number(current.year) : null;
+    const raw = await this.env.KV_BINDING?.get("current_season");
+    if (!raw || !/^\d{4}$/.test(raw)) return null;
+    const year = Number(raw);
+    return Number.isInteger(year) && year >= 1992 && year <= 2200 ? year : null;
   }
 
   private endpoints(year: number): TeamResource[] {
