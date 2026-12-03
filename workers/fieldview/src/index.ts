@@ -82,4 +82,4 @@ export default {
 };
 
 export { EventRuntime, TeamRuntime, Multiplexer, RemoteSessionRuntime } from "./runtime/index.ts";
-export { SeasonDiscoveryWorkflow, EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow, CoverageAuditWorkflow, TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow } from "./jobs/index.ts";
+export { SeasonDiscoveryWorkflow, EventSeasonReadinessWorkflow, TeamSeasonReadinessWorkflow, SeasonStatusResolverWorkflow, CoverageAuditWorkflow, TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow, PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow, SqlStorageMigrationWorkflow } from "./jobs/index.ts";
