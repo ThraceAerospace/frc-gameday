@@ -110,7 +110,9 @@ CREATE TABLE IF NOT EXISTS team_analytics_inputs (
   external_revision INTEGER,
   PRIMARY KEY (season_year, team_key, publication_kind, analytics_revision, input_kind, input_key),
   FOREIGN KEY (season_year, team_key, publication_kind, analytics_revision)
-    REFERENCES team_analytics_publications(season_year, team_key, publication_kind, analytics_revision)
+    REFERENCES team_analytics_publications(season_year, team_key, publication_kind, analytics_revision),
+  FOREIGN KEY (season_year, provider, resource_type, resource_key, provider_response_version)
+    REFERENCES team_provider_responses(season_year, provider, resource_type, resource_key, response_version)
 );
 CREATE INDEX IF NOT EXISTS team_analytics_inputs_source_idx
   ON team_analytics_inputs(season_year, input_kind, input_key);
