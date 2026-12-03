@@ -116,6 +116,9 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
           enumerateRegistry(store, "event"),
           enumerateRegistry(store, "team"),
         ]);
+        if (events.length === 0 || teams.length === 0) {
+          throw new Error("Both runtime registries must be populated before SQL migration can begin");
+        }
         const combined = [...events, ...teams];
         const identities = new Set(combined.map(({ kind, key }) => kind + ":" + key));
         if (identities.size !== combined.length) throw new Error("Runtime registry contains duplicate identities");
