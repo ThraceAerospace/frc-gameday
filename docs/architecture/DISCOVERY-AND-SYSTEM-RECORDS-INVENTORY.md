@@ -15,7 +15,6 @@ There is no DiscoveryStore Durable Object, R2 bucket, R2 object-body contract, R
 
 ## Discovery record families
 
-- `discovery/current-season.json`: canonical current-season pointer and provider check metadata.
 - `discovery/teams/{year}.json`: team-directory manifest, generation, page count, and team count.
 - `discovery/team-pages/{year}/{generation}/{page}.json`: generation-scoped team pages.
 - `discovery/events/{year}.json`: season event directory.
