@@ -220,10 +220,12 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     );
   }
 
-  private migrationComplete(): boolean {
-    return Boolean(this.sqlStorage?.exec<{ migration_id: string }>(
-      "SELECT migration_id FROM store_migrations WHERE migration_id = ?", "legacy-kv-to-relational-v1",
-    ).toArray().length);
+  private completedMigrationImportedCount(): number | null {
+    const row = this.sqlStorage?.exec<{ imported_record_count: number }>(
+      "SELECT imported_record_count FROM store_migrations WHERE migration_id = ?",
+      "legacy-kv-to-relational-v1",
+    ).toArray()[0];
+    return row ? Number(row.imported_record_count) : null;
   }
 
   /**
@@ -233,7 +235,8 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
    */
   async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean }> {
     if (!this.sqlStorage) return { imported: 0, alreadyMigrated: true };
-    if (this.migrationComplete()) return { imported: 0, alreadyMigrated: true };
+    const priorImportedCount = this.completedMigrationImportedCount();
+    if (priorImportedCount !== null) return { imported: priorImportedCount, alreadyMigrated: true };
     let after: string | undefined;
     let imported = 0;
     const legacyKeys: string[] = [];
