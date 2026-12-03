@@ -1,0 +1,56 @@
+name: FieldView Production Smoke Tests
+
+on:
+  push:
+    branches:
+      - alpha-4
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  production-smoke:
+    name: Read-only production API smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public runtime endpoints
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://runtime.frc-fieldview.workers.dev"
+          tmp="$(mktemp)"
+          trap 'rm -f "$tmp"' EXIT
+
+          check_status() {
+            local path="$1"
+            local accepted="$2"
+            local status
+            status="$(curl --silent --show-error --max-time 20 --output "$tmp" --write-out '%{http_code}' "$base$path")"
+            printf '%-48s %s\n' "$path" "$status"
+            case " $accepted " in
+              *" $status "*) ;;
+              *)
+                printf 'Unexpected HTTP status %s for %s\n' "$status" "$path" >&2
+                cat "$tmp" >&2
+                return 1
+                ;;
+            esac
+            printf '%s' "$status"
+          }
+
+          health_status="$(check_status /health '200')"
+          node -e 'const x=JSON.parse(process.argv[1]); if (x.service !== "fieldview" || x.status !== "ok") process.exit(1)' "$(cat "$tmp")"
+
+          season_status="$(check_status /season/current '200 204')"
+          if [ "$season_status" = "200" ]; then
+            node -e 'const x=JSON.parse(process.argv[1]); if (!/^\\d{4}$/.test(String(x.year)) || x.source !== "tba") process.exit(1)' "$(cat "$tmp")"
+          fi
+
+          check_status /events/this-week '200 204' >/dev/null
+          check_status '/events/discovery?year=2026' '200 204' >/dev/null
+          check_status '/teams/discovery?year=2026' '200 503' >/dev/null
+          check_status '/events/2026mmr/snapshot' '200 204' >/dev/null
+          check_status '/teams/frc10063/snapshot' '200 204' >/dev/null
+
+          echo "All read-only production smoke checks passed."
