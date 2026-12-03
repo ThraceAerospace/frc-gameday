@@ -253,10 +253,7 @@ test("team dispatch defaults to persisted TBA current season instead of the syst
       captured = new URL(request.url);
       return new Response(null, { status: 202 });
     }),
-    DISCOVERY_STORAGE: {
-      async get(key) { return key === "discovery/current-season.json" ? JSON.stringify({ year: 2027, checkedAt: Date.now() }) : undefined; },
-      async put() {}, async list() { return new Map(); }, async delete() { return false; },
-    },
+    KV_BINDING: { async get(key) { return key === "current_season" ? "2027" : null; } },
   };
   const response = await dispatchRuntime(env, "team", "frc3461", "seed");
   assert.equal(response.status, 202);
@@ -268,7 +265,10 @@ test("team dispatch refuses to infer a season when the TBA current-season pointe
   const env = {
     RUNTIME_ADMIN_TOKEN: "test-token",
     TEAM_RUNTIME: namespace(async () => { activated = true; return new Response(null, { status: 202 }); }),
-    DISCOVERY_STORAGE: { async get() { return undefined; }, async put() {}, async list() { return new Map(); }, async delete() { return false; } },
+    DISCOVERY_STORAGE: {
+      async get(key) { return key === "discovery/current-season.json" ? JSON.stringify({ year: 2026 }) : undefined; },
+      async put() {}, async list() { return new Map(); }, async delete() { return false; },
+    },
   };
   const response = await dispatchRuntime(env, "team", "frc3461", "seed");
   assert.equal(response.status, 503);

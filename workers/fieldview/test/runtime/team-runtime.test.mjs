@@ -21,7 +21,7 @@ class MemoryStorage {
     finally { release(); }
   }
 }
-const env = (fetcher) => ({ TBA_API_KEY: "test-key", RUNTIME_ADMIN_TOKEN: "admin", TBA_WEBHOOK_SECRET: "unused", EVENT_RUNTIME: { idFromName: (key) => key, get: () => ({ fetch: async () => new Response() }) }, DISCOVERY_STORAGE: { async get(key) { return key === "discovery/current-season.json" ? JSON.stringify({ year: 2026, checkedAt: Date.now() }) : undefined; }, async put() {}, async list() { return new Map(); }, async delete() { return false; } }, fetcher });
+const env = (fetcher) => ({ TBA_API_KEY: "test-key", RUNTIME_ADMIN_TOKEN: "admin", TBA_WEBHOOK_SECRET: "unused", EVENT_RUNTIME: { idFromName: (key) => key, get: () => ({ fetch: async () => new Response() }) }, KV_BINDING: { async get(key) { return key === "current_season" ? "2026" : null; } }, fetcher });
 
 test("TeamRuntime does not register a Durable Object alarm handler", () => {
   assert.equal(TeamRuntime.prototype.alarm, undefined);

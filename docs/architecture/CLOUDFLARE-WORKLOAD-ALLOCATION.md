@@ -16,7 +16,7 @@ FieldView uses one environment-neutral Cloudflare Worker named `runtime`, config
 | Multiplexer Durable Object | Single public `/stream` WebSocket and subscription coordination; forwards transient data-bearing messages | Provider acquisition or canonical snapshot storage |
 | RemoteSessionRuntime Durable Object | Pairing-scoped WebRTC signaling over hibernatable WebSockets | Redis presence, heartbeat loops, alarm polling |
 | D1 | Discovery directories and operational/system records | Runtime provider endpoint payloads or persisted EventState/TeamState |
-| KV | Small, non-authoritative projections and canonical pointers | Authoritative provider data |
+| KV | Read-heavy TBA season metadata and manually maintained season bounds; disposable projections where appropriate | Runtime-owned provider endpoint payloads |
 | Workflows | Season discovery, first-registration runtime initialization/bootstrap, season ingestion, polling orchestration, analytics, and admin jobs | Recurring provider proxy or long-lived canonical provider storage |
 | Worker Static Assets | Runtime admin dashboard | Application data |
 

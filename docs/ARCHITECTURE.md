@@ -15,7 +15,7 @@ Two Durable Object types own canonical competition data:
 
 A runtime is the owner of its scope, not a generic cache. It owns ongoing provider requests, validators, freshness, reconciliation, persistence, retries, and publications. Cross-runtime relationships use stable owner references; one runtime does not persist another runtime's complete canonical records.
 
-Multiplexer owns the single public `/stream` WebSocket and subscription coordination. RemoteSessionRuntime owns remote-display session signaling. D1 repositories own discovery and operational/system records. KV is limited to small, non-authoritative projections and canonical pointers.
+Multiplexer owns the single public `/stream` WebSocket and subscription coordination. RemoteSessionRuntime owns remote-display session signaling. D1 repositories own discovery and operational/system records. KV holds read-heavy TBA season metadata and manually maintained season bounds, plus lightweight projections; it does not hold runtime canonical provider records.
 
 ## Provider data and state projections
 
@@ -49,7 +49,7 @@ A new page/client read or an explicit user refresh may perform an HTTP read. Rea
 |---|---|
 | Durable Object SQLite | Canonical provider endpoint records and runtime-scoped state owned by EventRuntime/TeamRuntime; Multiplexer and RemoteSession coordination state |
 | D1 | Discovery catalog, runtime registration/system records, Workflow and operational records through typed repositories |
-| KV | Small disposable projections and canonical pointers; never authoritative provider records |
+| KV | Read-heavy TBA season metadata, manually maintained season bounds, and lightweight projections | Runtime-owned provider endpoint records |
 | Browser SharedWorker memory | Ephemeral normalized snapshot cache and realtime subscription state |
 
 R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion Queue and its DLQ are the sole approved Queue path.

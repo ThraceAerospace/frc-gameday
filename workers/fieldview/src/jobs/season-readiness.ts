@@ -333,7 +333,7 @@ export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvir
       };
       const currentSeason = parseYear(body.current_season, "current_season");
       const maxSeason = parseYear(body.max_season, "max_season");
-      return { currentSeason, maxSeason, raw: body };
+      return { currentSeason, maxSeason, raw: body, checkedAt: Date.now() };
     });
 
     await step.do("publish-tba-season-metadata-to-kv", async () => {
@@ -341,6 +341,7 @@ export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvir
         this.env.KV_BINDING!.put("current_season", status.currentSeason),
         this.env.KV_BINDING!.put("max_season", status.maxSeason),
         this.env.KV_BINDING!.put("tba_status", JSON.stringify(status.raw)),
+        this.env.KV_BINDING!.put("tba_status_checked_at", String(status.checkedAt)),
       ]);
       return {
         current_season: status.currentSeason,

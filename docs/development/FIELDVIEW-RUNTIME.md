@@ -21,7 +21,7 @@ This document describes the runtime lifecycle defined by ADR-0020.
 | Polling coordinator | Lifecycle cadence, target selection, prioritization, bounded concurrency, overlap prevention, and dispatch of refresh commands |
 | Workflows | Durable discovery, first-registration bootstrap, season ingestion, analytics, and administrative orchestration |
 | D1 repositories | Discovery catalog and operational/system records |
-| KV | Small disposable projections and canonical pointers only |
+| KV | Read-heavy season metadata (`current_season`, `max_season`, raw `tba_status`) and manually maintained season bounds |
 
 Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The separate season-ingestion pipeline uses its dedicated bounded Queue/DLQ.
 

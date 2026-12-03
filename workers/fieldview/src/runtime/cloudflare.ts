@@ -65,7 +65,7 @@ export interface RuntimeEnvironment {
     delete(key: string): Promise<boolean>;
     putMany?(entries: ReadonlyArray<readonly [string, string]>, deletes?: ReadonlyArray<string>): Promise<void>;
   };
-  /** Environment-specific KV namespace for non-authoritative projections. */
+  /** Environment-specific KV namespace for read-heavy TBA season metadata and lightweight projections. */
   KV_BINDING?: KVNamespaceLike;
   /** Worker Preview mode; "read-only" disables all admin mutations and Workflow dispatch. */
   FIELDVIEW_PREVIEW_MODE?: string;

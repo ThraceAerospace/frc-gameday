@@ -7,7 +7,6 @@ import { buildEventsThisWeekProjection } from "./weekly-projection.ts";
 
 type Env = RuntimeEnvironment;
 export interface WeeklyEventProjectionParameters { requestedAt?: number; reason?: "scheduled" | "manual"; }
-interface CurrentSeason { year: number; }
 interface DirectoryResult { checkedAt: number; generation: number; chunkCount: number; needsChunking: boolean; }
 interface DirectoryDocument { year: number; events: TbaEvent[]; }
 
@@ -16,14 +15,17 @@ export class WeeklyEventProjectionWorkflow extends WorkflowEntrypoint<Env, Weekl
     const evaluatedAt = Number.isSafeInteger(event.payload?.requestedAt)
       ? Number(event.payload?.requestedAt) : event.schedule?.scheduledTime ?? Date.now();
     const store = () => createDiscoveryServiceClient(this.env);
-    const current = await step.do("read-current-season", async () => {
-      const object = await store().get<CurrentSeason>("discovery/current-season.json");
-      return object;
+    const year = await step.do("read-current-season-from-kv", async () => {
+      const raw = await this.env.KV_BINDING?.get("current_season");
+      if (!raw || !/^\d{4}$/.test(raw)) {
+        throw new Error("The TBA current_season KV value is missing or invalid");
+      }
+      const value = Number(raw);
+      if (!Number.isInteger(value) || value < 1992 || value > 2200) {
+        throw new Error("The TBA current_season KV value is outside the supported range");
+      }
+      return value;
     });
-    if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
-      throw new Error("The authoritative TBA current-season discovery record is unavailable");
-    }
-    const year = current.year;
     const directory = await step.do("refresh-event-directory", async () => {
       const response = await store().catalog("discover-event-directory", { year, chunkSize: 25 });
       if (!response.ok) throw new Error("Event directory discovery returned HTTP " + response.status);
