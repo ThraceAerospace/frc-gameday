@@ -35,7 +35,9 @@ test("SQL migration dispatches bounded batches through Queue and waits for consu
   assert.match(migrationQueue, /secondsUntilUtcQuotaReset/);
   assert.match(migrationQueue, /QUOTA_PAUSE_KEY/);
   assert.match(migrationQueue, /activeQuotaPause/);
-  assert.match(migration, /timeout: "48 hours"/);
+  assert.match(migrationQueue, /MAX_TRANSIENT_DELIVERIES = 6/);
+  assert.match(migrationQueue, /message\.attempts >= MAX_TRANSIENT_DELIVERIES/);
+  assert.match(migration, /timeout: "30 days"/);
   assert.match(migrationQueue, /\/receipts\/.*target\.kind/);
   assert.match(migrationQueue, /sendEvent\(\{ type: message\.event_type/);
   assert.match(migrationQueue, /workflow\.status\(\)/);
