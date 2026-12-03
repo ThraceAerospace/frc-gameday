@@ -35,6 +35,24 @@ export default {
       }));
       return;
     }
+    if (controller.cron === "17 4 * * *") {
+      if (!env.SEASON_STATUS_RESOLVER) {
+        console.warn("[SEASON] Status resolver Workflow binding is not configured");
+        return;
+      }
+      const workflowId = "season-status-" + scheduledAt;
+      context.waitUntil(env.SEASON_STATUS_RESOLVER.create({
+        id: workflowId,
+        params: { requestedAt: scheduledAt },
+      }).then(() => {
+        console.log("[SEASON] TBA status refresh accepted", JSON.stringify({ workflow_id: workflowId, scheduled_at: scheduledAt }));
+      }).catch((error) => {
+        console.error("[SEASON] TBA status refresh could not be started", JSON.stringify({
+          workflow_id: workflowId, scheduled_at: scheduledAt, error: error instanceof Error ? error.message : String(error),
+        }));
+      }));
+      return;
+    }
     if (!env.POLLING_COORDINATOR) {
       console.warn("[POLLING] Coordinator binding is not configured in this environment");
       return;
