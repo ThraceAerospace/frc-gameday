@@ -120,7 +120,7 @@ test("weekly event candidates are persisted as one canonical projection record",
   assert.equal([...state.values.keys()].some((key) => key.includes("projections/events/this-week/")), false);
 });
 
-test("DiscoveryService acquires and publishes current-season, team, and event catalogs", async () => {
+test("DiscoveryService reads TBA status without persisting it and publishes team/event catalogs", async () => {
   const calls = [];
   const state = createState();
   const store = new DiscoveryService(state.storage, {
