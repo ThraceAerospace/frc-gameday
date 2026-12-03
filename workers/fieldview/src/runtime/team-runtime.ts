@@ -149,7 +149,7 @@ export class TeamRuntime extends DurableObjectBase {
   }>();
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, teamKey = "") {
     super(state, env);
-    this.storage = new SqliteRuntimeStore(state.storage); this.env = env; this.teamKey = teamKey;
+    this.storage = new SqliteRuntimeStore(state.storage, "team"); this.env = env; this.teamKey = teamKey;
     this.api = new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
     this.statboticsApi = new StatboticsApiClient({
       ...(env.STATBOTICS_API_BASE_URL ? { baseUrl: env.STATBOTICS_API_BASE_URL } : {}),
