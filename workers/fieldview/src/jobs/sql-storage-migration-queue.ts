@@ -59,7 +59,7 @@ function validTarget(value: unknown): value is SqlMigrationTarget {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
   return (item.kind === "event" && typeof item.key === "string" && /^[a-zA-Z0-9_-]+$/.test(item.key)) ||
-    (item.kind === "team" && typeof item.key === "string" && /^frc\\d+$/.test(item.key));
+    (item.kind === "team" && typeof item.key === "string" && /^frc\d+$/.test(item.key));
 }
 function validMessage(value: unknown): value is SqlMigrationQueueMessage {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
