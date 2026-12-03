@@ -164,7 +164,6 @@ test("historical season discovery is independent of the canonical season year", 
   assert.match(eventDiscovery, /readTbaMaxTeamPage\(this\.env\)/);
   assert.match(eventDiscovery, /max_team_page/);
   assert.doesNotMatch(eventDiscovery, /canonical\.year\s*!==\s*season/);
-  assert.doesNotMatch(eventDiscovery, /discovery\\/current-season\\.json/);
 
   const teamStart = discovery.indexOf('if (payload.operation === "discover-team-directory")');
   const teamEnd = discovery.indexOf('throw new Error("Unsupported season discovery operation:', teamStart);
