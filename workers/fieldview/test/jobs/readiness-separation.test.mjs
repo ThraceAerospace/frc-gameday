@@ -68,6 +68,8 @@ test("TBA status is copied directly into individual KV season keys without D1 pe
   assert.match(resolver, /put\("tba_status", JSON\.stringify\(status\.raw\)\)/);
   assert.match(resolver, /put\("tba_status_checked_at", String\(status\.checkedAt\)\)/);
   assert.match(resolver, /padStart\(4, "0"\)/);
+  assert.match(resolver, /parseYear\(body\.current_season, "current_season"\)/);
+  assert.match(resolver, /parseYear\(body\.max_season, "max_season"\)/);
   assert.doesNotMatch(resolver, /createDiscoveryServiceClient|resolve-current-season|system\/canonical-season/);
 });
 
