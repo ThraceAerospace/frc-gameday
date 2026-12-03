@@ -39,7 +39,7 @@ interface StorageMigrationParameters {
 }
 
 const RUN_PREFIX = "admin/storage-migration/runs/";
-const BATCH_SIZE = 10;
+const BATCH_SIZE = 20;
 
 async function enumerateRegistry(
   store: ReturnType<typeof createDiscoveryServiceClient>,
@@ -127,7 +127,6 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
         return combined;
       });
 
-      let completed = 0;
       let importedRecords = 0;
       for (let offset = 0; offset < targets.length; offset += BATCH_SIZE) {
         const batch = targets.slice(offset, offset + BATCH_SIZE);
@@ -204,7 +203,6 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
             return { completed: receipts.length, imported_records: batchImported };
           },
         );
-        completed += result.completed;
         importedRecords += result.imported_records;
       }
 
