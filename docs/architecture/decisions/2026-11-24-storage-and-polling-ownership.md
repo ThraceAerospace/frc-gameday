@@ -11,7 +11,7 @@ ADR-0020 is authoritative wherever this decision's earlier language about persis
 FieldView separates three data domains:
 
 ### Discovery
-D1 is authoritative for event/team discovery directories, current-season metadata, weekly event candidates, and discovery refresh metadata. KV may hold lightweight read-heavy projections where its consistency model is sufficient.
+D1 is authoritative for event/team discovery directories, weekly event candidates, and discovery refresh metadata. TBA `/status` season metadata is copied directly into read-heavy KV keys (`current_season`, `max_season`, and the raw `tba_status` response); it is not stored in D1. FieldView's manually maintained season bounds also live in KV.
 
 ### System Records
 D1 stores FieldView's operational records: Workflow execution/progress/outcomes, runtime registration, administrative actions, and durable operational history. System Records has a separate repository and ownership boundary from Discovery, even when both use the same physical D1 database.
