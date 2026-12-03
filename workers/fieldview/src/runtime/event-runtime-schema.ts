@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS event_matches (
 CREATE INDEX IF NOT EXISTS event_matches_lookup_idx
   ON event_matches(season_year, event_key, comp_level, set_number, match_number, normalized_revision DESC);
 
-CREATE TABLE IF NOT EXISTS event_participating_teams (
+CREATE TABLE IF NOT EXISTS event_teams (
   season_year INTEGER NOT NULL CHECK (season_year BETWEEN 1992 AND 2200),
   event_key TEXT NOT NULL,
   team_key TEXT NOT NULL,
@@ -99,8 +99,8 @@ CREATE TABLE IF NOT EXISTS event_participating_teams (
   FOREIGN KEY (season_year, source_provider, source_resource_type, source_resource_key, source_response_version)
     REFERENCES event_provider_responses(season_year, provider, resource_type, resource_key, response_version)
 );
-CREATE INDEX IF NOT EXISTS event_participating_teams_team_idx
-  ON event_participating_teams(season_year, team_key, event_key, normalized_revision DESC);
+CREATE INDEX IF NOT EXISTS event_teams_team_idx
+  ON event_teams(season_year, team_key, event_key, normalized_revision DESC);
 
 CREATE TABLE IF NOT EXISTS event_analytics_publications (
   season_year INTEGER NOT NULL,
