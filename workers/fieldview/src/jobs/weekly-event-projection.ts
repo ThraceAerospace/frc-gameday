@@ -17,7 +17,7 @@ export class WeeklyEventProjectionWorkflow extends WorkflowEntrypoint<Env, Weekl
     const store = () => createDiscoveryServiceClient(this.env);
     const year = await step.do("read-current-season-from-kv", async () => {
       const raw = await this.env.KV_BINDING?.get("current_season");
-      if (!raw || !/^\\d{4}$/.test(raw)) {
+      if (!raw || !/^\d{4}$/.test(raw)) {
         throw new Error("The TBA current_season KV value is missing or invalid");
       }
       const value = Number(raw);
