@@ -1,10 +1,8 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
-import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
 import { createDiscoveryServiceClient } from "./discovery-client.ts";
 import {
   SQL_MIGRATION_TARGETS_PER_MESSAGE,
-  type SqlMigrationQueueBinding,
   type SqlMigrationQueueEnvironment,
   type SqlMigrationQueueMessage,
   type SqlMigrationReceipt,
@@ -35,9 +33,7 @@ type MigrationRecord = {
   completed_at: number | null;
   error: string | null;
 };
-interface StorageMigrationEnvironment extends RuntimeEnvironment, SqlMigrationQueueEnvironment {
-  SQL_STORAGE_MIGRATION_QUEUE: SqlMigrationQueueBinding;
-}
+type StorageMigrationEnvironment = SqlMigrationQueueEnvironment;
 interface StorageMigrationParameters {
   requestedAt?: number;
   resumeFromWorkflowId?: string;
@@ -160,7 +156,6 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
       const workflowStep = step as WorkflowStep & {
         waitForEvent<T>(name: string, options: { type: string; timeout?: string }): Promise<{ payload: T }>;
       };
-      let completed = 0;
       for (const message of messages) {
         const result = await workflowStep.waitForEvent<MigrationBatchCompletion>(
           "wait-for-" + message.batch_id,
@@ -172,7 +167,6 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
             !Number.isSafeInteger(completion.imported_records) || completion.imported_records < 0) {
           throw new Error("Received an invalid SQL migration Queue completion for " + message.batch_id);
         }
-        completed += completion.completed_targets.length;
         if (!completion.success || completion.failed_targets.length > 0 ||
             completion.completed_targets.length !== message.targets.length) {
           throw new Error(
