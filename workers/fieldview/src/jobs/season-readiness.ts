@@ -307,7 +307,7 @@ export class TeamSeasonReadinessWorkflow extends WorkflowEntrypoint<SeasonEnviro
 }
 
 export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvironment, ResolverInput> {
-  async run(event: WorkflowEvent<ResolverInput>, step: WorkflowStep): Promise<Record<string, unknown>> {
+  async run(_event: WorkflowEvent<ResolverInput>, step: WorkflowStep): Promise<Record<string, unknown>> {
     if (!this.env.KV_BINDING) throw new Error("Season metadata KV binding is unavailable");
     if (!this.env.TBA_API_KEY) throw new Error("TBA API key is unavailable");
 
