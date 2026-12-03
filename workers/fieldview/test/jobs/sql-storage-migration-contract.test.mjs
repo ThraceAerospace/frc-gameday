@@ -42,6 +42,7 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
   assert.match(jobs, /body\?\.confirm !== true/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.create/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.get\(id\)/);
+  assert.match(jobs, /record\?\.status === "completed" \|\| status\.status === "complete"/);
   assert.match(worker, /SqlStorageMigrationWorkflow/);
   assert.match(runtimeRouter, /\/internal\/admin\/storage-migration/);
   assert.match(runtimeRouter, /jobsRequest\(env, new Request\("https:\/\/runtime-workflows\/internal\/admin\/storage-migration"/);
