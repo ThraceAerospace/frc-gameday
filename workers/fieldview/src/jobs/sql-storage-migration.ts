@@ -58,8 +58,8 @@ async function enumerateRegistry(
   do {
     const page = await store.list({ prefix, limit: 1000, ...(cursor ? { cursor } : {}) });
     for (const registryKey of page.keys) {
-      const key = registryKey.slice(prefix.length).replace(/\\.json$/, "");
-      const valid = kind === "team" ? /^frc\\d+$/.test(key) : /^[a-zA-Z0-9_-]+$/.test(key);
+      const key = registryKey.slice(prefix.length).replace(/\.json$/, "");
+      const valid = kind === "team" ? /^frc\d+$/.test(key) : /^[a-zA-Z0-9_-]+$/.test(key);
       if (!valid) throw new Error("Invalid " + kind + " runtime registry key: " + registryKey);
       targets.push({ kind, key });
     }
