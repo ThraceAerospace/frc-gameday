@@ -1,8 +1,12 @@
 /**
  * TeamRuntime-owned relational schema.
  *
- * Team presentation/identity is intentionally season-specific. The team
- * number identifies the runtime only; it is not a seasonless domain row.
+ * TeamRuntime is the higher-level longitudinal layer: team/year and team/event
+ * provider observations, event history, participation references, and final
+ * team analytics live here. team_event_matches stores logical match references,
+ * not copied match-level EPA observations or canonical match records. Team
+ * presentation/identity is season-specific; the team number identifies the
+ * runtime only, not a seasonless domain row.
  */
 export const TEAM_RUNTIME_SCHEMA_VERSION = 3;
 
