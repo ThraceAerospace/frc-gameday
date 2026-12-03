@@ -229,6 +229,12 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     const version = this.sqlStorage.exec<{ version: number }>(
       "SELECT MAX(version) AS version FROM schema_migrations",
     ).toArray()[0]?.version ?? 0;
+    if (this.schemaKind === "event" && version < 3) {
+      // These v2 tables duplicated relationships now owned by the two runtimes'
+      // reference indexes. The v3 schema is not wired to domain writes yet.
+      this.sqlStorage.exec("DROP TABLE IF EXISTS event_match_participation");
+      this.sqlStorage.exec("DROP TABLE IF EXISTS event_teams");
+    }
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
     );
