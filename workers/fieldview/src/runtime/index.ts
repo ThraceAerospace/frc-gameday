@@ -249,7 +249,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
   const kind=q.get("kind"),key=q.get("key"),inventory=q.get("inventory");
   const coverage=q.get("coverageAudit"),ingest=q.get("seasonIngest"),eventSeed=q.get("eventSeed"),teamSeed=q.get("teamSeed"),seasonAnalytics=q.get("seasonAnalytics"),discovery=q.get("discoveryJob"),runs=q.get("workflowRuns"),weekly=q.get("weeklyProjectionRun"),runId=q.get("runId");
   const needsYear=Boolean(teamSeed||seasonAnalytics||(kind&&key)||inventory);let year=q.get("year");
-  if(!year&&needsYear){const current=await env.KV_BINDING?.get("current_season");if(current&&/^\\d{4}$/.test(current))year=current;if(!year)return Response.json({error:"TBA current_season is unavailable; run the season status resolver"},{status:503});}
+  if(!year&&needsYear){const current=await env.KV_BINDING?.get("current_season");if(current&&/^\d{4}$/.test(current))year=current;if(!year)return Response.json({error:"TBA current_season is unavailable; run the season status resolver"},{status:503});}
   const target=weekly?"/internal/admin/events-this-week/refresh?id="+encodeURIComponent(weekly)
    :runs?"/internal/admin/workflow-runs?"+new URLSearchParams({type:runs,...(runId?{id:runId}:{}),...(q.get("limit")?{limit:q.get("limit")!}:{})})
    :teamSeed?"/internal/admin/team-seed?"+new URLSearchParams({team_key:teamSeed,year:year!})
@@ -563,7 +563,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       if (!rawYear || !rawCheckedAt) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
       const year = Number(rawYear);
       const checkedAt = Number(rawCheckedAt);
-      if (!/^\\d{4}$/.test(rawYear) || !Number.isInteger(year) || year < 1992 || year > 2200 ||
+      if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year) || year < 1992 || year > 2200 ||
           !Number.isFinite(checkedAt) || checkedAt <= 0) {
         return Response.json({ error: "TBA current_season KV metadata is invalid" }, { status: 500 });
       }
@@ -943,7 +943,7 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
       if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const currentSeasonRaw = await env.KV_BINDING?.get("current_season");
-      const year = currentSeasonRaw && /^\\d{4}$/.test(currentSeasonRaw) &&
+      const year = currentSeasonRaw && /^\d{4}$/.test(currentSeasonRaw) &&
         Number.isInteger(Number(currentSeasonRaw)) && Number(currentSeasonRaw) >= 1992 && Number(currentSeasonRaw) <= 2200
         ? Number(currentSeasonRaw) : null;
       const eventObject = year === null ? null : await createDiscoveryServiceClient(env).get<{ events?: unknown[]; updatedAt?: number; checkedAt?: number }>(`discovery/events/${year}.json`);
