@@ -35,11 +35,12 @@ interface StorageMigrationEnvironment extends RuntimeEnvironment {
 
 interface StorageMigrationParameters {
   requestedAt?: number;
+  resumeFromWorkflowId?: string;
 }
 
 const RUN_PREFIX = "admin/storage-migration/runs/";
-const BATCH_SIZE = 20;
-const CONCURRENCY = 5;
+const BATCH_SIZE = 1;
+const CONCURRENCY = 1;
 
 async function enumerateRegistry(
   store: ReturnType<typeof createDiscoveryServiceClient>,
@@ -100,8 +101,13 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
   ): Promise<Record<string, unknown>> {
     const workflowId = event.instanceId;
     const requestedAt = event.payload?.requestedAt ?? Date.now();
+    const resumeFromWorkflowId = event.payload?.resumeFromWorkflowId;
     if (!/^[a-zA-Z0-9_-]{1,160}$/.test(workflowId)) {
       throw new Error("SQL storage migration requires a valid Workflow instance ID");
+    }
+    if (resumeFromWorkflowId !== undefined &&
+        (!/^[a-zA-Z0-9_-]{1,160}$/.test(resumeFromWorkflowId) || resumeFromWorkflowId === workflowId)) {
+      throw new Error("SQL storage migration resume source must be a different valid Workflow instance ID");
     }
     if (!this.env.RUNTIME_ADMIN_TOKEN) throw new Error("Runtime admin authorization is not configured");
     if (!this.env.EVENT_RUNTIME || !this.env.TEAM_RUNTIME) {
@@ -151,6 +157,19 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
               const receiptKey = RUN_PREFIX + workflowId + "/receipts/" + target.kind + "/" + target.key + ".json";
               const prior = await store.get<MigrationReceipt>(receiptKey);
               if (prior) return prior;
+              if (resumeFromWorkflowId) {
+                const previousKey = RUN_PREFIX + resumeFromWorkflowId + "/receipts/" + target.kind + "/" + target.key + ".json";
+                const previous = await store.get<MigrationReceipt>(previousKey);
+                if (previous) {
+                  if (previous.kind !== target.kind || previous.key !== target.key ||
+                      !Number.isSafeInteger(previous.imported) || previous.imported < 0 ||
+                      !isSqlTableCounts(previous.table_counts)) {
+                    throw new Error("Prior SQL migration receipt is invalid for " + target.kind + " runtime " + target.key);
+                  }
+                  await store.put(receiptKey, JSON.stringify(previous));
+                  return previous;
+                }
+              }
 
               const namespace = target.kind === "event" ? this.env.EVENT_RUNTIME : this.env.TEAM_RUNTIME!;
               const stub = namespace.get(namespace.idFromName(target.key));
