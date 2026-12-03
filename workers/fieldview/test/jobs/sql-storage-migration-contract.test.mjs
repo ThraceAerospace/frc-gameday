@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const migration = await readFile(new URL("../../src/jobs/sql-storage-migration.ts", import.meta.url), "utf8");
+const migrationQueue = await readFile(new URL("../../src/jobs/sql-storage-migration-queue.ts", import.meta.url), "utf8");
 const jobs = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../src/index.ts", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
@@ -15,36 +16,36 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
   assert.match(migration, /enumerateRegistry\(store, "event"\)/);
   assert.match(migration, /enumerateRegistry\(store, "team"\)/);
   assert.match(migration, /events\.length === 0 \|\| teams\.length === 0/);
-  assert.match(migration, /idFromName\(target\.key\)/);
+  assert.match(migrationQueue, /idFromName\(target\.key\)/);
   assert.doesNotMatch(migration, /season-ingest-complete/);
-  assert.doesNotMatch(migration, /listAll\(/);
+  assert.doesNotMatch(migrationQueue, /listAll\(/);
 });
 
-test("SQL migration uses bounded batches and durable per-object receipts for retries", () => {
-  assert.match(migration, /const BATCH_SIZE = 20/);
-  assert.match(migration, /for \(const target of batch\)/);
-  assert.doesNotMatch(migration, /mapBounded|CONCURRENCY/);
-  assert.match(migration, /retries: \{ limit: 5/);
-  assert.match(migration, /\/receipts\/.*target\.kind/);
-  assert.match(migration, /if \(prior\) \{/);
-  assert.match(migration, /resumeFromWorkflowId/);
-  assert.match(migration, /previousKey = RUN_PREFIX \+ resumeFromWorkflowId/);
-  assert.match(migration, /await store\.put\(receiptKey, JSON\.stringify\(previous\)\)/);
-  assert.match(migration, /store\.put\(receiptKey, JSON\.stringify\(receipt\)\)/);
+test("SQL migration dispatches bounded batches through Queue and waits for consumer completions", () => {
+  assert.match(migrationQueue, /SQL_MIGRATION_TARGETS_PER_MESSAGE = 6/);
+  assert.match(migration, /SQL_MIGRATION_TARGETS_PER_MESSAGE/);
+  assert.match(migration, /sendBatch/);
+  assert.match(migration, /waitForEvent/);
+  assert.match(migration, /enqueue-sql-storage-migration-batches/);
+  assert.doesNotMatch(migration, /stub\.fetch|idFromName\(target\.key\)/);
+  assert.match(migrationQueue, /for \(const target of payload\.targets\)/);
+  assert.match(migrationQueue, /message\.retry/);
+  assert.match(migrationQueue, /resume_from_workflow_id/);
+  assert.match(migrationQueue, /\/receipts\/.*target\.kind/);
+  assert.match(migrationQueue, /sendEvent\(\{ type: message\.event_type/);
+  assert.match(migrationQueue, /fieldview-sql-storage-migration-dlq/);
   assert.match(migration, /Runtime registry changed during migration/);
-  assert.match(migration, /migrate-runtime-batch-/);
-  assert.match(migration, /nextCompleted, imported_records: nextImportedRecords/);
-  assert.doesNotMatch(migration, /record-sql-storage-migration-progress-/);
+  assert.match(migration, /receiptIdentities/);
 });
 
-test("SQL migration calls the existing authenticated object migration route without changing legacy migration semantics", () => {
-  assert.match(migration, /\/internal\/admin\/storage\/migrate/);
-  assert.match(migration, /Authorization: "Bearer " \+ this\.env\.RUNTIME_ADMIN_TOKEN/);
-  assert.match(migration, /payload\.alreadyMigrated/);
-  assert.match(migration, /payload\.imported/);
-  assert.match(migration, /payload\.migrationMarker !== true/);
+test("Queue consumer calls the existing authenticated object migration route without changing legacy migration semantics", () => {
+  assert.match(migrationQueue, /\/internal\/admin\/storage\/migrate/);
+  assert.match(migrationQueue, /Authorization: "Bearer " \+ env\.RUNTIME_ADMIN_TOKEN/);
+  assert.match(migrationQueue, /payload\.alreadyMigrated/);
+  assert.match(migrationQueue, /payload\.imported/);
+  assert.match(migrationQueue, /payload\.migrationMarker !== true/);
   assert.match(migration, /table_counts: verifiedTableCounts/);
-  assert.doesNotMatch(migration, /\.delete\(/);
+  assert.doesNotMatch(migrationQueue, /\.delete\(/);
 });
 
 test("SQL migration has an explicit admin start confirmation and status endpoint", () => {
@@ -54,11 +55,14 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
   assert.match(jobs, /resumeFromWorkflowId/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.get\(id\)/);
   assert.match(jobs, /record\?\.status === "completed" \|\| status\.status === "complete"/);
+  assert.match(jobs, /consumeSqlStorageMigrationQueue/);
   assert.match(worker, /SqlStorageMigrationWorkflow/);
   assert.match(runtimeRouter, /\/internal\/admin\/storage-migration/);
   assert.match(runtimeRouter, /jobsRequest\(env, new Request\("https:\/\/runtime-workflows\/internal\/admin\/storage-migration"/);
   assert.match(wrangler, /name = "sql-storage-migration"/);
   assert.match(wrangler, /binding = "STORAGE_MIGRATION_WORKFLOW"/);
+  assert.match(wrangler, /binding = "SQL_STORAGE_MIGRATION_QUEUE"/);
+  assert.match(wrangler, /queue = "fieldview-sql-storage-migration"/);
 });
 
 test("object migration replays return the committed import count", () => {
