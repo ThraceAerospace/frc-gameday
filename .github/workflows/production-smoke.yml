@@ -27,7 +27,7 @@ jobs:
             local accepted="$2"
             local status
             status="$(curl --silent --show-error --max-time 20 --output "$tmp" --write-out '%{http_code}' "$base$path")"
-            printf '%-48s %s\n' "$path" "$status"
+            printf '%-48s %s\n' "$path" "$status" >&2
             case " $accepted " in
               *" $status "*) ;;
               *)
@@ -42,9 +42,9 @@ jobs:
           health_status="$(check_status /health '200')"
           node -e 'const x=JSON.parse(process.argv[1]); if (x.service !== "fieldview" || x.status !== "ok") process.exit(1)' "$(cat "$tmp")"
 
-          season_status="$(check_status /season/current '200 204')"
+          season_status="$(check_status /season/current '200')"
           if [ "$season_status" = "200" ]; then
-            node -e 'const x=JSON.parse(process.argv[1]); if (!/^\\d{4}$/.test(String(x.year)) || x.source !== "tba") process.exit(1)' "$(cat "$tmp")"
+            node -e 'const x=JSON.parse(process.argv[1]); if (!/^\d{4}$/.test(String(x.year)) || x.source !== "tba") process.exit(1)' "$(cat "$tmp")"
           fi
 
           check_status /events/this-week '200 204' >/dev/null
