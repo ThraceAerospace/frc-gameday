@@ -39,8 +39,7 @@ interface StorageMigrationParameters {
 }
 
 const RUN_PREFIX = "admin/storage-migration/runs/";
-const BATCH_SIZE = 1;
-const CONCURRENCY = 1;
+const BATCH_SIZE = 10;
 
 async function enumerateRegistry(
   store: ReturnType<typeof createDiscoveryServiceClient>,
@@ -67,23 +66,6 @@ function isSqlTableCounts(value: unknown): value is SqlTableCounts {
   const counts = value as Record<string, unknown>;
   return ["runtime_metadata", "provider_resources", "provider_representations", "analytics_records"]
     .every((key) => Number.isSafeInteger(counts[key]) && Number(counts[key]) >= 0);
-}
-
-async function mapBounded<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(items.length, concurrency) }, async () => {
-    while (true) {
-      const index = next++;
-      if (index >= items.length) return;
-      results[index] = await worker(items[index]!);
-    }
-  }));
-  return results;
 }
 
 /**
@@ -153,10 +135,16 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
           "migrate-runtime-batch-" + String(offset / BATCH_SIZE).padStart(4, "0"),
           { retries: { limit: 5, delay: "15 seconds", backoff: "exponential" } },
           async () => {
-            const receipts = await mapBounded(batch, CONCURRENCY, async (target) => {
+            const receipts: MigrationReceipt[] = [];
+            // Process sequentially inside one durable step. This bounds both
+            // subrequests per invocation and Workflow step API calls.
+            for (const target of batch) {
               const receiptKey = RUN_PREFIX + workflowId + "/receipts/" + target.kind + "/" + target.key + ".json";
               const prior = await store.get<MigrationReceipt>(receiptKey);
-              if (prior) return prior;
+              if (prior) {
+                receipts.push(prior);
+                continue;
+              }
               if (resumeFromWorkflowId) {
                 const previousKey = RUN_PREFIX + resumeFromWorkflowId + "/receipts/" + target.kind + "/" + target.key + ".json";
                 const previous = await store.get<MigrationReceipt>(previousKey);
@@ -167,7 +155,8 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
                     throw new Error("Prior SQL migration receipt is invalid for " + target.kind + " runtime " + target.key);
                   }
                   await store.put(receiptKey, JSON.stringify(previous));
-                  return previous;
+                  receipts.push(previous);
+                  continue;
                 }
               }
 
@@ -201,24 +190,22 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
                 completed_at: Date.now(),
               };
               await store.put(receiptKey, JSON.stringify(receipt));
-              return receipt;
-            });
-            return {
-              completed: receipts.length,
-              imported_records: receipts.reduce((sum, receipt) => sum + receipt.imported, 0),
-            };
+              receipts.push(receipt);
+            }
+
+            const batchImported = receipts.reduce((sum, receipt) => sum + receipt.imported, 0);
+            const nextCompleted = offset + receipts.length;
+            const nextImportedRecords = importedRecords + batchImported;
+            await store.put(runKey, JSON.stringify({
+              ...(await store.get<MigrationRecord>(runKey) ?? initial),
+              status: "running", stage: "migrating",
+              completed: nextCompleted, imported_records: nextImportedRecords, updated_at: Date.now(),
+            }));
+            return { completed: receipts.length, imported_records: batchImported };
           },
         );
         completed += result.completed;
         importedRecords += result.imported_records;
-        await step.do("record-sql-storage-migration-progress-" + String(offset / BATCH_SIZE).padStart(4, "0"), async () => {
-          const current = await store.get<MigrationRecord>(runKey) ?? initial;
-          await store.put(runKey, JSON.stringify({
-            ...current, status: "running", stage: "migrating",
-            completed, imported_records: importedRecords, updated_at: Date.now(),
-          }));
-          return { completed, imported_records: importedRecords };
-        });
       }
 
       const finalRecord = await step.do("verify-sql-storage-migration-complete", async () => {
