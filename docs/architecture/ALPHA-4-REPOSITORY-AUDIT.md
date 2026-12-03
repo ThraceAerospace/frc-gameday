@@ -1,6 +1,6 @@
 # Alpha 4 repository and architecture audit
 
-**Branch:** alpha-4-issue-41  
+**Branch:** alpha-4  
 **Audit scope:** Issue #41  
 **Inventory snapshot:** 342 tracked files, including 73 test files
 
@@ -51,9 +51,11 @@ See [Manual analytics math audit](../analytics/MANUAL-MATH-AUDIT.md) and [Calcul
 
 ## Persistence investigation
 
-The current Durable Object classes are SQLite-backed but use the key/value compatibility API rather than relational SQL. The SQLite investigation maps EventRuntime and TeamRuntime persistence keys to proposed relational tables, separates immutable provider representations from webhook-reconciled domain rows, defines revision/provenance relationships, and records projection query, index, transaction, concurrency, foreign-key, cost, and migration considerations.
+The current EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime classes use SQLite-backed Durable Object storage through the relational adapter in `workers/fieldview/src/runtime/sqlite-runtime-store.ts`. The adapter maps legacy storage keys into runtime metadata, provider resources, immutable provider representations, and analytics records. EventState and TeamState remain read-time projections; TeamEventState remains a purpose-specific persisted analytics output.
 
-No SQL migration is implemented in Alpha 4. The design is for Alpha 5 and explicitly avoids promoting serialized endpoint paths into permanent resource identities.
+The migration is an explicit authenticated operation (`/internal/admin/storage/migrate`) on each Durable Object instance. Schema initialization is automatic, but legacy records are not imported automatically during activation. The migration must be run and verified per existing object before legacy KV records can be considered retired. The current migration should be treated as incomplete until production object inventory, imported counts, idempotent reruns, and post-migration reads are verified.
+
+D1 remains responsible for discovery catalogs and cross-object operational coordination. KV remains responsible for read-heavy TBA season metadata and lightweight projections; `current_season`, `max_season`, and the raw `tba_status` snapshot are not persisted in D1. The SQL migration is therefore an ownership migration inside existing DOs, not a wholesale replacement of D1 or KV.
 
 See [Durable Object SQLite persistence investigation](SQLITE-PERSISTENCE-DESIGN.md).
 
