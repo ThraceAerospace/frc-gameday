@@ -1,8 +1,8 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 SQLite implementation in progress
+**Status:** Alpha 4 implementation present; production migration and verification pending
 **Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
-**Scope:** EventRuntime and TeamRuntime Durable Object databases
+**Scope:** EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime Durable Object databases
 
 ## Executive recommendation
 
