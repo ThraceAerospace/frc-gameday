@@ -988,7 +988,7 @@ export default {
         });
       }
 
-      const body = await request.json().catch(() => null) as { confirm?: unknown } | null;
+      const body = await request.json().catch(() => null) as { confirm?: unknown; resumeFromWorkflowId?: unknown } | null;
       if (body?.confirm !== true) {
         return Response.json({ error: "Set confirm: true to start the one-time legacy SQL migration" }, { status: 400 });
       }
@@ -1012,6 +1012,13 @@ export default {
           }
         } catch { /* A terminal or missing instance can be replaced with a new run. */ }
       }
+      const resumeFromWorkflowId = typeof body?.resumeFromWorkflowId === "string"
+        ? body.resumeFromWorkflowId
+        : active?.workflow_id;
+      if (resumeFromWorkflowId !== undefined &&
+          (typeof resumeFromWorkflowId !== "string" || !/^[a-zA-Z0-9_-]{1,160}$/.test(resumeFromWorkflowId))) {
+        return Response.json({ error: "Invalid resumeFromWorkflowId" }, { status: 400 });
+      }
       const requestedAt = Date.now();
       const workflowId = "sql-storage-migration-" + requestedAt;
       const queued = {
@@ -1023,7 +1030,7 @@ export default {
       await store.put(`admin/storage-migration/runs/${workflowId}/record.json`, JSON.stringify(queued));
       await store.put(activeKey, JSON.stringify({ workflow_id: workflowId, started_at: requestedAt }));
       try {
-        await env.STORAGE_MIGRATION_WORKFLOW.create({ id: workflowId, params: { requestedAt } });
+        await env.STORAGE_MIGRATION_WORKFLOW.create({ id: workflowId, params: { requestedAt, ...(resumeFromWorkflowId ? { resumeFromWorkflowId } : {}) } });
       } catch (error) {
         const failed = { ...queued, status: "failed", stage: "failed",
           updated_at: Date.now(), completed_at: Date.now(),
