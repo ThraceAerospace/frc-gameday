@@ -53,7 +53,7 @@ type BatchCompletion = {
 const RUN_PREFIX = "admin/storage-migration/runs/";
 const MAX_DELIVERIES = 100;
 const DEAD_LETTER_QUEUE = "fieldview-sql-storage-migration-dlq";
-const QUOTA_PAUSE_KEY = RUN_PREFIX + "quota-pause.json";
+const QUOTA_PAUSE_KEY = "admin/storage-migration/quota-pause.json";
 type QuotaPause = { pause_until: number; detected_at: number; reason: string };
 export const SQL_MIGRATION_TARGETS_PER_MESSAGE = 25;
 
