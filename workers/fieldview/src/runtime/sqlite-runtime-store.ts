@@ -6,6 +6,7 @@ import type {
 
 type RuntimeTable = "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records";
 type SqlRecord = { record_key: string; payload_json: string };
+type SqlTableCounts = { runtime_metadata: number; provider_resources: number; provider_representations: number; analytics_records: number };
 
 /**
  * Relational schema used by the per-object SQLite databases. EventState and
@@ -228,12 +229,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     return row ? Number(row.imported_record_count) : null;
   }
 
-  private sqlTableCounts(): {
-    runtime_metadata: number;
-    provider_resources: number;
-    provider_representations: number;
-    analytics_records: number;
-  } | null {
+  private sqlTableCounts(): SqlTableCounts | null {
     if (!this.sqlStorage) return null;
     const count = (table: "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records") =>
       Number(this.sqlStorage!.exec<{ count: number }>("SELECT COUNT(*) AS count FROM " + table).toArray()[0]?.count ?? 0);
@@ -250,7 +246,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
    * delete legacy records. Import uses insert-if-absent so concurrent SQL
    * writes always win; old keys are removed only after the marker commits.
    */
-  async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean; migrationMarker: boolean; tableCounts: ReturnType<SqliteRuntimeStore["sqlTableCounts"]> }> {
+  async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean; migrationMarker: boolean; tableCounts: SqlTableCounts | null }> {
     if (!this.sqlStorage) return { imported: 0, alreadyMigrated: true, migrationMarker: false, tableCounts: null };
     const priorImportedCount = this.completedMigrationImportedCount();
     if (priorImportedCount !== null) return { imported: priorImportedCount, alreadyMigrated: true, migrationMarker: true, tableCounts: this.sqlTableCounts() };
