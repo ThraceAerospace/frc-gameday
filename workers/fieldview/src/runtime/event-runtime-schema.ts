@@ -90,9 +90,15 @@ CREATE TABLE IF NOT EXISTS event_teams (
   event_key TEXT NOT NULL,
   team_key TEXT NOT NULL,
   normalized_revision INTEGER NOT NULL CHECK (normalized_revision > 0),
+  source_provider TEXT NOT NULL,
+  source_resource_type TEXT NOT NULL,
+  source_resource_key TEXT NOT NULL,
+  source_response_version INTEGER NOT NULL,
   record_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  PRIMARY KEY (season_year, event_key, team_key, normalized_revision)
+  PRIMARY KEY (season_year, event_key, team_key, normalized_revision),
+  FOREIGN KEY (season_year, source_provider, source_resource_type, source_resource_key, source_response_version)
+    REFERENCES event_provider_responses(season_year, provider, resource_type, resource_key, response_version)
 );
 CREATE INDEX IF NOT EXISTS event_teams_lookup_idx
   ON event_teams(season_year, event_key, team_key, normalized_revision DESC);
@@ -142,7 +148,9 @@ CREATE TABLE IF NOT EXISTS event_analytics_inputs (
   external_revision INTEGER,
   PRIMARY KEY (season_year, event_key, publication_kind, analytics_revision, input_kind, input_key),
   FOREIGN KEY (season_year, event_key, publication_kind, analytics_revision)
-    REFERENCES event_analytics_publications(season_year, event_key, publication_kind, analytics_revision)
+    REFERENCES event_analytics_publications(season_year, event_key, publication_kind, analytics_revision),
+  FOREIGN KEY (season_year, provider, resource_type, resource_key, provider_response_version)
+    REFERENCES event_provider_responses(season_year, provider, resource_type, resource_key, response_version)
 );
 CREATE INDEX IF NOT EXISTS event_analytics_inputs_source_idx
   ON event_analytics_inputs(season_year, input_kind, input_key);
