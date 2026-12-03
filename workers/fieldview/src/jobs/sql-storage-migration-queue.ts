@@ -51,9 +51,11 @@ type BatchCompletion = {
   imported_records: number;
 };
 const RUN_PREFIX = "admin/storage-migration/runs/";
-const MAX_DELIVERIES = 6;
+const MAX_DELIVERIES = 100;
 const DEAD_LETTER_QUEUE = "fieldview-sql-storage-migration-dlq";
-export const SQL_MIGRATION_TARGETS_PER_MESSAGE = 6;
+const QUOTA_PAUSE_KEY = RUN_PREFIX + "quota-pause.json";
+type QuotaPause = { pause_until: number; detected_at: number; reason: string };
+export const SQL_MIGRATION_TARGETS_PER_MESSAGE = 25;
 
 function validTarget(value: unknown): value is SqlMigrationTarget {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -100,6 +102,51 @@ async function loadReceipt(
   if (!validReceipt(value, target)) throw new Error("Invalid existing SQL migration receipt for " + target.kind + ":" + target.key);
   return value;
 }
+function errorDetail(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, 1_000);
+}
+function isDoRowsQuotaError(error: unknown): boolean {
+  const detail = errorDetail(error).toLowerCase();
+  return (detail.includes("durable object") || detail.includes("durable objects") || detail.includes("sqlite")) &&
+    (detail.includes("rows written") || detail.includes("write quota") || detail.includes("quota exceeded"));
+}
+function secondsUntilUtcQuotaReset(now = Date.now()): number {
+  const nextUtcMidnight = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1);
+  return Math.max(60, Math.ceil((nextUtcMidnight - now) / 1_000) + 60);
+}
+async function activeQuotaPause(env: SqlMigrationQueueEnvironment): Promise<QuotaPause | null> {
+  const pause = await createDiscoveryServiceClient(env).get<QuotaPause>(QUOTA_PAUSE_KEY);
+  return pause && Number.isSafeInteger(pause.pause_until) && pause.pause_until > Date.now() ? pause : null;
+}
+async function recordQuotaPause(env: SqlMigrationQueueEnvironment, error: unknown): Promise<QuotaPause> {
+  const store = createDiscoveryServiceClient(env);
+  const existing = await store.get<QuotaPause>(QUOTA_PAUSE_KEY);
+  if (existing && existing.pause_until > Date.now()) return existing;
+  const detectedAt = Date.now();
+  const pause: QuotaPause = {
+    pause_until: detectedAt + secondsUntilUtcQuotaReset(detectedAt) * 1_000,
+    detected_at: detectedAt, reason: errorDetail(error),
+  };
+  await store.put(QUOTA_PAUSE_KEY, JSON.stringify(pause));
+  return pause;
+}
+async function sendCompletionEvent(
+  env: SqlMigrationQueueEnvironment,
+  message: SqlMigrationQueueMessage,
+  completion: BatchCompletion,
+): Promise<boolean> {
+  const workflow = await env.STORAGE_MIGRATION_WORKFLOW.get(message.workflow_id);
+  const status = await workflow.status();
+  if (["complete", "completed", "errored", "failed", "terminated", "cancelled"].includes(status.status)) {
+    console.warn("[SQL_STORAGE_MIGRATION_QUEUE] Skipping completion event for terminal Workflow", {
+      workflow_id: message.workflow_id, status: status.status, batch_id: message.batch_id,
+    });
+    return false;
+  }
+  await workflow.sendEvent({ type: message.event_type, payload: completion });
+  return true;
+}
+
 async function migrateTarget(
   env: SqlMigrationQueueEnvironment,
   message: SqlMigrationQueueMessage,
@@ -125,14 +172,21 @@ async function migrateTarget(
       ? { "X-FieldView-Event-Key": target.key }
       : { "X-FieldView-Team-Key": target.key }),
   });
-  const response = await stub.fetch(new Request("https://fieldview-runtime/internal/admin/storage/migrate", {
-    method: "POST", headers,
-  }));
-  const payload = await response.json().catch(() => null) as {
-    imported?: unknown; alreadyMigrated?: unknown; migrationMarker?: unknown; tableCounts?: unknown;
-  } | null;
+  let response: Response;
+  try {
+    response = await stub.fetch(new Request("https://fieldview-runtime/internal/admin/storage/migrate", {
+      method: "POST", headers,
+    }));
+  } catch (error) {
+    if (isDoRowsQuotaError(error)) throw new Error("DO_ROWS_WRITTEN_QUOTA: " + errorDetail(error));
+    throw error;
+  }
+  const responseText = await response.text();
+  let payload: { imported?: unknown; alreadyMigrated?: unknown; migrationMarker?: unknown; tableCounts?: unknown } | null = null;
+  try { payload = JSON.parse(responseText) as typeof payload; } catch { /* retain error text */ }
   if (!response.ok) {
-    throw new Error(target.kind + " runtime " + target.key + " migration returned HTTP " + response.status);
+    if (isDoRowsQuotaError(new Error(responseText))) throw new Error("DO_ROWS_WRITTEN_QUOTA: " + responseText.slice(0, 500));
+    throw new Error(target.kind + " runtime " + target.key + " migration returned HTTP " + response.status + ": " + responseText.slice(0, 300));
   }
   if (!payload || !Number.isSafeInteger(payload.imported) || Number(payload.imported) < 0 ||
       typeof payload.alreadyMigrated !== "boolean" || payload.migrationMarker !== true ||
@@ -180,8 +234,7 @@ async function publishCompletion(
     await store.put(runKey, JSON.stringify(next));
     await store.put(batchKey, JSON.stringify(completion));
   }
-  const workflow = await env.STORAGE_MIGRATION_WORKFLOW.get(message.workflow_id);
-  await workflow.sendEvent({ type: message.event_type, payload: completion });
+  await sendCompletionEvent(env, message, completion);
 }
 async function consumeDeadLetters(
   batch: SqlMigrationQueueBatch,
@@ -220,8 +273,18 @@ export async function consumeSqlStorageMigrationQueue(
   for (const message of batch.messages) {
     if (!validMessage(message.body)) { message.ack(); continue; }
     const payload = message.body;
-    const completed: SqlMigrationTarget[] = [];
     try {
+      const pause = await activeQuotaPause(env);
+      if (pause) {
+        const delaySeconds = Math.max(60, Math.ceil((pause.pause_until - Date.now()) / 1_000));
+        console.warn("[SQL_STORAGE_MIGRATION_QUEUE] Deferring batch until UTC Durable Object quota reset", {
+          workflow_id: payload.workflow_id, batch_id: payload.batch_id,
+          pause_until: new Date(pause.pause_until).toISOString(), delay_seconds: delaySeconds,
+        });
+        message.retry({ delaySeconds });
+        continue;
+      }
+      const completed: SqlMigrationTarget[] = [];
       for (const target of payload.targets) {
         await migrateTarget(env, payload, target);
         completed.push(target);
@@ -229,10 +292,21 @@ export async function consumeSqlStorageMigrationQueue(
       await publishCompletion(env, payload, completed, []);
       message.ack();
     } catch (error) {
-      const detail = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      const detail = errorDetail(error);
+      if (isDoRowsQuotaError(error)) {
+        const pause = await recordQuotaPause(env, error);
+        const delaySeconds = Math.max(60, Math.ceil((pause.pause_until - Date.now()) / 1_000));
+        console.warn("[SQL_STORAGE_MIGRATION_QUEUE] DO row-write quota exhausted; pausing until UTC reset", JSON.stringify({
+          workflow_id: payload.workflow_id, batch_id: payload.batch_id,
+          attempts: message.attempts, pause_until: new Date(pause.pause_until).toISOString(),
+          delay_seconds: delaySeconds, error: detail,
+        }));
+        message.retry({ delaySeconds });
+        continue;
+      }
       console.warn("[SQL_STORAGE_MIGRATION_QUEUE] Retrying migration batch", JSON.stringify({
         workflow_id: payload.workflow_id, batch_id: payload.batch_id,
-        attempts: message.attempts, completed: completed.length, error: detail,
+        attempts: message.attempts, error: detail.slice(0, 500),
       }));
       message.retry({ delaySeconds: message.attempts < MAX_DELIVERIES ? 60 : 300 });
     }
