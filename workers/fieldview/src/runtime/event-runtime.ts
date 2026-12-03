@@ -320,7 +320,7 @@ export class EventRuntime extends DurableObjectBase {
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, eventKey?: string) {
     super(state, env);
     this.state = state;
-    this.storage = new SqliteRuntimeStore(state.storage);
+    this.storage = new SqliteRuntimeStore(state.storage, "event");
     this.env = env;
     this.api = new TBAApiClient({
       apiKey: env.TBA_API_KEY,
