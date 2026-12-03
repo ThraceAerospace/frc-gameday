@@ -67,7 +67,7 @@ Public reads do not initialize runtimes, acquire providers, schedule work, or wr
 2. System Records owns records about system operations, not canonical event/team data.
 3. EventRuntime and TeamRuntime own their respective provider endpoint records and scope-local canonical facts.
 4. Cross-runtime references are logical references resolved through owner interfaces; callers do not access another runtime's SQLite storage.
-5. KV is for lightweight projections and pointers, not canonical provider records or transactional coordination.
+5. KV is for read-heavy TBA season metadata, manually maintained season bounds, and lightweight projections—not runtime-owned provider records or transactional coordination.
 6. Persistent reads remain side-effect-free. No hidden writes, lazy initialization, TTL refreshes, read-time migrations, or unchanged-state rewrites.
 7. Persistent mutations are explicit, auditable, and attributable to an operation.
 8. Storage workloads and usage budgets are reviewed independently for D1, KV, and Durable Objects.
