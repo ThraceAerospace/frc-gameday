@@ -51,7 +51,7 @@ type BatchCompletion = {
   imported_records: number;
 };
 const RUN_PREFIX = "admin/storage-migration/runs/";
-const MAX_DELIVERIES = 100;
+const MAX_TRANSIENT_DELIVERIES = 6;
 const DEAD_LETTER_QUEUE = "fieldview-sql-storage-migration-dlq";
 const QUOTA_PAUSE_KEY = "admin/storage-migration/quota-pause.json";
 type QuotaPause = { pause_until: number; detected_at: number; reason: string };
@@ -273,6 +273,7 @@ export async function consumeSqlStorageMigrationQueue(
   for (const message of batch.messages) {
     if (!validMessage(message.body)) { message.ack(); continue; }
     const payload = message.body;
+    let currentTarget: SqlMigrationTarget | null = null;
     try {
       const pause = await activeQuotaPause(env);
       if (pause) {
@@ -286,6 +287,7 @@ export async function consumeSqlStorageMigrationQueue(
       }
       const completed: SqlMigrationTarget[] = [];
       for (const target of payload.targets) {
+        currentTarget = target;
         await migrateTarget(env, payload, target);
         completed.push(target);
       }
@@ -304,11 +306,36 @@ export async function consumeSqlStorageMigrationQueue(
         message.retry({ delaySeconds });
         continue;
       }
+      if (message.attempts >= MAX_TRANSIENT_DELIVERIES) {
+        const completedTargets: SqlMigrationTarget[] = [];
+        const failedTargets: Array<{ target: SqlMigrationTarget; error: string }> = [];
+        for (const target of payload.targets) {
+          const receipt = await loadReceipt(env, payload.workflow_id, target);
+          if (receipt) completedTargets.push(target);
+          else failedTargets.push({
+            target,
+            error: currentTarget && currentTarget.kind === target.kind && currentTarget.key === target.key
+              ? detail.slice(0, 500)
+              : "Batch stopped before this target could be migrated",
+          });
+        }
+        try {
+          await publishCompletion(env, payload, completedTargets, failedTargets);
+          message.ack();
+        } catch (completionError) {
+          console.error("[SQL_STORAGE_MIGRATION_QUEUE] Unable to publish terminal batch failure", {
+            workflow_id: payload.workflow_id, batch_id: payload.batch_id,
+            error: errorDetail(completionError),
+          });
+          message.retry({ delaySeconds: 300 });
+        }
+        continue;
+      }
       console.warn("[SQL_STORAGE_MIGRATION_QUEUE] Retrying migration batch", JSON.stringify({
         workflow_id: payload.workflow_id, batch_id: payload.batch_id,
         attempts: message.attempts, error: detail.slice(0, 500),
       }));
-      message.retry({ delaySeconds: message.attempts < MAX_DELIVERIES ? 60 : 300 });
+      message.retry({ delaySeconds: 60 });
     }
   }
 }
