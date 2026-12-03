@@ -73,5 +73,5 @@ test("TBA status is copied directly into individual KV season keys without D1 pe
 test("daily Worker cron schedules the TBA status resolver", () => {
   assert.ok(wrangler.includes('"17 4 * * *"'));
   assert.ok(workerEntry.includes('controller.cron === "17 4 * * *"'));
-  assert.ok(workerEntry.includes('controller.cron === "17 4 * * *"'));
+  assert.ok(workerEntry.includes("env.SEASON_STATUS_RESOLVER.create"));
 });
