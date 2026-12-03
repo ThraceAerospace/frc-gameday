@@ -1,4 +1,5 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
+import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
 import { FRCColorsApiClient } from "../../../../packages/providers/frc-colors/src/client.ts";
@@ -129,7 +130,7 @@ function acquired(state: EndpointState<unknown> | undefined): boolean {
 
 /** One lazy, independently refreshed Durable Object per TBA team key. */
 export class TeamRuntime extends DurableObjectBase {
-  private readonly storage: DurableObjectStateLike["storage"];
+  private readonly storage: SqliteRuntimeStore;
   private readonly api: TBAApiClient;
   private readonly statboticsApi: StatboticsApiClient;
   private readonly frcColorsApi: FRCColorsApiClient;
@@ -149,7 +150,7 @@ export class TeamRuntime extends DurableObjectBase {
   }>();
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, teamKey = "") {
     super(state, env);
-    this.storage = state.storage; this.env = env; this.teamKey = teamKey;
+    this.storage = new SqliteRuntimeStore(state.storage); this.env = env; this.teamKey = teamKey;
     this.api = new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
     this.statboticsApi = new StatboticsApiClient({
       ...(env.STATBOTICS_API_BASE_URL ? { baseUrl: env.STATBOTICS_API_BASE_URL } : {}),
@@ -161,6 +162,7 @@ export class TeamRuntime extends DurableObjectBase {
     // Provider refresh and cross-runtime work are dispatched explicitly by the coordinator.
     this.activation = state.blockConcurrencyWhile
       ? state.blockConcurrencyWhile(async () => {
+          this.storage.initialize();
           const storedKey = await this.storage.get<string>("team-key");
           if (storedKey && !this.teamKey) this.teamKey = storedKey;
         })
@@ -218,6 +220,10 @@ export class TeamRuntime extends DurableObjectBase {
     await this.activation;
     const url = new URL(request.url);
     const admin = Boolean(this.env.RUNTIME_ADMIN_TOKEN) && request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
+    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
+      if (!admin) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      return Response.json(await this.storage.migrateLegacyRecords());
+    }
     const publicRead = request.method === "GET" && url.pathname === "/snapshot";
     const publicEventStateRead = request.method === "GET" && url.pathname === "/event-state";
     const publicSeasonAnalyticsRead = request.method === "GET" && url.pathname === "/season-analytics";

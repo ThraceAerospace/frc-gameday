@@ -1,4 +1,5 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
+import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import type { DurableObjectStateLike, RuntimeEnvironment } from "./cloudflare.ts";
 
 type Role = "controller" | "display";
@@ -31,15 +32,27 @@ function validPayload(value: unknown): boolean {
  */
 export class RemoteSessionRuntime extends DurableObjectBase {
   private readonly state: DurableObjectStateLike;
+  private readonly storage: SqliteRuntimeStore;
   private readonly env: RuntimeEnvironment;
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment) {
     super(state, env);
     this.state = state;
+    this.storage = new SqliteRuntimeStore(state.storage);
+    this.storage.initialize();
     this.env = env;
+  }
+
+  private authorized(request: Request): boolean {
+    return Boolean(this.env.RUNTIME_ADMIN_TOKEN) &&
+      request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
+      if (!this.authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      return Response.json(await this.storage.migrateLegacyRecords());
+    }
     if (url.pathname !== "/connect" || request.method !== "GET") {
       return Response.json({ error: "Not found" }, { status: 404 });
     }
@@ -66,7 +79,7 @@ export class RemoteSessionRuntime extends DurableObjectBase {
     // A DO processes these fetch events serially, so the claim read/put is an
     // atomic first-claim operation with respect to other connection requests.
     const now = Date.now();
-    const storedClaim = await this.state.storage.get<{ token: string; expiresAt: number }>(roleClaimKey(role));
+    const storedClaim = await this.storage.get<{ token: string; expiresAt: number }>(roleClaimKey(role));
     const active = this.activeSockets().find((socket) => this.attachment(socket)?.role === role);
     if (active && this.attachment(active)?.token !== token) {
       return Response.json({ error: "This remote role is already connected" }, { status: 409 });
@@ -74,7 +87,7 @@ export class RemoteSessionRuntime extends DurableObjectBase {
     if (storedClaim && storedClaim.expiresAt > now && storedClaim.token !== token) {
       return Response.json({ error: "This remote role is already paired" }, { status: 409 });
     }
-    await this.state.storage.put(roleClaimKey(role), {
+    await this.storage.put(roleClaimKey(role), {
       token,
       expiresAt: now + ROLE_CLAIM_TTL_MS,
     });

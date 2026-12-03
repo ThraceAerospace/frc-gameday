@@ -24,6 +24,18 @@ export interface DurableObjectTransactionLike {
 
 export interface DurableObjectStorageLike extends DurableObjectTransactionLike {
   transaction<T>(callback: (transaction: DurableObjectTransactionLike) => Promise<T>): Promise<T>;
+  /** Present only for classes declared in Wrangler's new_sqlite_classes migration. */
+  sql?: DurableObjectSqlLike;
+}
+
+export interface DurableObjectSqlCursorLike<T = Record<string, unknown>> {
+  toArray(): T[];
+  one(): T;
+  readonly rowsWritten?: number;
+}
+
+export interface DurableObjectSqlLike {
+  exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): DurableObjectSqlCursorLike<T>;
 }
 
 export interface DurableObjectStateLike {

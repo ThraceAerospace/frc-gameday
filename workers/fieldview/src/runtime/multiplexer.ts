@@ -1,4 +1,5 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
+import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import type { DurableObjectStateLike, RuntimeEnvironment } from "./cloudflare.ts";
 import { createDiscoveryServiceClient } from "../jobs/discovery-client.ts";
 
@@ -29,16 +30,23 @@ function sameSubscription(a: Subscription, b: Subscription): boolean {
  */
 export class Multiplexer extends DurableObjectBase {
   private readonly state: DurableObjectStateLike;
+  private readonly storage: SqliteRuntimeStore;
   private readonly env: RuntimeEnvironment;
 
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment) {
     super(state, env);
     this.state = state;
+    this.storage = new SqliteRuntimeStore(state.storage);
+    this.storage.initialize();
     this.env = env;
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
+      if (!this.authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      return Response.json(await this.storage.migrateLegacyRecords());
+    }
     if (url.pathname === "/stream" && request.method === "GET") {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return Response.json({ error: "WebSocket upgrade required" }, { status: 426 });
@@ -65,8 +73,8 @@ export class Multiplexer extends DurableObjectBase {
 
     if (url.pathname === "/state" && request.method === "GET") {
       if (!this.authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      const clients = await this.state.storage.list<Subscription[]>({ prefix: CLIENT_PREFIX });
-      const topics = await this.state.storage.list<string[]>({ prefix: TOPIC_PREFIX });
+      const clients = await this.storage.list<Subscription[]>({ prefix: CLIENT_PREFIX });
+      const topics = await this.storage.list<string[]>({ prefix: TOPIC_PREFIX });
       return Response.json({
         connected_sockets: this.state.getWebSockets?.().length ?? null,
         clients: clients.size,
@@ -90,7 +98,7 @@ export class Multiplexer extends DurableObjectBase {
         return Response.json({ error: "Invalid notification" }, { status: 400 });
       }
       const subscription: Subscription = { topic: body.topic, event_key: body.event_key };
-      const clients = await this.state.storage.get<string[]>(subscriptionKey(subscription)) ?? [];
+      const clients = await this.storage.get<string[]>(subscriptionKey(subscription)) ?? [];
       const message = JSON.stringify({
         type: body.topic === "event-state" ? "snapshot.changed" : "analytics.changed",
         protocol: 1,
@@ -188,7 +196,7 @@ export class Multiplexer extends DurableObjectBase {
       `registry/runtime-events/${subscription.event_key}.json`,
     ).catch(() => null);
     if (!marker) return { ok: false };
-    const changed = await this.state.storage.transaction(async (tx) => {
+    const changed = await this.storage.transaction(async (tx) => {
       const clientKey = CLIENT_PREFIX + clientId;
       const current = await tx.get<Subscription[]>(clientKey) ?? [];
       if (current.some((item) => sameSubscription(item, subscription))) {
@@ -219,7 +227,7 @@ export class Multiplexer extends DurableObjectBase {
   }
 
   private async removeSubscription(clientId: string, subscription: Subscription): Promise<void> {
-    const changed = await this.state.storage.transaction(async (tx) => {
+    const changed = await this.storage.transaction(async (tx) => {
       const clientKey = CLIENT_PREFIX + clientId;
       const current = await tx.get<Subscription[]>(clientKey) ?? [];
       const next = current.filter((item) => !sameSubscription(item, subscription));
@@ -279,7 +287,7 @@ export class Multiplexer extends DurableObjectBase {
   private async cleanupSocket(socket: WebSocket): Promise<void> {
     const clientId = this.clientId(socket);
     if (!clientId) return;
-    const subscriptions = await this.state.storage.get<Subscription[]>(CLIENT_PREFIX + clientId) ?? [];
+    const subscriptions = await this.storage.get<Subscription[]>(CLIENT_PREFIX + clientId) ?? [];
     for (const subscription of subscriptions) {
       await this.removeSubscription(clientId, subscription);
     }

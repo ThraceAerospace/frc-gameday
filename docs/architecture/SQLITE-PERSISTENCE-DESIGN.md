@@ -1,35 +1,31 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 design only; no persistence migration is included  
-**Decision target:** Alpha 5  
+**Status:** Alpha 4 SQLite implementation in progress
+**Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
 **Scope:** EventRuntime and TeamRuntime Durable Object databases
 
 ## Executive recommendation
 
-Use the built-in SQLite API of the existing SQLite-backed Durable Object classes as the long-term relational store, while retaining the current one-EventRuntime-per-event and one-TeamRuntime-per-team/year ownership boundaries for the Alpha 5 migration.
+Use the built-in SQLite API of the existing SQLite-backed Durable Object classes as the canonical store, retaining the runtime ownership boundaries. EventState and TeamState remain read-time projections and are never persisted as canonical snapshots.
 
-Do not migrate during Alpha 4. First settle canonical resource identity and version semantics, then migrate each object's existing key/value records into typed relational tables. Do not make serialized endpoint paths the permanent primary identity.
+The Wrangler configuration already declares all runtime classes as SQLite-backed. The migration is from the compatibility key/value API to explicit SQL tables inside each existing object database. Runtime SQL repositories preserve the existing storage interface during cutover; provider resource identities use a typed provider/scope/season/resource tuple rather than a serialized URL as the relational primary key.
 
 SQLite is a good fit because each Durable Object already has a private, strongly consistent database and owns one aggregate's writes. Relational tables, indexes, transactions, and immutable source history make the existing revision/provenance model easier to query and audit. The expected benefit is correctness and queryability, not a reduction in billable row writes: Cloudflare bills SQLite row reads/writes, and its key-value methods on SQLite-backed objects are themselves backed by a hidden SQLite table and count toward those limits.
 
 ## Current persistence inventory
 
-This section describes the Alpha 4 code, not the proposed target.
+This section records the former key layout and its SQL destination.
 
 ### EventRuntime
 
-EventRuntime uses the asynchronous Durable Object key/value storage interface, despite its class being declared as SQLite-backed in workers/fieldview/wrangler.toml. It does not currently use ctx.storage.sql.
+EventRuntime formerly used the asynchronous key/value API. The SQL adapter now maps these records into the SQL tables below.
 
-| Current key family | Current meaning | Proposed SQL owner |
+| Former key family | Meaning | SQL owner |
 | --- | --- | --- |
-| endpoint:<provider-relative-path> | Latest endpoint state: reconciled data, exact provider data, ETag, fetch/expiry/attempt/webhook times, canonical revision and validator revision | provider_resources head plus normalized domain rows |
-| source:<path>:v<validatorRevision> | Immutable exact provider response versions created for accepted modified HTTP responses | provider_representations |
-| event-key, registration/generation keys | Runtime identity and registration fencing | runtime_metadata |
-| snapshot-revision | Event source/projection revision | runtime_revisions |
-| bootstrap:accepted:<year> | Idempotent bootstrap receipt and acquisition status | bootstrap_receipts |
-| analytics:publication, analytics:revision, status/error keys | Last committed analytics publication and status | analytics_runs, analytics_publications |
-| analytics:invalidation, analytics:due-at, enabled key | Pending invalidation and dispatch metadata | analytics_work |
-| team-state-revision:<team>, team-event-revision:<team> | External TeamRuntime revisions consumed by event analytics | analytics_inputs revision references |
+| endpoint:<provider-relative-path> | Latest reconciled endpoint state, validators, freshness, and revisions | `provider_resources` |
+| source:<path>:v<validatorRevision> | Immutable exact provider response version | `provider_representations` |
+| event-key, registration/generation keys, revisions, bootstrap receipts | Runtime identity and fencing metadata | `runtime_metadata` |
+| analytics publication, revision, status/error, invalidation/due keys, external team revisions | Analytics output and orchestration metadata | `analytics_records` |
 
 Endpoint state deliberately distinguishes the exact HTTP provider representation (providerData) from the latest locally reconciled value (data). A TBA webhook can change the reconciled value without rewriting the exact response associated with the provider ETag. The SQL model must preserve that distinction.
 
@@ -37,18 +33,15 @@ A successful changed HTTP response advances the validator generation and creates
 
 ### TeamRuntime
 
-| Current key family | Current meaning | Proposed SQL owner |
+| Former key family | Meaning | SQL owner |
 | --- | --- | --- |
-| endpoint:<provider-relative-path> | Latest team-scoped TBA, Statbotics, and FRC Colors endpoint state | provider_resources and normalized team rows |
-| team-key, snapshot-revision | Team identity and source revision | runtime_metadata, runtime_revisions |
-| bootstrap:accepted:<year> | Idempotent initial team-resource acquisition receipt | bootstrap_receipts |
-| team-event-state:<event> | Persisted TeamEventState analytics publication for one team/event | team_event_analytics |
-| team-event-state:<event>:inputs | Source revisions and publication status used to create that TeamEventState | analytics_inputs |
-| team-event-revision:<event> | Monotonic TeamEventState revision | runtime_revisions / analytics publication revision |
-| active-event membership key | Team's current active-event set | active_event_memberships |
-| team-season-analytics:<year> | Season analytics publication cache | team_season_analytics with explicit source revision tuple |
+| endpoint:<provider-relative-path> | Latest team-scoped TBA, Statbotics, and FRC Colors endpoint state | `provider_resources` |
+| team-key, snapshot-revision, bootstrap receipts, active-event membership | Identity, source revision, and membership metadata | `runtime_metadata` |
+| team-event-state, inputs, revisions, and team-season-analytics | Persisted purpose-specific analytics outputs and provenance | `analytics_records` |
 
 The in-memory hotSnapshots and seasonAnalyticsCache maps are disposable caches. They are not canonical persistence.
+
+Multiplexer client/topic subscription indexes and RemoteSession role claims are also routed through `runtime_metadata`. Their live WebSocket connections and serialized attachments remain managed by the Durable Object WebSocket APIs.
 
 ### D1 and KV are separate
 
@@ -58,7 +51,7 @@ Cloudflare Workflows retain their own execution history/state. Application-level
 
 ## Proposed relational model
 
-The following is a logical schema, not migration SQL. Final column types, indexes, and migration versions belong in Alpha 5 after the resource identity decision is settled.
+The implemented schema is defined in `workers/fieldview/src/runtime/sqlite-runtime-store.ts` and is initialized on Durable Object activation. It separates provider resource heads, immutable provider representations, analytics publications/outputs, and small runtime metadata. This keeps external DTO assembly in the existing projection code and avoids persisting EventState or TeamState snapshots.
 
 ### Shared runtime metadata
 
@@ -80,34 +73,15 @@ A provider 200 creates an immutable representation row and updates the resource 
 
 Keep validator_revision distinct from content_revision: a new provider validator generation is not necessarily a semantic data change.
 
-### Normalized domain records
+### Normalized state and projections
 
-Use versioned, typed records for the stable domain entities needed to build EventState and TeamState without contacting providers:
+The current implementation stores the runtime-owned endpoint state payload in `provider_resources.payload_json`, with queryable provider/scope/season/status/revision columns alongside it. Exact immutable provider responses live separately in `provider_representations`. Existing normalization code assembles `FieldViewEventState` and `FieldViewTeamState` at read time. Neither snapshot is stored in SQLite.
 
-- events(event_key, revision, source_resource_id, name, dates, timezone, attributes_json, PRIMARY KEY(event_key, revision))
-- event_teams(event_key, revision, team_key, team_number, attributes_json, PRIMARY KEY(event_key, revision, team_key))
-- matches(event_key, match_key, revision, comp_level, set_number, match_number, scheduled_time, predicted_time, actual_time, winning_alliance, source_resource_id, attributes_json, PRIMARY KEY(event_key, match_key, revision))
-- match_alliances(event_key, match_key, match_revision, color, score, PRIMARY KEY(event_key, match_key, match_revision, color), FOREIGN KEY(event_key, match_key, match_revision) REFERENCES matches)
-- match_alliance_teams(event_key, match_key, match_revision, color, team_key, ordinal, PRIMARY KEY(event_key, match_key, match_revision, color, team_key), FOREIGN KEY(...) REFERENCES match_alliances)
-- event_team_metrics(event_key, revision, team_key, opr, dpr, ccwm, ranking_json, source_resource_id, PRIMARY KEY(event_key, revision, team_key))
-
-The schema should add typed columns for fields that are filtered, joined, ordered, or aggregated. Keep provider-specific or rarely queried remainder fields in JSON columns rather than creating a column for every upstream field. Preserve raw provider payloads in provider_representations; normalized rows are not substitutes for source history.
-
-TeamRuntime stores team-owned normalized resources and team/event analytics in its own database. Do not duplicate full EventRuntime-owned canonical entities into TeamRuntime. Cross-runtime references are explicit keys and revision values.
+This first migration preserves the established endpoint-state contract and keeps provider payload history distinct from locally reconciled endpoint state. Typed per-entity tables for matches, alliances, team metrics, and team metadata remain a follow-up schema refinement; adding them requires a projection-equivalence and write-budget review. EventRuntime and TeamRuntime continue to own separate scopes, and TeamRuntime does not copy EventRuntime-owned canonical event objects.
 
 ### Analytics and provenance
 
-- analytics_runs(run_id PRIMARY KEY, engine_version, definition_set_version, calculated_at, status, input_digest, warnings_json)
-- analytics_inputs(run_id, input_key, provider, resource_id, source_representation_id, source_revision, fetched_at, record_count, included_count, excluded_count, availability_status, PRIMARY KEY(run_id, input_key), FOREIGN KEY(run_id) REFERENCES analytics_runs)
-- analytics_metrics(run_id, definition_key, definition_version, scope_kind, scope_key, metric_key, value_numeric, value_text, unit, sample_size, status, details_json, PRIMARY KEY(run_id, definition_key, scope_kind, scope_key, metric_key))
-- analytics_findings(run_id, finding_key, scope_kind, scope_key, category, severity, evidence_json, PRIMARY KEY(run_id, finding_key))
-- match_analytics(run_id, match_key, analysis_json, flags_json, PRIMARY KEY(run_id, match_key))
-- team_event_analytics(run_id, event_key, team_key, source_event_revision, source_team_revision, team_event_revision, analytics_json, PRIMARY KEY(run_id, event_key, team_key))
-- analytics_publications(publication_kind PRIMARY KEY, current_run_id REFERENCES analytics_runs, revision, published_at)
-
-Analytics inputs must identify the exact provider representation or source revision used. EventRuntime may record TeamRuntime revision numbers as external references, but SQLite cannot enforce a foreign key into another Durable Object's private database. The publication validator must compare those external revisions before committing.
-
-Keep historical runs and source references immutable. A new calculation creates a new run/publication revision; it must not silently overwrite the evidence behind an earlier published result.
+The current migration uses a dedicated `analytics_records` table for the existing analytics publication, invalidation, and TeamEventState records. It has typed scope, season, publication-kind, and revision columns plus the contract payload. It does not yet split every metric and input into normalized rows. TeamEventState remains a purpose-specific persisted output; EventState and TeamState remain ephemeral projections. External TeamRuntime revisions continue to be validated by application code because a foreign key cannot cross Durable Object databases.
 
 ## Representative projection queries
 
@@ -115,25 +89,16 @@ The SQL projection layer should expose a small set of named repository queries, 
 
 ### EventState
 
-Within the EventRuntime read boundary:
-
-1. Resolve the latest committed event revision.
-2. Read the event row for that revision.
-3. Read event teams and event team metrics for that revision, ordered by team number.
-4. Read latest match revisions for the event, ordered by competition level, set number, and match number.
-5. Read alliance rows and team membership for those match revisions.
-6. Read current provider resource status/ETag metadata needed to construct source provenance.
-7. Assemble the existing FieldViewEventState contract in TypeScript.
+EventRuntime reads the endpoint records for its registered event, then invokes the current domain normalizer to assemble FieldViewEventState in memory. A cache may be retained in disposable memory. A read never writes or calls a provider.
 
 ### TeamState
 
 Within TeamRuntime:
 
-1. Resolve the latest team source revision and season.
-2. Read the team and team-scoped normalized resources.
-3. Read active-event membership.
-4. Read the latest TeamEventState publication and its input revision tuple for each relevant event.
-5. Assemble the existing FieldViewTeamState contract.
+1. Resolve the latest team source revision and current season.
+2. Read team endpoint records and active-event membership.
+3. Read TeamEventState publications and their input revision tuples.
+4. Assemble FieldViewTeamState in memory.
 
 Neither query calls a provider. A missing optional resource remains explicitly unavailable/unknown according to the existing domain contract; it must not be synthesized as zero or as a successful empty response.
 
@@ -158,7 +123,7 @@ Avoid indexing every JSON property. Measure actual projection and invalidation q
 
 - Never hold a SQLite transaction open across a provider network request or Workflow call.
 - Cloudflare's SQL API is synchronous: consume each SQL cursor completely with toArray()/Array.from() before any await. A cursor resumed after an await does not provide a stable snapshot and may observe later writes.
-- Use ctx.storage.transactionSync() for a group of SQL statements that must commit or roll back atomically. Its callback must be synchronous; sql.exec() cannot execute BEGIN, COMMIT, or SAVEPOINT statements. Do not use an async callback or await inside transactionSync().
+- The compatibility adapter issues synchronous SQL calls inside the existing `storage.transaction()` operation boundaries. Cloudflare treats direct SQL calls on SQLite-backed objects as part of the active storage transaction. Never hold that callback across network or Workflow I/O.
 - Capture the current content/validator revision before network I/O. After the response returns, begin a short transaction, reread the latest row, and reject stale responses whose validator generation has been superseded.
 - Commit provider representation, normalized row changes, current-head pointer, and relevant revision increments atomically.
 - A 304 is a freshness-only update. It must not create new normalized rows or increment content revision.
@@ -173,18 +138,9 @@ SQLite foreign keys should express relationships within one Durable Object datab
 
 Use additive, versioned schema migrations with explicit migration records. A migration must be restartable and idempotent. Keep each migration bounded so a large event history cannot exceed a single invocation's CPU budget.
 
-The Alpha 5 migration should:
+The implemented `legacy-kv-to-relational-v1` migration is explicitly invoked at `/internal/admin/durable-object-storage/migrate` with a JSON body containing one `kind` and `identity`. The Worker routes to one EventRuntime, TeamRuntime, shared Multiplexer, or a specified RemoteSessionRuntime. Import is bounded in pages, inserts only missing SQL records, removes legacy KV entries, then writes a completion marker. Reads remain side-effect-free and can read legacy data until the marker exists. Repeated calls are idempotent.
 
-1. Fence writes for the target object while capturing a consistent legacy key/value snapshot.
-2. Decode and validate each current endpoint state, immutable source version, revision, bootstrap receipt, and analytics publication.
-3. Map endpoint-path keys to typed canonical resource identities.
-4. Insert source and normalized rows with preserved timestamps, ETags, validator generations, content revisions, and publication references.
-5. Rebuild projections from SQL and compare their serialized domain outputs with the pre-migration projections.
-6. Verify row counts, uniqueness, foreign-key checks, revision monotonicity, and sample historical analytics reproducibility.
-7. Commit a schema/data migration marker only after all checks pass; retain a documented rollback/recovery path.
-8. Remove the old key/value compatibility path after all runtime consumers and tests use the new schema. Do not keep endpoint-path keys as a permanent second identity system.
-
-No dual-write compatibility layer is proposed for Alpha 4. The migration and cutover mechanism is an Alpha 5 implementation decision.
+The migration is per object identity. Existing registered event and team identities still need an operator-driven sweep before claiming the full stored population has completed cutover. RemoteSessionRuntime objects are ephemeral and must be migrated by their six-digit session identity if a live legacy role claim must be retained. No remote migration or deployment has been run as part of this code change.
 
 ## Cost and platform constraints
 
@@ -213,4 +169,4 @@ References:
 - Whether TeamEventState history is stored as immutable revisions or only the current row plus source manifest.
 - Expected event-size and multi-season growth benchmarks, including worst-case SQL query and object storage usage.
 
-**Alpha 4 conclusion:** SQLite-backed Durable Objects are the recommended persistence direction. The existing classes already use the SQLite backend, but the application currently uses the key/value compatibility API rather than relational SQL. Move to explicit SQL tables in Alpha 5 only after canonical resource identity and versioning contracts are agreed.
+**Alpha 4 implementation:** the existing SQLite-backed classes now initialize the SQL schema and use it for their application records. The per-object import path and central authenticated dispatcher are implemented. Wrangler class bindings and identities are unchanged. The migration has not been deployed or run against Cloudflare data. Typed entity/analytics tables and automated population-wide migration orchestration remain follow-up work; do not describe the remote cutover as complete until those objects have been swept and verified.

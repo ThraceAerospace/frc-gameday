@@ -1,4 +1,5 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
+import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
 import {
@@ -306,7 +307,7 @@ export function eventResourceEndpoints(eventKey: string): string[] {
  */
 export class EventRuntime extends DurableObjectBase {
   private readonly state: DurableObjectStateLike;
-  private readonly storage: DurableObjectStateLike["storage"];
+  private readonly storage: SqliteRuntimeStore;
   private readonly api: TBAApiClient;
   private readonly statboticsApi: StatboticsApiClient;
   private readonly env: RuntimeEnvironment;
@@ -319,7 +320,7 @@ export class EventRuntime extends DurableObjectBase {
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, eventKey?: string) {
     super(state, env);
     this.state = state;
-    this.storage = state.storage;
+    this.storage = new SqliteRuntimeStore(state.storage);
     this.env = env;
     this.api = new TBAApiClient({
       apiKey: env.TBA_API_KEY,
@@ -336,6 +337,7 @@ export class EventRuntime extends DurableObjectBase {
     // projection construction remain explicit operations.
     this.activation = state.blockConcurrencyWhile
       ? state.blockConcurrencyWhile(async () => {
+          this.storage.initialize();
           const storedKey = await this.storage.get<string>("event-key");
           if (storedKey && !this.eventKey) {
             this.eventKey = storedKey;
@@ -379,6 +381,10 @@ export class EventRuntime extends DurableObjectBase {
     const url = new URL(request.url);
     const adminAuthorized = Boolean(this.env.RUNTIME_ADMIN_TOKEN) &&
       request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
+    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
+      if (!adminAuthorized) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      return Response.json(await this.storage.migrateLegacyRecords());
+    }
     const publicRead = request.method === "GET" &&
       (url.pathname === "/snapshot" || url.pathname === "/analytics" || url.pathname === "/statbotics-match");
     const publicSubscriptionRead = request.method === "POST" && url.pathname === "/subscriptions";

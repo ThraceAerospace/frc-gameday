@@ -300,6 +300,30 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
     return new Response(response.body, { status: response.status, headers });
   }
   if (url.pathname === "/internal/admin/proxy") return adminProxy(request, env, context);
+  if (url.pathname === "/internal/admin/durable-object-storage/migrate" && request.method === "POST") {
+    if (!authorized(request, env)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+    const body: unknown = await request.json().catch(() => null);
+    if (!isRecord(body) || !["event", "team", "multiplexer", "remote-session"].includes(String(body.kind))) {
+      return Response.json({ error: "Expected kind: event, team, multiplexer, or remote-session" }, { status: 400 });
+    }
+    const kind = body.kind as "event" | "team" | "multiplexer" | "remote-session";
+    const identity = typeof body.identity === "string" ? body.identity : "";
+    if ((kind === "event" && !/^[0-9]{4}[a-zA-Z0-9_-]+$/.test(identity)) ||
+        (kind === "team" && !/^frc[0-9]+$/.test(identity)) ||
+        (kind === "multiplexer" && identity !== "shared") ||
+        (kind === "remote-session" && !/^\d{6}$/.test(identity))) {
+      return Response.json({ error: "A valid Durable Object identity is required" }, { status: 400 });
+    }
+    const namespace = kind === "event" ? env.EVENT_RUNTIME
+      : kind === "team" ? env.TEAM_RUNTIME
+        : kind === "multiplexer" ? env.MULTIPLEXER : env.REMOTE_SESSION;
+    if (!namespace) return Response.json({ error: `${kind} Durable Object binding is unavailable` }, { status: 503 });
+    const stub = namespace.get(namespace.idFromName(identity));
+    return stub.fetch(new Request("https://runtime/internal/admin/storage/migrate", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN },
+    }));
+  }
   if (url.pathname === "/internal/admin/auth" && request.method === "GET") {
     if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
     return Response.json({ authenticated: true }, { headers: { "Cache-Control": "no-store" } });
