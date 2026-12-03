@@ -5,11 +5,14 @@ import { createDiscoveryServiceClient } from "./discovery-client.ts";
 
 type RuntimeKind = "event" | "team";
 type RuntimeTarget = { kind: RuntimeKind; key: string };
+type SqlTableCounts = { runtime_metadata: number; provider_resources: number; provider_representations: number; analytics_records: number };
+const EMPTY_TABLE_COUNTS: SqlTableCounts = { runtime_metadata: 0, provider_resources: 0, provider_representations: 0, analytics_records: 0 };
 type MigrationReceipt = {
   kind: RuntimeKind;
   key: string;
   imported: number;
   already_migrated: boolean;
+  table_counts: SqlTableCounts;
   completed_at: number;
 };
 type MigrationRecord = {
@@ -19,6 +22,7 @@ type MigrationRecord = {
   total: number;
   completed: number;
   imported_records: number;
+  table_counts: SqlTableCounts;
   started_at: number;
   updated_at: number;
   completed_at: number | null;
@@ -55,6 +59,13 @@ async function enumerateRegistry(
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return targets.sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function isSqlTableCounts(value: unknown): value is SqlTableCounts {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const counts = value as Record<string, unknown>;
+  return ["runtime_metadata", "provider_resources", "provider_representations", "analytics_records"]
+    .every((key) => Number.isSafeInteger(counts[key]) && Number(counts[key]) >= 0);
 }
 
 async function mapBounded<T, R>(
@@ -101,7 +112,7 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
     const runKey = RUN_PREFIX + workflowId + "/record.json";
     const initial: MigrationRecord = {
       workflow_id: workflowId, status: "running", stage: "enumerating",
-      total: 0, completed: 0, imported_records: 0,
+      total: 0, completed: 0, imported_records: 0, table_counts: { ...EMPTY_TABLE_COUNTS },
       started_at: requestedAt, updated_at: Date.now(), completed_at: null, error: null,
     };
     await step.do("initialize-sql-storage-migration", async () => {
@@ -154,18 +165,21 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
               }));
               const payload = await response.json().catch(() => null) as {
                 imported?: unknown; alreadyMigrated?: unknown;
+                migrationMarker?: unknown; tableCounts?: unknown;
               } | null;
               if (!response.ok) {
                 throw new Error(target.kind + " runtime " + target.key +
                   " migration returned HTTP " + response.status);
               }
               if (!payload || !Number.isSafeInteger(payload.imported) || Number(payload.imported) < 0 ||
-                  typeof payload.alreadyMigrated !== "boolean") {
+                  typeof payload.alreadyMigrated !== "boolean" || payload.migrationMarker !== true ||
+                  !isSqlTableCounts(payload.tableCounts)) {
                 throw new Error(target.kind + " runtime " + target.key + " returned an invalid migration receipt");
               }
               const receipt: MigrationReceipt = {
                 kind: target.kind, key: target.key, imported: Number(payload.imported),
-                already_migrated: payload.alreadyMigrated, completed_at: Date.now(),
+                already_migrated: payload.alreadyMigrated, table_counts: payload.tableCounts,
+                completed_at: Date.now(),
               };
               await store.put(receiptKey, JSON.stringify(receipt));
               return receipt;
@@ -224,11 +238,17 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
           throw new Error("SQL storage migration receipts do not match the registered runtime inventory");
         }
         const verifiedImported = receipts.reduce((sum, receipt) => sum + receipt.imported, 0);
+        const verifiedTableCounts = receipts.reduce((counts, receipt) => ({
+          runtime_metadata: counts.runtime_metadata + receipt.table_counts.runtime_metadata,
+          provider_resources: counts.provider_resources + receipt.table_counts.provider_resources,
+          provider_representations: counts.provider_representations + receipt.table_counts.provider_representations,
+          analytics_records: counts.analytics_records + receipt.table_counts.analytics_records,
+        }), { ...EMPTY_TABLE_COUNTS });
         const completedAt = Date.now();
         const record: MigrationRecord = {
           workflow_id: workflowId, status: "completed", stage: "complete",
           total: targets.length, completed: receipts.length,
-          imported_records: verifiedImported, started_at: requestedAt,
+          imported_records: verifiedImported, table_counts: verifiedTableCounts, started_at: requestedAt,
           updated_at: completedAt, completed_at: completedAt, error: null,
         };
         await store.put(runKey, JSON.stringify(record));
