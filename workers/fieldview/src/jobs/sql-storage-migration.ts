@@ -196,12 +196,31 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
         if (expected.size !== current.size || [...expected].some((identity) => !current.has(identity))) {
           throw new Error("Runtime registry changed during migration; rerun after registration activity settles");
         }
-        const receipts = await Promise.all(targets.map(({ kind, key }) =>
-          store.get<MigrationReceipt>(RUN_PREFIX + workflowId + "/receipts/" + kind + "/" + key + ".json")));
-        if (receipts.some((receipt) => !receipt)) {
+        const receiptPrefix = RUN_PREFIX + workflowId + "/receipts/";
+        const receipts: MigrationReceipt[] = [];
+        let receiptCursor: string | undefined;
+        do {
+          const page = await store.list({
+            prefix: receiptPrefix, limit: 1000, includeValues: true,
+            ...(receiptCursor ? { cursor: receiptCursor } : {}),
+          });
+          for (const item of page.records ?? []) {
+            if (!item.value || typeof item.value !== "object") {
+              throw new Error("SQL storage migration contains an invalid per-runtime receipt");
+            }
+            receipts.push(item.value as MigrationReceipt);
+          }
+          receiptCursor = page.truncated ? page.cursor : undefined;
+        } while (receiptCursor);
+        if (receipts.length !== targets.length) {
           throw new Error("SQL storage migration is missing one or more per-runtime receipts");
         }
-        const verifiedImported = (receipts as MigrationReceipt[]).reduce((sum, receipt) => sum + receipt.imported, 0);
+        const receiptIdentities = new Set(receipts.map((receipt) => receipt.kind + ":" + receipt.key));
+        if (receiptIdentities.size !== targets.length ||
+            targets.some(({ kind, key }) => !receiptIdentities.has(kind + ":" + key))) {
+          throw new Error("SQL storage migration receipts do not match the registered runtime inventory");
+        }
+        const verifiedImported = receipts.reduce((sum, receipt) => sum + receipt.imported, 0);
         const completedAt = Date.now();
         const record: MigrationRecord = {
           workflow_id: workflowId, status: "completed", stage: "complete",
