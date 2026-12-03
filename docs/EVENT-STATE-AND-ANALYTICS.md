@@ -44,3 +44,16 @@ Preserve provenance and freshness. Missing/unavailable data, explicit null/clear
 - [Analytics result contract](analytics/DOMAIN-RESULT-CONTRACT.md)
 - [Calculation auditability](analytics/CALCULATION-AUDITABILITY.md)
 - [ADR-0020](architecture/decisions/ADR-0020-ephemeral-state-projections-and-snapshot-first-stream.md)
+
+
+## Data-resolution ownership
+
+The runtime boundary is a resolution hierarchy, not simply a division by entity name. See [ADR-0021](architecture/decisions/ADR-0021-team-event-data-resolution-hierarchy.md).
+
+- **EventRuntime owns detailed event evidence:** canonical matches, alliance rosters, match-by-match Statbotics pre-/post-match EPA observations, match EPA changes, and event/match/alliance calculations derived from those observations.
+- **TeamRuntime owns the team's higher-level record:** Statbotics team/year and team/event EPA observations, compact final values for each event, and season-wide values/progression assembled across the team's event history.
+- TBA OPR/DPR/CCWM remain event-owned because they arrive as an event-wide population and describe that event's teams.
+- TeamRuntime retains logical match references for participation/history; those references are not copies of EventRuntime match observations.
+- TeamRuntime obtains bounded, versioned event results through owner interfaces when it needs detailed event evidence summarized for a team calculation. Public snapshots do not fan out across EventRuntimes.
+
+The intended persisted shape is deliberately asymmetric: EventRuntime retains the individual data points; TeamRuntime retains the team's final event/season values and provenance. Existing TeamEventAnalytics payloads still contain match-derived trend/review/evidence fields and are transitional; that payload migration is not complete merely because this ownership decision is documented.
