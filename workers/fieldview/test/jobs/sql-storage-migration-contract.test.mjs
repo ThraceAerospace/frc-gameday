@@ -35,6 +35,8 @@ test("SQL migration calls the existing authenticated object migration route with
   assert.match(migration, /Authorization: "Bearer " \+ this\.env\.RUNTIME_ADMIN_TOKEN/);
   assert.match(migration, /payload\.alreadyMigrated/);
   assert.match(migration, /payload\.imported/);
+  assert.match(migration, /payload\.migrationMarker !== true/);
+  assert.match(migration, /table_counts: verifiedTableCounts/);
   assert.doesNotMatch(migration, /\.delete\(/);
 });
 
@@ -55,4 +57,6 @@ test("object migration replays return the committed import count", () => {
   assert.match(sqliteStore, /completedMigrationImportedCount\(\): number \| null/);
   assert.match(sqliteStore, /if \(priorImportedCount !== null\) return \{ imported: priorImportedCount, alreadyMigrated: true \}/);
   assert.match(sqliteStore, /imported_record_count/);
+  assert.match(sqliteStore, /SELECT COUNT\(\*\) AS count FROM /);
+  assert.match(sqliteStore, /migrationMarker: true, tableCounts: this\.sqlTableCounts\(\)/);
 });
