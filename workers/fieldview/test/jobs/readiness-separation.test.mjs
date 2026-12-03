@@ -66,8 +66,16 @@ test("TBA status is copied directly into individual KV season keys without D1 pe
   assert.match(resolver, /put\("current_season", status\.currentSeason\)/);
   assert.match(resolver, /put\("max_season", status\.maxSeason\)/);
   assert.match(resolver, /put\("tba_status", JSON\.stringify\(status\.raw\)\)/);
+  assert.match(resolver, /put\("tba_status_checked_at", String\(status\.checkedAt\)\)/);
   assert.match(resolver, /padStart\(4, "0"\)/);
   assert.doesNotMatch(resolver, /createDiscoveryServiceClient|resolve-current-season|system\/canonical-season/);
+});
+
+test("season discovery reads the TBA team-page bound from the raw KV status snapshot", () => {
+  assert.match(jobsSource, /async function readTbaMaxTeamPage/);
+  assert.match(jobsSource, /get\("tba_status"\)/);
+  assert.match(jobsSource, /status\.max_team_page/);
+  assert.doesNotMatch(jobsSource, /system\/canonical-season\.json|discovery\/current-season\.json/);
 });
 
 test("daily Worker cron schedules the TBA status resolver", () => {
