@@ -148,6 +148,29 @@ binding = "TEAM_SEASON_ANALYTICS_WORKFLOW"
 class_name = "TeamSeasonAnalyticsWorkflow"
 concurrency = { limit = 1 }
 
+# Dedicated Queue for one-time SQL storage migration. The consumer is single-concurrency
+# and runs the existing per-runtime migration command outside Workflow invocations.
+[[queues.producers]]
+binding = "SQL_STORAGE_MIGRATION_QUEUE"
+queue = "fieldview-sql-storage-migration"
+
+[[queues.consumers]]
+queue = "fieldview-sql-storage-migration"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "fieldview-sql-storage-migration-dlq"
+max_concurrency = 1
+retry_delay = 60
+
+[[queues.consumers]]
+queue = "fieldview-sql-storage-migration-dlq"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+max_concurrency = 1
+retry_delay = 60
+
 # Production-only Queue bindings. Preview has no isolated Workflow executor and remains read-only.
 [[queues.producers]]
 binding = "SEASON_INGEST_QUEUE"
