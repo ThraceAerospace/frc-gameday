@@ -14,6 +14,7 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
   assert.match(migration, /registry\/runtime-teams\//);
   assert.match(migration, /enumerateRegistry\(store, "event"\)/);
   assert.match(migration, /enumerateRegistry\(store, "team"\)/);
+  assert.match(migration, /events\.length === 0 \|\| teams\.length === 0/);
   assert.match(migration, /idFromName\(target\.key\)/);
   assert.doesNotMatch(migration, /season-ingest-complete/);
   assert.doesNotMatch(migration, /listAll\(/);
