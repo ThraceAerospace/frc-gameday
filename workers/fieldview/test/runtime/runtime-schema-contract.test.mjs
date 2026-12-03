@@ -24,8 +24,7 @@ test("EventRuntime schema models event-owned records and versioned FieldView sta
     "event_provider_response_current",
     "event_metadata",
     "event_matches",
-    "event_teams",
-    "event_match_participation",
+    "event_participating_teams",
     "event_analytics_publications",
     "event_analytics_inputs",
     "event_state_revisions",
@@ -35,6 +34,8 @@ test("EventRuntime schema models event-owned records and versioned FieldView sta
   assert.match(schema, /PRIMARY KEY \(season_year, event_key\)/);
   assert.match(schema, /FOREIGN KEY \(season_year, event_key, state_revision\)/);
   assert.match(schema, /source_response_version/);
+  assert.match(schema, /PRIMARY KEY \(season_year, event_key, team_key, normalized_revision\)/);
+  assert.doesNotMatch(schema, /event_match_participation/);
 });
 
 test("TeamRuntime schema preserves season-specific team presentation and event participation", async () => {
@@ -44,6 +45,7 @@ test("TeamRuntime schema preserves season-specific team presentation and event p
     "team_provider_response_current",
     "team_season_metadata",
     "team_season_events",
+    "team_event_matches",
     "team_analytics_publications",
     "team_analytics_inputs",
     "team_state_revisions",
@@ -51,6 +53,7 @@ test("TeamRuntime schema preserves season-specific team presentation and event p
   ]) assert.match(schema, new RegExp("CREATE TABLE IF NOT EXISTS " + table + "\\b"));
   assert.match(schema, /PRIMARY KEY \(season_year, team_key, normalized_revision\)/);
   assert.match(schema, /PRIMARY KEY \(season_year, team_key, event_key, normalized_revision\)/);
+  assert.match(schema, /PRIMARY KEY \(season_year, team_key, event_key, match_key, normalized_revision\)/);
   assert.match(schema, /PRIMARY KEY \(season_year, team_key\)/);
   assert.doesNotMatch(schema, /CREATE TABLE IF NOT EXISTS team_identity\b/);
 });
