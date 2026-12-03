@@ -5,7 +5,7 @@
  * partitioned by season_year. Provider bodies remain upstream-faithful and
  * separate from normalized event records and derived analytics.
  */
-export const EVENT_RUNTIME_SCHEMA_VERSION = 2;
+export const EVENT_RUNTIME_SCHEMA_VERSION = 3;
 
 export const EVENT_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS event_provider_responses (
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS event_matches (
 CREATE INDEX IF NOT EXISTS event_matches_lookup_idx
   ON event_matches(season_year, event_key, comp_level, set_number, match_number, normalized_revision DESC);
 
-CREATE TABLE IF NOT EXISTS event_teams (
+CREATE TABLE IF NOT EXISTS event_participating_teams (
   season_year INTEGER NOT NULL CHECK (season_year BETWEEN 1992 AND 2200),
   event_key TEXT NOT NULL,
   team_key TEXT NOT NULL,
@@ -94,29 +94,13 @@ CREATE TABLE IF NOT EXISTS event_teams (
   source_resource_type TEXT NOT NULL,
   source_resource_key TEXT NOT NULL,
   source_response_version INTEGER NOT NULL,
-  record_json TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (season_year, event_key, team_key, normalized_revision),
   FOREIGN KEY (season_year, source_provider, source_resource_type, source_resource_key, source_response_version)
     REFERENCES event_provider_responses(season_year, provider, resource_type, resource_key, response_version)
 );
-CREATE INDEX IF NOT EXISTS event_teams_lookup_idx
-  ON event_teams(season_year, event_key, team_key, normalized_revision DESC);
-
-CREATE TABLE IF NOT EXISTS event_match_participation (
-  season_year INTEGER NOT NULL,
-  event_key TEXT NOT NULL,
-  match_key TEXT NOT NULL,
-  team_key TEXT NOT NULL,
-  alliance_color TEXT NOT NULL CHECK (alliance_color IN ('red', 'blue')),
-  station INTEGER,
-  normalized_revision INTEGER NOT NULL,
-  PRIMARY KEY (season_year, event_key, match_key, team_key, normalized_revision),
-  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
-    REFERENCES event_matches(season_year, event_key, match_key, normalized_revision)
-);
-CREATE INDEX IF NOT EXISTS event_match_participation_team_idx
-  ON event_match_participation(season_year, event_key, team_key);
+CREATE INDEX IF NOT EXISTS event_participating_teams_team_idx
+  ON event_participating_teams(season_year, team_key, event_key, normalized_revision DESC);
 
 CREATE TABLE IF NOT EXISTS event_analytics_publications (
   season_year INTEGER NOT NULL,
