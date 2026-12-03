@@ -6,6 +6,7 @@ const migration = await readFile(new URL("../../src/jobs/sql-storage-migration.t
 const jobs = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
 const worker = await readFile(new URL("../../src/index.ts", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
+const sqliteStore = await readFile(new URL("../../src/runtime/sqlite-runtime-store.ts", import.meta.url), "utf8");
 
 test("SQL migration enumerates only registered EventRuntime and TeamRuntime identities", () => {
   assert.match(migration, /registry\/runtime-events\//);
@@ -43,4 +44,10 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
   assert.match(worker, /SqlStorageMigrationWorkflow/);
   assert.match(wrangler, /name = "sql-storage-migration"/);
   assert.match(wrangler, /binding = "STORAGE_MIGRATION_WORKFLOW"/);
+});
+
+test("object migration replays return the committed import count", () => {
+  assert.match(sqliteStore, /completedMigrationImportedCount\(\): number \| null/);
+  assert.match(sqliteStore, /if \(priorImportedCount !== null\) return \{ imported: priorImportedCount, alreadyMigrated: true \}/);
+  assert.match(sqliteStore, /imported_record_count/);
 });
