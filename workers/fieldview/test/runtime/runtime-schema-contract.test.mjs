@@ -15,6 +15,9 @@ test("EventRuntime and TeamRuntime select separate season-scoped SQLite schemas"
   assert.match(store, /EVENT_RUNTIME_SQL_SCHEMA/);
   assert.match(store, /TEAM_RUNTIME_SQL_SCHEMA/);
   assert.match(store, /schemaKind === "event"/);
+  assert.match(store, /schemaKind === "event" && version < 3/);
+  assert.match(store, /DROP TABLE IF EXISTS event_match_participation/);
+  assert.match(store, /DROP TABLE IF EXISTS event_teams/);
 });
 
 test("EventRuntime schema models event-owned records and versioned FieldView state", async () => {
