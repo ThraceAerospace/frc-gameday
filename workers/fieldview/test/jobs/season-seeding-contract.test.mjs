@@ -171,5 +171,5 @@ test("historical season discovery is independent of the canonical season year", 
   const teamDiscovery = discovery.slice(teamStart, teamEnd);
   assert.doesNotMatch(teamDiscovery, /canonical\.year\s*!==\s*season/);
   assert.match(teamDiscovery, /store\.catalog\("discover-team-page", \{ year: season, generation, page \}\)/);
-  assert.match(teamDiscovery, /const expectedPages = Number\(maxTeamPage\) \+ 1/);
+  assert.match(teamDiscovery, /const expectedPages = maxTeamPage \+ 1/);
 });
