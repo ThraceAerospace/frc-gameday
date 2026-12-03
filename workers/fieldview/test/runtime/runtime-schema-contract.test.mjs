@@ -27,7 +27,7 @@ test("EventRuntime schema models event-owned records and versioned FieldView sta
     "event_provider_response_current",
     "event_metadata",
     "event_matches",
-    "event_participating_teams",
+    "event_teams",
     "event_analytics_publications",
     "event_analytics_inputs",
     "event_state_revisions",
