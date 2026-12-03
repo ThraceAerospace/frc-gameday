@@ -327,7 +327,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
   async get<T = unknown>(key: string): Promise<T | undefined> {
     if (!this.sqlStorage) return this.storage.get<T>(key);
     const value = this.sqlGet<T>(key);
-    if (value !== undefined || this.migrationComplete()) return value;
+    if (value !== undefined || this.completedMigrationImportedCount() !== null) return value;
     return this.storage.get<T>(key);
   }
 
@@ -410,7 +410,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
   async list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number }): Promise<Map<string, T>> {
     if (!this.sqlStorage) return this.storage.list<T>(options);
     const values = this.listSql<T>(options);
-    if (this.migrationComplete()) return values;
+    if (this.completedMigrationImportedCount() !== null) return values;
     const legacy = await this.storage.list<T>(options);
     for (const [key, value] of legacy) if (!values.has(key)) values.set(key, value);
     return new Map([...values.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, options?.limit ?? 1000));
@@ -424,7 +424,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       : table === "provider_representations" ? canonicalResourceIdentity(key, table) + "|v" + (key.match(/:v(\d+)$/)?.[1] ?? "0")
         : key;
     const result = this.sqlStorage.exec(`DELETE FROM ${table} WHERE ${column} = ?`, canonicalKey);
-    if (!this.migrationComplete()) await this.storage.delete(key);
+    if (!this.completedMigrationImportedCount() !== null) await this.storage.delete(key);
     return (result.rowsWritten ?? 0) > 0;
   }
 
