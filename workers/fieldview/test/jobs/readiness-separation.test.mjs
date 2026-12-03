@@ -55,3 +55,15 @@ test("readiness dispatch persists a queued run before returning its workflow ID"
   assert.match(readinessDispatch, /status: "queued"/);
   assert.match(readinessDispatch, /status: "failed"/);
 });
+
+
+test("TBA status is copied directly into individual KV season keys without D1 persistence", () => {
+  const resolver = source.slice(resolverStart);
+  assert.match(resolver, /new TBAApiClient/);
+  assert.match(resolver, /api\.getStatus\(\)/);
+  assert.match(resolver, /put\("current_season", status\.currentSeason\)/);
+  assert.match(resolver, /put\("max_season", status\.maxSeason\)/);
+  assert.match(resolver, /put\("tba_status", JSON\.stringify\(status\.raw\)\)/);
+  assert.match(resolver, /padStart\(4, "0"\)/);
+  assert.doesNotMatch(resolver, /createDiscoveryServiceClient|resolve-current-season|system\/canonical-season/);
+});
