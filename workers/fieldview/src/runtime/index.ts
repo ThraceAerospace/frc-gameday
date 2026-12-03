@@ -839,6 +839,20 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       }));
     }
 
+    if (url.pathname === "/internal/admin/storage-migration" &&
+        (request.method === "GET" || request.method === "POST")) {
+      if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.JOBS_REQUEST) return Response.json({ error: "Jobs module is unavailable" }, { status: 503 });
+      return jobsRequest(env, new Request("https://runtime-workflows/internal/admin/storage-migration" + url.search, {
+        method: request.method,
+        headers: {
+          Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN,
+          ...(request.method === "POST" ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(request.method === "POST" ? { body: await request.clone().arrayBuffer() } : {}),
+      }));
+    }
+
     if (url.pathname === "/internal/admin/discovery-job" && request.method === "GET") {
       if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
       if (!env.JOBS_REQUEST) return Response.json({ error: "Jobs module is unavailable" }, { status: 503 });
