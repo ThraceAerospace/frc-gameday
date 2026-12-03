@@ -9,6 +9,7 @@ import { TeamSeedWorkflow, EventTeamSeedWorkflow, TeamSeasonAnalyticsWorkflow } 
 import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
+import { SqlStorageMigrationWorkflow } from "./sql-storage-migration.ts";
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
 import { consumeSeasonIngestQueue, dispatchAndWaitForSeasonIngestPhase } from "./season-ingest-queue.ts";
@@ -37,6 +38,7 @@ interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   POLLING_COORDINATOR?: Workflow;
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
+  STORAGE_MIGRATION_WORKFLOW: Workflow;
 }
 
 interface WorkflowParameters {
@@ -962,6 +964,69 @@ export default {
         status: 202, headers: { "Cache-Control": "no-store" },
       });
     }
+    if (url.pathname === "/internal/admin/storage-migration" &&
+        (request.method === "GET" || request.method === "POST")) {
+      if (!env.RUNTIME_ADMIN_TOKEN || request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
+        return Response.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const store = createDiscoveryServiceClient(env);
+      const activeKey = "admin/storage-migration/active.json";
+      if (request.method === "GET") {
+        const id = url.searchParams.get("id");
+        if (!id || !/^[a-zA-Z0-9_-]{1,160}$/.test(id)) {
+          return Response.json({ error: "A valid migration workflow ID is required" }, { status: 400 });
+        }
+        const record = await store.get<Record<string, unknown>>(`admin/storage-migration/runs/${id}/record.json`);
+        if (!record) return Response.json({ error: "SQL storage migration run not found" }, { status: 404 });
+        let workflowStatus: string | null = null;
+        try {
+          workflowStatus = (await env.STORAGE_MIGRATION_WORKFLOW.get(id).then(instance => instance.status())).status;
+        } catch { /* Keep the durable progress record available if Workflow status is temporarily unavailable. */ }
+        return Response.json({ ...record, workflow_status: workflowStatus }, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+
+      const body = await request.json().catch(() => null) as { confirm?: unknown } | null;
+      if (body?.confirm !== true) {
+        return Response.json({ error: "Set confirm: true to start the one-time legacy SQL migration" }, { status: 400 });
+      }
+      const active = await store.get<{ workflow_id?: string }>(activeKey);
+      if (active?.workflow_id) {
+        try {
+          const existing = await env.STORAGE_MIGRATION_WORKFLOW.get(active.workflow_id);
+          const status = await existing.status();
+          if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) {
+            const record = await store.get<Record<string, unknown>>(
+              `admin/storage-migration/runs/${active.workflow_id}/record.json`,
+            );
+            return Response.json({ ...record, workflow_status: status.status }, {
+              status: 202, headers: { "Cache-Control": "no-store" },
+            });
+          }
+        } catch { /* A terminal or missing instance can be replaced with a new run. */ }
+      }
+      const requestedAt = Date.now();
+      const workflowId = "sql-storage-migration-" + requestedAt;
+      const queued = {
+        workflow_id: workflowId, status: "running", stage: "queued",
+        total: 0, completed: 0, imported_records: 0,
+        started_at: requestedAt, updated_at: requestedAt, completed_at: null, error: null,
+      };
+      await store.put(`admin/storage-migration/runs/${workflowId}/record.json`, JSON.stringify(queued));
+      await store.put(activeKey, JSON.stringify({ workflow_id: workflowId, started_at: requestedAt }));
+      try {
+        await env.STORAGE_MIGRATION_WORKFLOW.create({ id: workflowId, params: { requestedAt } });
+      } catch (error) {
+        const failed = { ...queued, status: "failed", stage: "failed",
+          updated_at: Date.now(), completed_at: Date.now(),
+          error: error instanceof Error ? error.message.slice(0, 500) : "Unable to start SQL storage migration" };
+        await store.put(`admin/storage-migration/runs/${workflowId}/record.json`, JSON.stringify(failed));
+        return Response.json(failed, { status: 409 });
+      }
+      return Response.json(queued, { status: 202, headers: { "Cache-Control": "no-store" } });
+    }
+
     if (url.pathname === "/internal/admin/discovery-job" && request.method === "GET") {
       if (!env.RUNTIME_ADMIN_TOKEN ||
           request.headers.get("Authorization") !== `Bearer ${env.RUNTIME_ADMIN_TOKEN}`) {
