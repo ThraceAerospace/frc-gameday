@@ -1,3 +1,5 @@
+import { EVENT_RUNTIME_SCHEMA_VERSION, EVENT_RUNTIME_SQL_SCHEMA } from "./event-runtime-schema.ts";
+import { TEAM_RUNTIME_SCHEMA_VERSION, TEAM_RUNTIME_SQL_SCHEMA } from "./team-runtime-schema.ts";
 import type {
   DurableObjectSqlLike,
   DurableObjectStorageLike,
@@ -198,13 +200,17 @@ function identityFields(key: string, table: RuntimeTable, value: unknown) {
  * Provider responses, endpoint heads, analytics records, and runtime metadata
  * have separate relational tables and searchable identity columns.
  */
+export type RuntimeSchemaKind = "event" | "team";
+
 export class SqliteRuntimeStore implements DurableObjectStorageLike {
   private readonly storage: DurableObjectStorageLike;
   private readonly sqlStorage: DurableObjectSqlLike | undefined;
+  private readonly schemaKind: RuntimeSchemaKind;
 
-  constructor(storage: DurableObjectStorageLike) {
+  constructor(storage: DurableObjectStorageLike, schemaKind: RuntimeSchemaKind = "event") {
     this.storage = storage;
     this.sqlStorage = storage.sql;
+    this.schemaKind = schemaKind;
   }
 
   get isSqlite(): boolean { return Boolean(this.sqlStorage); }
@@ -213,11 +219,21 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     if (!this.sqlStorage) return;
     this.sqlStorage.exec("PRAGMA foreign_keys = ON");
     this.sqlStorage.exec(DURABLE_OBJECT_SQL_SCHEMA);
+    const runtimeSchema = this.schemaKind === "event"
+      ? EVENT_RUNTIME_SQL_SCHEMA
+      : TEAM_RUNTIME_SQL_SCHEMA;
+    const runtimeSchemaVersion = this.schemaKind === "event"
+      ? EVENT_RUNTIME_SCHEMA_VERSION
+      : TEAM_RUNTIME_SCHEMA_VERSION;
+    this.sqlStorage.exec(runtimeSchema);
     const version = this.sqlStorage.exec<{ version: number }>(
       "SELECT MAX(version) AS version FROM schema_migrations",
     ).toArray()[0]?.version ?? 0;
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
+    );
+    if (version < runtimeSchemaVersion) this.sqlStorage.exec(
+      "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", runtimeSchemaVersion, Date.now(),
     );
   }
 
