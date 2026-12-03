@@ -997,10 +997,15 @@ export default {
         try {
           const existing = await env.STORAGE_MIGRATION_WORKFLOW.get(active.workflow_id);
           const status = await existing.status();
+          const record = await store.get<Record<string, unknown>>(
+            `admin/storage-migration/runs/${active.workflow_id}/record.json`,
+          );
+          if (record?.status === "completed" || status.status === "complete") {
+            return Response.json({ ...record, workflow_status: status.status }, {
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
           if (["queued", "running", "waiting", "waitingForPause", "paused"].includes(status.status)) {
-            const record = await store.get<Record<string, unknown>>(
-              `admin/storage-migration/runs/${active.workflow_id}/record.json`,
-            );
             return Response.json({ ...record, workflow_status: status.status }, {
               status: 202, headers: { "Cache-Control": "no-store" },
             });
