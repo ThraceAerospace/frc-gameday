@@ -55,7 +55,7 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
 
 test("object migration replays return the committed import count", () => {
   assert.match(sqliteStore, /completedMigrationImportedCount\(\): number \| null/);
-  assert.match(sqliteStore, /if \(priorImportedCount !== null\) return \{ imported: priorImportedCount, alreadyMigrated: true \}/);
+  assert.match(sqliteStore, /if \(priorImportedCount !== null\) return \{ imported: priorImportedCount, alreadyMigrated: true, migrationMarker: true, tableCounts: this\.sqlTableCounts\(\) \}/);
   assert.match(sqliteStore, /imported_record_count/);
   assert.match(sqliteStore, /SELECT COUNT\(\*\) AS count FROM /);
   assert.match(sqliteStore, /migrationMarker: true, tableCounts: this\.sqlTableCounts\(\)/);
