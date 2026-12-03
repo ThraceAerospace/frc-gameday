@@ -79,11 +79,9 @@ Do not create separate cron triggers for individual EventRuntime or TeamRuntime 
 
 **Purpose:** Resolve and persist the canonical FIRST season status.
 
-The resolver queries TBA season status and writes the canonical record to KV:
+The resolver fetches TBA `/status` and copies `current_season` and `max_season` into separate four-digit string KV keys. It also stores the complete raw response in `tba_status` and the refresh timestamp in `tba_status_checked_at`. Season Discovery reads `tba_status.max_team_page` from KV for the TBA team-directory pagination boundary. No TBA `/status` fields are persisted in D1.
 
-`system/canonical-season.json`
-
-The record supplies the canonical season pointer and the TBA team-directory pagination boundary. Season Discovery reads this record before beginning discovery.
+FieldView-owned range metadata is stored separately: `min_season` is `1992`, and `min_available_season` is the lowest ingested season still retained.
 
 **Run it when:**
 - Setting up or recovering the system when the canonical record is absent.
@@ -257,7 +255,7 @@ A season is not ready merely because discovery or a parent readiness dispatcher 
 
 | Symptom | First investigation/action |
 |---|---|
-| Canonical season unavailable | Run Season Status Resolver; inspect `system/canonical-season.json` |
+| TBA season metadata unavailable | Run Season Status Resolver; inspect `current_season`, `max_season`, and `tba_status` in KV |
 | Event directory missing | Inspect or run Season Discovery for that year |
 | Team directory incomplete | Inspect discovery job progress and failed team pages; resume/retry discovery |
 | Event runtime not registered | Run Event Season Readiness and inspect the event's child result |
