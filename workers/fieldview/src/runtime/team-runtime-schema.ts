@@ -4,7 +4,7 @@
  * Team presentation/identity is intentionally season-specific. The team
  * number identifies the runtime only; it is not a seasonless domain row.
  */
-export const TEAM_RUNTIME_SCHEMA_VERSION = 2;
+export const TEAM_RUNTIME_SCHEMA_VERSION = 3;
 
 export const TEAM_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS team_provider_responses (
@@ -79,6 +79,24 @@ CREATE TABLE IF NOT EXISTS team_season_events (
 );
 CREATE INDEX IF NOT EXISTS team_season_events_lookup_idx
   ON team_season_events(season_year, team_key, event_key, normalized_revision DESC);
+
+CREATE TABLE IF NOT EXISTS team_event_matches (
+  season_year INTEGER NOT NULL CHECK (season_year BETWEEN 1992 AND 2200),
+  team_key TEXT NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL CHECK (normalized_revision > 0),
+  source_provider TEXT NOT NULL,
+  source_resource_type TEXT NOT NULL,
+  source_resource_key TEXT NOT NULL,
+  source_response_version INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (season_year, team_key, event_key, match_key, normalized_revision),
+  FOREIGN KEY (season_year, source_provider, source_resource_type, source_resource_key, source_response_version)
+    REFERENCES team_provider_responses(season_year, provider, resource_type, resource_key, response_version)
+);
+CREATE INDEX IF NOT EXISTS team_event_matches_lookup_idx
+  ON team_event_matches(season_year, team_key, event_key, normalized_revision DESC, match_key);
 
 CREATE TABLE IF NOT EXISTS team_analytics_publications (
   season_year INTEGER NOT NULL,
