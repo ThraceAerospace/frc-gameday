@@ -207,7 +207,7 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
 
     try {
       if (payload.operation === "discover-season") {
-        const maxTeamPage = await step.do("read-tba-status-team-page-bound", () =>
+        await step.do("validate-tba-status-team-page-bound", () =>
           readTbaMaxTeamPage(this.env));
         // max_team_page is TBA's global pagination bound. The requested year is
         // applied to every /teams/{year}/{page}/keys request below; it must not
