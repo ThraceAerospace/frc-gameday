@@ -15,7 +15,7 @@ binding = "ASSETS"
 run_worker_first = ["/admin", "/admin/*", "/internal/admin/*"]
 
 [triggers]
-crons = ["*/5 * * * *", "2 4 * * *", "0 16 * * *"]
+crons = ["*/5 * * * *", "2 4 * * *", "17 4 * * *", "0 16 * * *"]
 
 [observability]
 enabled = true
