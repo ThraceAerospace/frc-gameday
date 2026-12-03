@@ -40,7 +40,7 @@ test("EventRuntime schema models event-owned records and versioned FieldView sta
   assert.match(schema, /PRIMARY KEY \(season_year, event_key, team_key, normalized_revision\)/);
   assert.doesNotMatch(schema, /event_match_participation/);
   // Match-level evidence (including Statbotics pre/post EPA) is event-owned.
-  assert.match(schema, /CREATE TABLE IF NOT EXISTS event_matches[\\s\\S]*?record_json TEXT NOT NULL/);
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS event_matches[\s\S]*?record_json TEXT NOT NULL/);
 });
 
 test("TeamRuntime schema preserves season-specific team presentation and event participation", async () => {
@@ -61,4 +61,8 @@ test("TeamRuntime schema preserves season-specific team presentation and event p
   assert.match(schema, /PRIMARY KEY \(season_year, team_key, event_key, match_key, normalized_revision\)/);
   assert.match(schema, /PRIMARY KEY \(season_year, team_key\)/);
   assert.doesNotMatch(schema, /CREATE TABLE IF NOT EXISTS team_identity\b/);
+  // TeamRuntime keeps match participation as logical references only.
+  assert.match(schema, /CREATE TABLE IF NOT EXISTS team_event_matches[\s\S]*?match_key TEXT NOT NULL[\s\S]*?source_response_version/);
+  assert.doesNotMatch(schema, /CREATE TABLE IF NOT EXISTS team_matches\b/);
+  assert.doesNotMatch(schema, /CREATE TABLE IF NOT EXISTS team_match_epa_observations\b/);
 });
