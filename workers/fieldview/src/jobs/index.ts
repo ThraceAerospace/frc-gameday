@@ -10,6 +10,8 @@ import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 import { SqlStorageMigrationWorkflow } from "./sql-storage-migration.ts";
+import { consumeSqlStorageMigrationQueue } from "./sql-storage-migration-queue.ts";
+import type { SqlMigrationQueueBatch, SqlMigrationQueueEnvironment } from "./sql-storage-migration-queue.ts";
 export { SqlStorageMigrationWorkflow };
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
@@ -40,6 +42,7 @@ interface JobsEnvironment extends RuntimeEnvironment, SeasonEnvironment {
   WEEKLY_EVENT_PROJECTION?: Workflow;
   EVENT_ANALYTICS_WORKFLOW?: Workflow;
   STORAGE_MIGRATION_WORKFLOW: Workflow;
+  SQL_STORAGE_MIGRATION_QUEUE: import("./sql-storage-migration-queue.ts").SqlMigrationQueueBinding;
 }
 
 interface WorkflowParameters {
@@ -1288,8 +1291,12 @@ export default {
     }
     return Response.json({ error: "Not found" }, { status: 404 });
   },
-  async queue(batch: SeasonIngestQueueBatch, env: JobsEnvironment): Promise<void> {
-    await consumeSeasonIngestQueue(batch, env as JobsEnvironment & SeasonIngestQueueEnvironment);
+  async queue(batch: SeasonIngestQueueBatch | SqlMigrationQueueBatch, env: JobsEnvironment): Promise<void> {
+    if (batch.queue === "fieldview-sql-storage-migration" || batch.queue === "fieldview-sql-storage-migration-dlq") {
+      await consumeSqlStorageMigrationQueue(batch as SqlMigrationQueueBatch, env as JobsEnvironment & SqlMigrationQueueEnvironment);
+      return;
+    }
+    await consumeSeasonIngestQueue(batch as SeasonIngestQueueBatch, env as JobsEnvironment & SeasonIngestQueueEnvironment);
   },
 
 };
