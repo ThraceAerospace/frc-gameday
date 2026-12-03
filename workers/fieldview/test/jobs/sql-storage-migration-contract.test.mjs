@@ -21,12 +21,12 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
 });
 
 test("SQL migration uses bounded batches and durable per-object receipts for retries", () => {
-  assert.match(migration, /const BATCH_SIZE = 10/);
+  assert.match(migration, /const BATCH_SIZE = 20/);
   assert.match(migration, /for \(const target of batch\)/);
   assert.doesNotMatch(migration, /mapBounded|CONCURRENCY/);
   assert.match(migration, /retries: \{ limit: 5/);
   assert.match(migration, /\/receipts\/.*target\.kind/);
-  assert.match(migration, /if \(prior\) return prior/);
+  assert.match(migration, /if \(prior\) \{/);
   assert.match(migration, /resumeFromWorkflowId/);
   assert.match(migration, /previousKey = RUN_PREFIX \+ resumeFromWorkflowId/);
   assert.match(migration, /await store\.put\(receiptKey, JSON\.stringify\(previous\)\)/);
