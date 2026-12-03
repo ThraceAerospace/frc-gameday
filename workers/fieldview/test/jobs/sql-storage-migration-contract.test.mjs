@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const migration = await readFile(new URL("../../src/jobs/sql-storage-migration.ts", import.meta.url), "utf8");
+const jobs = await readFile(new URL("../../src/jobs/index.ts", import.meta.url), "utf8");
+const worker = await readFile(new URL("../../src/index.ts", import.meta.url), "utf8");
+const wrangler = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
+
+test("SQL migration enumerates only registered EventRuntime and TeamRuntime identities", () => {
+  assert.match(migration, /registry\/runtime-events\//);
+  assert.match(migration, /registry\/runtime-teams\//);
+  assert.match(migration, /enumerateRegistry\(store, "event"\)/);
+  assert.match(migration, /enumerateRegistry\(store, "team"\)/);
+  assert.match(migration, /idFromName\(target\.key\)/);
+  assert.doesNotMatch(migration, /season-ingest-complete/);
+  assert.doesNotMatch(migration, /listAll\(/);
+});
+
+test("SQL migration uses bounded batches and durable per-object receipts for retries", () => {
+  assert.match(migration, /const BATCH_SIZE = 20/);
+  assert.match(migration, /const CONCURRENCY = 5/);
+  assert.match(migration, /retries: \{ limit: 5/);
+  assert.match(migration, /\/receipts\/.*target\.kind/);
+  assert.match(migration, /if \(prior\) return prior/);
+  assert.match(migration, /store\.put\(receiptKey, JSON\.stringify\(receipt\)\)/);
+  assert.match(migration, /Runtime registry changed during migration/);
+});
+
+test("SQL migration calls the existing authenticated object migration route without changing legacy migration semantics", () => {
+  assert.match(migration, /\/internal\/admin\/storage\/migrate/);
+  assert.match(migration, /Authorization: "Bearer " \+ this\.env\.RUNTIME_ADMIN_TOKEN/);
+  assert.match(migration, /payload\.alreadyMigrated/);
+  assert.match(migration, /payload\.imported/);
+  assert.doesNotMatch(migration, /\.delete\(/);
+});
+
+test("SQL migration has an explicit admin start confirmation and status endpoint", () => {
+  assert.match(jobs, /\/internal\/admin\/storage-migration/);
+  assert.match(jobs, /body\?\.confirm !== true/);
+  assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.create/);
+  assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.get\(id\)/);
+  assert.match(worker, /SqlStorageMigrationWorkflow/);
+  assert.match(wrangler, /name = "sql-storage-migration"/);
+  assert.match(wrangler, /binding = "STORAGE_MIGRATION_WORKFLOW"/);
+});
