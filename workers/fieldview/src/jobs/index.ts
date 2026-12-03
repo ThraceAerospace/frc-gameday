@@ -10,6 +10,7 @@ import { PollingCoordinatorWorkflow } from "./polling-coordinator.ts";
 import { WeeklyEventProjectionWorkflow } from "./weekly-event-projection.ts";
 import { EventAnalyticsWorkflow } from "./event-analytics.ts";
 import { SqlStorageMigrationWorkflow } from "./sql-storage-migration.ts";
+export { SqlStorageMigrationWorkflow };
 export { PollingCoordinatorWorkflow, WeeklyEventProjectionWorkflow, EventAnalyticsWorkflow };
 import { createDiscoveryServiceClient, type DiscoveryServiceClient } from "./discovery-client.ts";
 import { consumeSeasonIngestQueue, dispatchAndWaitForSeasonIngestPhase } from "./season-ingest-queue.ts";
