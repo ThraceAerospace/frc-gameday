@@ -6,7 +6,7 @@ Season discovery and runtime initialization are Workflow responsibilities. Event
 
 ## Discovery
 
-The season status resolver obtains TBA's canonical current-season value and persists the validated pointer. Discovery Workflows acquire the season event directory and paginated team directory, validate provider responses, and publish canonical discovery records through the D1 discovery repository.
+The season status resolver fetches TBA `/status` directly and copies `current_season` and `max_season` into separate four-digit string keys in KV. It also stores the complete response as `tba_status`. TBA status metadata is KV-only and is never persisted in D1. The manually maintained `min_season` and `min_available_season` keys are not overwritten by status refreshes. Discovery Workflows acquire the season event directory and paginated team directory, validate provider responses, and publish canonical discovery records through the D1 discovery repository.
 
 Event and team directories are discovery data. They are not EventState/TeamState snapshots and do not imply that every listed entity has a registered runtime.
 
