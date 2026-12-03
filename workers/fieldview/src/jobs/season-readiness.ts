@@ -325,7 +325,7 @@ export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvir
       const body = payload as Record<string, unknown>;
       const parseYear = (value: unknown, field: string): string => {
         const year = typeof value === "number" ? value
-          : typeof value === "string" && /^\\d{4}$/.test(value) ? Number(value) : NaN;
+          : typeof value === "string" && /^\d{4}$/.test(value) ? Number(value) : NaN;
         if (!Number.isInteger(year) || year < 1992 || year > 2200) {
           throw new Error("TBA /status returned an invalid " + field);
         }
