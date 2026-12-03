@@ -159,7 +159,7 @@ export class SqlStorageMigrationWorkflow extends WorkflowEntrypoint<
       for (const message of messages) {
         const result = await workflowStep.waitForEvent<MigrationBatchCompletion>(
           "wait-for-" + message.batch_id,
-          { type: message.event_type, timeout: "48 hours" },
+          { type: message.event_type, timeout: "30 days" },
         );
         const completion = result.payload;
         if (completion.workflow_id !== workflowId || completion.batch_id !== message.batch_id ||
