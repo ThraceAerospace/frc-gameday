@@ -161,14 +161,15 @@ test("historical season discovery is independent of the canonical season year", 
   const start = discovery.indexOf('if (payload.operation === "discover-season")');
   const end = discovery.indexOf('if (payload.operation === "register-event-batch")', start);
   const eventDiscovery = discovery.slice(start, end);
-  assert.match(eventDiscovery, /canonical\.maxTeamPage/);
+  assert.match(eventDiscovery, /readTbaMaxTeamPage\(this\.env\)/);
+  assert.match(eventDiscovery, /max_team_page/);
   assert.doesNotMatch(eventDiscovery, /canonical\.year\s*!==\s*season/);
-  assert.match(eventDiscovery, /Canonical season status has an invalid TBA team-page bound/);
+  assert.doesNotMatch(eventDiscovery, /discovery\\/current-season\\.json/);
 
   const teamStart = discovery.indexOf('if (payload.operation === "discover-team-directory")');
   const teamEnd = discovery.indexOf('throw new Error("Unsupported season discovery operation:', teamStart);
   const teamDiscovery = discovery.slice(teamStart, teamEnd);
   assert.doesNotMatch(teamDiscovery, /canonical\.year\s*!==\s*season/);
   assert.match(teamDiscovery, /store\.catalog\("discover-team-page", \{ year: season, generation, page \}\)/);
-  assert.match(teamDiscovery, /const expectedPages = Number\(canonical\.maxTeamPage\) \+ 1/);
+  assert.match(teamDiscovery, /const expectedPages = Number\(maxTeamPage\) \+ 1/);
 });
