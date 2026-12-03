@@ -4,6 +4,7 @@ import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
 import { dispatchRuntime } from "../runtime/runtime-dispatch.ts";
 import { createDiscoveryServiceClient } from "./discovery-client.ts";
 import { acquireRuntimeBootstrap } from "./runtime-bootstrap-acquisition.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 
 type RefreshKind = "event" | "team";
 
@@ -307,19 +308,51 @@ export class TeamSeasonReadinessWorkflow extends WorkflowEntrypoint<SeasonEnviro
 
 export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvironment, ResolverInput> {
   async run(event: WorkflowEvent<ResolverInput>, step: WorkflowStep): Promise<Record<string, unknown>> {
-    const resolved = await step.do("resolve-tba-canonical-season", async () => {
-      const response = await createDiscoveryServiceClient(this.env).catalog("resolve-current-season");
-      if (!response.ok) throw new Error("TBA status resolution returned HTTP " + response.status);
-      const value = await response.json() as { year?: unknown; maxTeamPage?: unknown; checkedAt?: unknown; fallback?: boolean };
-      if (!validYear(value.year)) throw new Error("TBA status resolver returned an invalid canonical season");
-      return { year: value.year, maxTeamPage: value.maxTeamPage ?? null, checkedAt: value.checkedAt ?? Date.now(), fallback: value.fallback === true };
+    if (!this.env.KV_BINDING) throw new Error("Season metadata KV binding is unavailable");
+    if (!this.env.TBA_API_KEY) throw new Error("TBA API key is unavailable");
+
+    const status = await step.do("fetch-tba-status", async () => {
+      const api = new TBAApiClient({
+        apiKey: this.env.TBA_API_KEY,
+        ...(this.env.fetcher ? { fetch: this.env.fetcher } : {}),
+      });
+      const response = await api.getStatus();
+      if (!response.ok) throw new Error("TBA /status returned HTTP " + response.status);
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("TBA /status returned an invalid JSON object");
+      }
+      const body = payload as Record<string, unknown>;
+      const parseYear = (value: unknown, field: string): string => {
+        const year = typeof value === "number" ? value
+          : typeof value === "string" && /^\\d{4}$/.test(value) ? Number(value) : NaN;
+        if (!Number.isInteger(year) || year < 1992 || year > 2200) {
+          throw new Error("TBA /status returned an invalid " + field);
+        }
+        return String(year).padStart(4, "0");
+      };
+      const currentSeason = parseYear(body.current_season, "current_season");
+      const maxSeason = parseYear(body.max_season, "max_season");
+      return { currentSeason, maxSeason, raw: body };
     });
-    if (!this.env.KV_BINDING) throw new Error("Canonical season KV binding is unavailable");
-    const record = { ...resolved, source: resolved.fallback ? "last-known-good" : "tba-status", resolved_at: Date.now() };
-    await step.do("persist-canonical-season-kv", async () => {
-      await this.env.KV_BINDING!.put("system/canonical-season.json", JSON.stringify(record));
-      return record;
+
+    await step.do("publish-tba-season-metadata-to-kv", async () => {
+      await Promise.all([
+        this.env.KV_BINDING!.put("current_season", status.currentSeason),
+        this.env.KV_BINDING!.put("max_season", status.maxSeason),
+        this.env.KV_BINDING!.put("tba_status", JSON.stringify(status.raw)),
+      ]);
+      return {
+        current_season: status.currentSeason,
+        max_season: status.maxSeason,
+        tba_status: "stored",
+      };
     });
-    return record;
+
+    return {
+      current_season: status.currentSeason,
+      max_season: status.maxSeason,
+      refreshed_at: Date.now(),
+    };
   }
 }
