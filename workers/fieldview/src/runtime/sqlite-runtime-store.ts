@@ -225,16 +225,17 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     const runtimeSchemaVersion = this.schemaKind === "event"
       ? EVENT_RUNTIME_SCHEMA_VERSION
       : TEAM_RUNTIME_SCHEMA_VERSION;
-    this.sqlStorage.exec(runtimeSchema);
     const version = this.sqlStorage.exec<{ version: number }>(
       "SELECT MAX(version) AS version FROM schema_migrations",
     ).toArray()[0]?.version ?? 0;
     if (this.schemaKind === "event" && version < 3) {
-      // These v2 tables duplicated relationships now owned by the two runtimes'
-      // reference indexes. The v3 schema is not wired to domain writes yet.
+      // Rebuild the v2 event_teams shape as the v3 team-key reference index.
+      // The old participation table is removed because TeamRuntime now owns
+      // the reciprocal team-to-match index.
       this.sqlStorage.exec("DROP TABLE IF EXISTS event_match_participation");
       this.sqlStorage.exec("DROP TABLE IF EXISTS event_teams");
     }
+    this.sqlStorage.exec(runtimeSchema);
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
     );
