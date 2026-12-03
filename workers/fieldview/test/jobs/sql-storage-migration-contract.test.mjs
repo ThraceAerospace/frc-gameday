@@ -7,6 +7,7 @@ const jobs = await readFile(new URL("../../src/jobs/index.ts", import.meta.url),
 const worker = await readFile(new URL("../../src/index.ts", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../../wrangler.toml", import.meta.url), "utf8");
 const sqliteStore = await readFile(new URL("../../src/runtime/sqlite-runtime-store.ts", import.meta.url), "utf8");
+const runtimeRouter = await readFile(new URL("../../src/runtime/index.ts", import.meta.url), "utf8");
 
 test("SQL migration enumerates only registered EventRuntime and TeamRuntime identities", () => {
   assert.match(migration, /registry\/runtime-events\//);
@@ -42,6 +43,8 @@ test("SQL migration has an explicit admin start confirmation and status endpoint
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.create/);
   assert.match(jobs, /STORAGE_MIGRATION_WORKFLOW\.get\(id\)/);
   assert.match(worker, /SqlStorageMigrationWorkflow/);
+  assert.match(runtimeRouter, /\/internal\/admin\/storage-migration/);
+  assert.match(runtimeRouter, /jobsRequest\(env, new Request\("https:\/\/runtime-workflows\/internal\/admin\/storage-migration"/);
   assert.match(wrangler, /name = "sql-storage-migration"/);
   assert.match(wrangler, /binding = "STORAGE_MIGRATION_WORKFLOW"/);
 });
