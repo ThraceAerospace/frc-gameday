@@ -228,15 +228,32 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     return row ? Number(row.imported_record_count) : null;
   }
 
+  private sqlTableCounts(): {
+    runtime_metadata: number;
+    provider_resources: number;
+    provider_representations: number;
+    analytics_records: number;
+  } | null {
+    if (!this.sqlStorage) return null;
+    const count = (table: "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records") =>
+      Number(this.sqlStorage!.exec<{ count: number }>("SELECT COUNT(*) AS count FROM " + table).toArray()[0]?.count ?? 0);
+    return {
+      runtime_metadata: count("runtime_metadata"),
+      provider_resources: count("provider_resources"),
+      provider_representations: count("provider_representations"),
+      analytics_records: count("analytics_records"),
+    };
+  }
+
   /**
    * Explicit, authenticated cutover operation. Ordinary reads never copy or
    * delete legacy records. Import uses insert-if-absent so concurrent SQL
    * writes always win; old keys are removed only after the marker commits.
    */
-  async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean }> {
-    if (!this.sqlStorage) return { imported: 0, alreadyMigrated: true };
+  async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean; migrationMarker: boolean; tableCounts: ReturnType<SqliteRuntimeStore["sqlTableCounts"]> }> {
+    if (!this.sqlStorage) return { imported: 0, alreadyMigrated: true, migrationMarker: false, tableCounts: null };
     const priorImportedCount = this.completedMigrationImportedCount();
-    if (priorImportedCount !== null) return { imported: priorImportedCount, alreadyMigrated: true };
+    if (priorImportedCount !== null) return { imported: priorImportedCount, alreadyMigrated: true, migrationMarker: true, tableCounts: this.sqlTableCounts() };
     let after: string | undefined;
     let imported = 0;
     const legacyKeys: string[] = [];
@@ -258,7 +275,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       "INSERT OR IGNORE INTO store_migrations(migration_id, completed_at, imported_record_count) VALUES (?, ?, ?)",
       "legacy-kv-to-relational-v1", Date.now(), imported,
     );
-    return { imported, alreadyMigrated: false };
+    return { imported, alreadyMigrated: false, migrationMarker: this.completedMigrationImportedCount() !== null, tableCounts: this.sqlTableCounts() };
   }
 
   private insertLegacyIfMissing(key: string, value: unknown): boolean {
