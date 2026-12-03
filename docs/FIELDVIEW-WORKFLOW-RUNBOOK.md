@@ -238,7 +238,7 @@ The admin interface exposes preview, start, pause, resume, and cancel controls w
 
 Use this order for a new season or a full season reinitialization:
 
-1. **Resolve canonical season status.** Run Season Status Resolver and verify the canonical KV record.
+1. **Resolve TBA season status.** Run Season Status Resolver and verify `current_season`, `max_season`, `tba_status`, and `tba_status_checked_at` in KV.
 2. **Start Season Ingest.** Use the administrator control or the supported discovery trigger for the target year. Both start the same `SeasonDiscoveryWorkflow` used by daily automation.
 3. **Verify the event phase.** Confirm every discovered event runtime is registered and its available endpoint resources are hydrated before team discovery begins.
 4. **Verify the team phase.** Confirm the team directory is complete and every discovered team runtime is registered and hydrated.
