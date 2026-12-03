@@ -1017,6 +1017,7 @@ export default {
       const queued = {
         workflow_id: workflowId, status: "running", stage: "queued",
         total: 0, completed: 0, imported_records: 0,
+        table_counts: { runtime_metadata: 0, provider_resources: 0, provider_representations: 0, analytics_records: 0 },
         started_at: requestedAt, updated_at: requestedAt, completed_at: null, error: null,
       };
       await store.put(`admin/storage-migration/runs/${workflowId}/record.json`, JSON.stringify(queued));
