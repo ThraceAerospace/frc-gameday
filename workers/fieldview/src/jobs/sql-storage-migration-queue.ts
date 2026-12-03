@@ -112,7 +112,7 @@ function isDoRowsQuotaError(error: unknown): boolean {
 }
 function secondsUntilUtcQuotaReset(now = Date.now()): number {
   const nextUtcMidnight = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1);
-  return Math.max(60, Math.ceil((nextUtcMidnight - now) / 1_000) + 60);
+  return Math.min(86_400, Math.max(60, Math.ceil((nextUtcMidnight - now) / 1_000) + 60));
 }
 async function activeQuotaPause(env: SqlMigrationQueueEnvironment): Promise<QuotaPause | null> {
   const pause = await createDiscoveryServiceClient(env).get<QuotaPause>(QUOTA_PAUSE_KEY);
