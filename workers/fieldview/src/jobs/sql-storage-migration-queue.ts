@@ -182,8 +182,9 @@ async function migrateTarget(
     throw error;
   }
   const responseText = await response.text();
-  let payload: { imported?: unknown; alreadyMigrated?: unknown; migrationMarker?: unknown; tableCounts?: unknown } | null = null;
-  try { payload = JSON.parse(responseText) as typeof payload; } catch { /* retain error text */ }
+  type MigrationResponse = { imported?: unknown; alreadyMigrated?: unknown; migrationMarker?: unknown; tableCounts?: unknown };
+  let payload: MigrationResponse | null = null;
+  try { payload = JSON.parse(responseText) as MigrationResponse; } catch { /* retain error text */ }
   if (!response.ok) {
     if (isDoRowsQuotaError(new Error(responseText))) throw new Error("DO_ROWS_WRITTEN_QUOTA: " + responseText.slice(0, 500));
     throw new Error(target.kind + " runtime " + target.key + " migration returned HTTP " + response.status + ": " + responseText.slice(0, 300));
