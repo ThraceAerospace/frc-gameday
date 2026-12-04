@@ -21,7 +21,7 @@ test("SQL migration enumerates only registered EventRuntime and TeamRuntime iden
   assert.doesNotMatch(migrationQueue, /listAll\(/);
 });
 
-test("SQL migration dispatches bounded batches through Queue and waits for consumer completions", () => {
+test("SQL migration dispatches bounded batches through Queue and waits for consumer completions", async () => {
   assert.match(migrationQueue, /SQL_MIGRATION_TARGETS_PER_MESSAGE = 25/);
   assert.match(migration, /SQL_MIGRATION_TARGETS_PER_MESSAGE/);
   assert.match(migration, /sendBatch/);
