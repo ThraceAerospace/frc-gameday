@@ -5,6 +5,7 @@ This documentation describes the intended production architecture and the curren
 ## Start here
 
 - [Architecture overview](ARCHITECTURE.md) — system boundaries and ownership.
+- [Alpha 4 / Alpha 5 scope](architecture/ALPHA-4-ALPHA-5-SCOPE.md) — release boundaries, SQL migration ownership, and follow-on optimization/ETag work.
 - [Alpha 4 repository audit](architecture/ALPHA-4-REPOSITORY-AUDIT.md) — inventory, provider boundaries, legacy test disposition, and verification.
 - [Runtime lifecycle](development/FIELDVIEW-RUNTIME.md) — acquisition, initialization, reads, polling, and realtime.
 - [Cloudflare deployment](development/CLOUDFLARE-ENVIRONMENTS.md) — the single Worker and Preview model.
