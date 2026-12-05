@@ -1,6 +1,6 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 implementation present; production migration and verification pending
+**Status:** Alpha 4 SQL implementation deployed; production migration is in progress and population-wide verification remains pending
 **Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
 **Scope:** EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime Durable Object databases
 
@@ -158,7 +158,7 @@ References:
 - [Cloudflare Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
 - [Cloudflare Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
-## Unresolved Alpha 5 decisions
+## Alpha 5 schema and optimization work
 
 - Final canonical resource identity tuple and whether one provider response can back multiple normalized resource families.
 - Which normalized fields deserve typed columns versus JSON payload columns.
@@ -169,4 +169,6 @@ References:
 - Whether TeamEventState history is stored as immutable revisions or only the current row plus source manifest.
 - Expected event-size and multi-season growth benchmarks, including worst-case SQL query and object storage usage.
 
-**Alpha 4 implementation:** the existing SQLite-backed classes now initialize the SQL schema and use it for their application records. The per-object import path and central authenticated dispatcher are implemented. Wrangler class bindings and identities are unchanged. The migration has not been deployed or run against Cloudflare data. Typed entity/analytics tables and automated population-wide migration orchestration remain follow-up work; do not describe the remote cutover as complete until those objects have been swept and verified.
+**Alpha 4 implementation and production status:** the existing SQLite-backed classes initialize the SQL schema and use it for application records. The per-object import path, authenticated dispatcher, and bounded Queue/Workflow migration orchestrator are implemented and deployed. Wrangler class bindings and identities are unchanged. The production sweep is in progress across the registered EventRuntime and TeamRuntime population; quota exhaustion paused the first run, and a resume run now reuses prior per-runtime receipts so completed objects are not needlessly re-imported. Do not describe the cutover as complete until the resumed Workflow verifies a receipt for every registered runtime and post-migration reads are checked.
+
+**Alpha boundary:** Alpha 4 owns the first-pass SQL schema, application-record migration, and cutover verification. Alpha 5 owns schema refinement beyond this compatibility-preserving first pass, measured query/write optimization, retention/compaction policy, and consistent provider/FieldView ETag behavior. See [Alpha 4 / Alpha 5 scope](ALPHA-4-ALPHA-5-SCOPE.md).
