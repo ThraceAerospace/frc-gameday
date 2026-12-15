@@ -33,7 +33,7 @@ test("named Statbotics resource operations encode path parameters", async () => 
 
 test("Statbotics logs and rethrows network errors", async () => {
   const failure = new TypeError("connection reset"), logs = [];
-  const client = new StatboticsApiClient({ fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
   await assert.rejects(client.getMatch("2026test_qm1"), (error) => error === failure);
   assert.equal(logs[0].result, "network-error");
 });
