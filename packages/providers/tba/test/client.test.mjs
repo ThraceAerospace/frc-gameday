@@ -122,3 +122,12 @@ test("propagates network failures without converting them into provider response
 
   await assert.rejects(client.request("/event/2026test"), (error) => error === failure);
 });
+
+test("requires an explicit valid base URL and never calls fetch on configuration failure", () => {
+  let called = false;
+  const fetch = async () => { called = true; return new Response(); };
+  assert.throws(() => new TBAApiClient({ apiKey: "test-api-key", fetch }), /TBA_API_BASE_URL is required/);
+  assert.throws(() => new TBAApiClient({ apiKey: "test-api-key", baseUrl: "not a URL", fetch }), /valid absolute URL/);
+  assert.throws(() => new TBAApiClient({ apiKey: "test-api-key", baseUrl: "file:///tmp", fetch }), /http or https/);
+  assert.equal(called, false);
+});
