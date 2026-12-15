@@ -41,7 +41,7 @@ test("uses configured API base URL and preserves request headers and response", 
 });
 
 test("rejects absolute and protocol-relative endpoint paths", () => {
-  const client = new StatboticsApiClient({ fetch: async () => new Response() });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async () => new Response() });
   assert.throws(() => client.request("https://example.test/match/1"), /provider-relative/);
   assert.throws(() => client.request("//example.test/match/1"), /provider-relative/);
 });
@@ -51,7 +51,7 @@ test("returns non-success provider responses unchanged", async () => {
     status: 503,
     headers: { "Retry-After": "10" },
   });
-  const client = new StatboticsApiClient({ fetch: async () => response });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async () => response });
 
   const result = await client.request("/match/2026test_qm1");
 
@@ -63,7 +63,7 @@ test("returns non-success provider responses unchanged", async () => {
 
 test("propagates network failures without converting them into empty data", async () => {
   const failure = new TypeError("connection reset");
-  const client = new StatboticsApiClient({ fetch: async () => { throw failure; } });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async () => { throw failure; } });
 
   await assert.rejects(client.request("/match/2026test_qm1"), (error) => error === failure);
 });
