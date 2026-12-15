@@ -181,3 +181,25 @@ test("Statbotics year is omitted from filters only when encoded in event or team
   assert.equal(eventWithYear, eventWithoutYear);
   assert.notEqual(eventWithYear, eventDifferentYear);
 });
+
+test("Statbotics team-year path does not mistake the team number for the season", () => {
+  const teamYear = canonicalResourceIdentity(
+    "endpoint:team_year/3461/2026",
+    "provider_resources",
+  );
+  assert.equal(teamYear, "statbotics|team|frc3461|2026|team-year");
+});
+
+test("numeric FRC Colors team subresources use only trailing year segments", () => {
+  const profile = canonicalResourceIdentity(
+    "endpoint:/team/3461",
+    "provider_resources",
+  );
+  const events = canonicalResourceIdentity(
+    "endpoint:/team/3461/events/2026",
+    "provider_resources",
+  );
+
+  assert.equal(profile, "frc-colors|team|3461|none|team-resource");
+  assert.equal(events, "frc-colors|team|3461|2026|events");
+});
