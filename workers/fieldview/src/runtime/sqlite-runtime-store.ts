@@ -365,51 +365,106 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
 
   private insertLegacyIfMissing(key: string, value: unknown): boolean {
     if (!this.sqlStorage) return false;
-    const table = classify(key);
-    const payload = parsePayload(value);
-    const now = Date.now();
-    if (table === "provider_resources") {
-      const fields = identityFields(key, table, value) as ReturnType<typeof identityFields> & Record<string, unknown>;
-      const result = this.sqlStorage.exec(
-        `INSERT OR IGNORE INTO provider_resources(resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        canonicalResourceIdentity(key, table), key, fields.provider, fields.resource_kind, fields.scope_key, fields.season_year, fields.status, fields.etag,
-        fields.last_fetched_at, fields.expires_at, fields.validator_revision, fields.content_revision, now, payload,
-      );
-      return (result.rowsWritten ?? 0) > 0;
+    if (this.sqlGet(key) !== undefined) return false;
+    this.writeSql(key, value);
+    return true;
+  }
+
+  private providerDataForResource(row: ProviderResourceSqlRow): unknown {
+    const sql = this.sqlStorage!;
+    const representation = sql.exec<{ payload_json: string }>("SELECT payload_json FROM provider_representations WHERE resource_id = ? AND validator_revision = ? ORDER BY retrieved_at DESC LIMIT 1", row.resource_id, row.validator_revision ?? 0).toArray()[0];
+    if (representation) { const value = JSON.parse(representation.payload_json) as Record<string, unknown>; return value && typeof value === "object" && "data" in value ? value.data : null; }
+    if (row.season_year !== null && row.validator_revision !== null) {
+      const table = this.schemaKind === "event" ? "event_provider_responses" : "team_provider_responses";
+      const response = sql.exec<{ response_json: string }>("SELECT response_json FROM " + table + " WHERE season_year = ? AND provider = ? AND resource_type = ? AND resource_key = ? AND response_version = ?", row.season_year, row.provider, row.resource_kind, row.storage_key.slice("endpoint:".length), row.validator_revision).toArray()[0];
+      if (response) return JSON.parse(response.response_json);
     }
-    if (table === "provider_representations") {
-      const fields = identityFields(key, table, value) as Record<string, unknown>;
-      const result = this.sqlStorage.exec(
-        "INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        canonicalResourceIdentity(key, table) + "|v" + fields.validator_revision, key,
-        canonicalResourceIdentity(key, table), fields.validator_revision, fields.retrieved_at, fields.etag, fields.payload_digest, payload,
-      );
-      return (result.rowsWritten ?? 0) > 0;
+    return null;
+  }
+
+  private readEventData(row: ProviderResourceSqlRow, providerData: unknown): unknown {
+    const sql = this.sqlStorage!, year = row.season_year, eventKey = row.scope_key;
+    if (year === null || !eventKey) return providerData;
+    if (row.provider === "tba" && row.resource_kind === "event") {
+      const value = sql.exec<Record<string, unknown>>("SELECT name, event_type, city, state_prov, country, start_date, end_date, timezone FROM event_metadata WHERE season_year = ? AND event_key = ? ORDER BY normalized_revision DESC LIMIT 1", year, eventKey).toArray()[0];
+      if (!value) return providerData;
+      const raw = providerData && typeof providerData === "object" ? providerData as Record<string, unknown> : {};
+      return { ...raw, key: eventKey, name: value.name ?? raw.name ?? null, event_type: raw.event_type ?? (value.event_type == null ? null : Number(value.event_type)), city: value.city ?? raw.city ?? null, state_prov: value.state_prov ?? raw.state_prov ?? null, country: value.country ?? raw.country ?? null, start_date: value.start_date ?? raw.start_date ?? null, end_date: value.end_date ?? raw.end_date ?? null, timezone: value.timezone ?? raw.timezone ?? null };
     }
-    if (table === "analytics_records") {
-      const fields = identityFields(key, table, value) as Record<string, unknown>;
-      const result = this.sqlStorage.exec(
-        "INSERT OR IGNORE INTO analytics_records(record_key, scope_key, season_year, publication_kind, revision, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        key, fields.scope_key, fields.season_year, fields.publication_kind, fields.revision, now, payload,
-      );
-      return (result.rowsWritten ?? 0) > 0;
+    if (row.provider === "tba" && row.resource_kind === "matches") {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_matches WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const matches = sql.exec<Record<string, unknown>>("SELECT match_key, comp_level, set_number, match_number, scheduled_time, actual_time, predicted_time, post_result_time, winning_alliance FROM event_matches WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY comp_level, set_number, match_number", year, eventKey, revision).toArray();
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const rawByKey = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item as Record<string, unknown>]));
+      const allianceRows = sql.exec<Record<string, unknown>>("SELECT match_key, alliance_color, score FROM event_match_alliances WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const teamRows = sql.exec<Record<string, unknown>>("SELECT match_key, alliance_color, team_key, is_surrogate, is_dq FROM event_match_alliance_teams WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY team_order", year, eventKey, revision).toArray();
+      const scoreRows = sql.exec<Record<string, unknown>>("SELECT match_key, alliance_color, metric_key, numeric_value, text_value FROM event_match_score_breakdowns WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const videoRows = sql.exec<Record<string, unknown>>("SELECT match_key, video_type, video_key FROM event_match_videos WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const group = (items: Record<string, unknown>[]) => { const result = new Map<string, Record<string, unknown>[]>(); for (const item of items) { const key = String(item.match_key), list = result.get(key) ?? []; list.push(item); result.set(key, list); } return result; };
+      const allianceMap = group(allianceRows), teamMap = group(teamRows), scoreMap = group(scoreRows), videoMap = group(videoRows);
+      return matches.map((match) => {
+        const key = String(match.match_key), base = rawByKey.get(key) ?? {};
+        const original = base.alliances && typeof base.alliances === "object" ? base.alliances as Record<string, Record<string, unknown>> : {};
+        const alliances: Record<string, Record<string, unknown>> = { red: { ...(original.red ?? {}) }, blue: { ...(original.blue ?? {}) } };
+        const currentAlliances = allianceMap.get(key) ?? [], currentTeams = teamMap.get(key) ?? [];
+        for (const color of ["red", "blue"] as const) {
+          const alliance = alliances[color]!, score = currentAlliances.find((item) => item.alliance_color === color)?.score;
+          if (score != null) alliance.score = score;
+          const teams = currentTeams.filter((item) => item.alliance_color === color);
+          alliance.team_keys = teams.map((item) => item.team_key);
+          alliance.surrogate_team_keys = teams.filter((item) => item.is_surrogate === 1).map((item) => item.team_key);
+          alliance.dq_team_keys = teams.filter((item) => item.is_dq === 1).map((item) => item.team_key);
+        }
+        const currentScores = scoreMap.get(key) ?? [], breakdown: Record<string, Record<string, unknown>> = { red: {}, blue: {} };
+        for (const item of currentScores) { const color = item.alliance_color === "blue" ? "blue" : "red"; const value = item.numeric_value !== null ? item.numeric_value : item.text_value === "true" ? true : item.text_value === "false" ? false : item.text_value; breakdown[color]![String(item.metric_key)] = value; }
+        const videos = (videoMap.get(key) ?? []).map((item) => ({ type: item.video_type, key: item.video_key }));
+        return { ...base, key, comp_level: match.comp_level, set_number: match.set_number, match_number: match.match_number, time: match.scheduled_time ?? base.time ?? null, actual_time: match.actual_time ?? base.actual_time ?? null, predicted_time: match.predicted_time ?? base.predicted_time ?? null, post_result_time: match.post_result_time ?? base.post_result_time ?? null, winning_alliance: match.winning_alliance ?? base.winning_alliance ?? null, alliances, score_breakdown: currentScores.length ? breakdown : base.score_breakdown ?? {}, videos: videos.length ? videos : base.videos ?? [] };
+      });
     }
-    const fields = identityFields(key, table, value) as Record<string, unknown>;
-    const result = this.sqlStorage.exec(
-      "INSERT OR IGNORE INTO runtime_metadata(record_key, record_kind, scope_key, season_year, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
-      key, fields.publication_kind, fields.scope_key, fields.season_year, now, payload,
-    );
-    return (result.rowsWritten ?? 0) > 0;
+    if (row.provider === "tba" && row.resource_kind === "teams") {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_teams WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const rows = sql.exec<{ team_key: string }>("SELECT team_key FROM event_teams WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY team_key", year, eventKey, revision).toArray();
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
+      return rows.map((item) => map.get(item.team_key) ?? { key: item.team_key });
+    }
+    return providerData;
+  }
+
+  private readTeamData(row: ProviderResourceSqlRow, providerData: unknown): unknown {
+    const sql = this.sqlStorage!, teamKey = row.scope_key;
+    if (!teamKey) return providerData;
+    if (row.provider === "tba" && row.resource_kind === "team") {
+      const normalized = sql.exec<Record<string, unknown>>("SELECT team_number, nickname, name, city, state_prov, country, website, rookie_year FROM team_metadata WHERE team_key = ?", teamKey).toArray()[0];
+      if (!normalized) return providerData;
+      const raw = providerData && typeof providerData === "object" ? providerData as Record<string, unknown> : {};
+      return { ...raw, key: teamKey, ...normalized };
+    }
+    if (row.provider === "tba" && row.resource_kind.startsWith("events/") && row.season_year !== null) {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM team_season_events WHERE season_year = ? AND team_key = ?", row.season_year, teamKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const rows = sql.exec<{ event_key: string; event_order: number }>("SELECT event_key, event_order FROM team_season_events WHERE season_year = ? AND team_key = ? AND normalized_revision = ? ORDER BY event_order", row.season_year, teamKey, revision).toArray();
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
+      return rows.map((item) => ({ ...(map.get(item.event_key) ?? { key: item.event_key }), key: item.event_key }));
+    }
+    return providerData;
   }
 
   private sqlGet<T>(key: string): T | undefined {
-    const sql = this.sqlStorage!;
-    const table = classify(key);
+    const sql = this.sqlStorage!, table = classify(key);
+    if (table === "provider_resources") {
+      const row = sql.exec<ProviderResourceSqlRow>("SELECT resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at FROM provider_resources WHERE storage_key = ?", key).toArray()[0];
+      if (!row) return undefined;
+      const providerData = this.providerDataForResource(row);
+      const state: Record<string, unknown> = { endpoint: row.storage_key.slice("endpoint:".length), status: row.status ?? "unavailable", data: providerData, providerData, etag: row.etag, lastFetchedAt: row.last_fetched_at, expiresAt: row.expires_at, revision: row.content_revision ?? 0, validatorRevision: row.validator_revision ?? 0, lastAttemptAt: row.last_attempt_at, lastWebhookAt: row.last_webhook_at };
+      state.data = this.schemaKind === "event" ? this.readEventData(row, providerData) : this.readTeamData(row, providerData);
+      return state as T;
+    }
     const column = tableKeyColumn(table);
-    const canonicalKey = table === "provider_resources" ? canonicalResourceIdentity(key, table)
-      : table === "provider_representations" ? canonicalResourceIdentity(key, table) + "|v" + (key.match(/:v(\d+)$/)?.[1] ?? "0")
-        : key;
-    const row = sql.exec<SqlRecord>(`SELECT payload_json FROM ${table} WHERE ${column} = ?`, canonicalKey).toArray()[0];
+    const row = sql.exec<SqlRecord>("SELECT payload_json FROM " + table + " WHERE " + column + " = ?", key).toArray()[0];
     return row ? JSON.parse(row.payload_json) as T : undefined;
   }
 
@@ -720,7 +775,8 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const teamNumber = typeof team.team_number === "number"
         ? team.team_number
         : Number(teamKey.replace(/^frc/i, ""));
-      if (Number.isSafeInteger(teamNumber) && teamNumber > 0) {
+      const sourceResource = sql.exec<{ resource_id: number }>("SELECT resource_id FROM provider_resources WHERE storage_key = ?", key).toArray()[0];
+      if (sourceResource && Number.isSafeInteger(teamNumber) && teamNumber > 0) {
         sql.exec(
           `INSERT INTO team_metadata(
             team_key, team_number, nickname, name, city, state_prov, country,
@@ -741,7 +797,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
           typeof team.country === "string" ? team.country : null,
           typeof team.website === "string" ? team.website : null,
           typeof team.rookie_year === "number" ? team.rookie_year : null,
-          canonicalResourceIdentity(key, "provider_resources"),
+          sourceResource.resource_id,
           normalizedRevision, now,
         );
       }
@@ -793,18 +849,32 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     const now = Date.now();
     if (table === "provider_resources") {
       const fields = identityFields(key, table, value) as Record<string, unknown>;
-      sql.exec(`INSERT INTO provider_resources(resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, updated_at, payload_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(resource_id) DO UPDATE SET storage_key=excluded.storage_key, provider=excluded.provider, resource_kind=excluded.resource_kind, scope_key=excluded.scope_key, season_year=excluded.season_year, status=excluded.status, etag=excluded.etag, last_fetched_at=excluded.last_fetched_at, expires_at=excluded.expires_at, validator_revision=excluded.validator_revision, content_revision=excluded.content_revision, updated_at=excluded.updated_at, payload_json=excluded.payload_json
-        WHERE provider_resources.payload_json <> excluded.payload_json`,
-      canonicalResourceIdentity(key, table), key, fields.provider, fields.resource_kind, fields.scope_key, fields.season_year, fields.status, fields.etag,
-      fields.last_fetched_at, fields.expires_at, fields.validator_revision, fields.content_revision, now, payload);
+      sql.exec("INSERT INTO provider_resources(storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(storage_key) DO UPDATE SET provider=excluded.provider, resource_kind=excluded.resource_kind, scope_key=excluded.scope_key, season_year=excluded.season_year, status=excluded.status, etag=excluded.etag, last_fetched_at=excluded.last_fetched_at, expires_at=excluded.expires_at, validator_revision=excluded.validator_revision, content_revision=excluded.content_revision, last_attempt_at=excluded.last_attempt_at, last_webhook_at=excluded.last_webhook_at, updated_at=excluded.updated_at WHERE provider_resources.status IS NOT excluded.status OR provider_resources.etag IS NOT excluded.etag OR provider_resources.last_fetched_at IS NOT excluded.last_fetched_at OR provider_resources.expires_at IS NOT excluded.expires_at OR provider_resources.validator_revision IS NOT excluded.validator_revision OR provider_resources.content_revision IS NOT excluded.content_revision OR provider_resources.last_attempt_at IS NOT excluded.last_attempt_at OR provider_resources.last_webhook_at IS NOT excluded.last_webhook_at",
+      key, fields.provider, fields.resource_kind, fields.scope_key, fields.season_year, fields.status,
+      fields.etag, fields.last_fetched_at, fields.expires_at, fields.validator_revision,
+      fields.content_revision, fields.last_attempt_at, fields.last_webhook_at, now);
       this.writeEventDomainRows(key, value, fields);
       this.writeTeamDomainRows(key, value, fields);
       return;
     }
     if (table === "provider_representations") {
-      const fields = identityFields(key, table, value) as Record<string, unknown>;
+      const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
+      const endpoint = typeof source.endpoint === "string" ? source.endpoint : key.slice("source:".length).replace(/:v\d+$/, "");
+      const endpointKey = "endpoint:" + endpoint;
+      const validatorRevision = typeof source.validatorRevision === "number" ? source.validatorRevision : 0;
+      const retrievedAt = typeof source.retrievedAt === "number" ? source.retrievedAt : now;
+      const etag = typeof source.etag === "string" ? source.etag : null;
+      const endpointFields = identityFields(endpointKey, "provider_resources", { endpoint, status: "available", etag, lastFetchedAt: retrievedAt, expiresAt: null, validatorRevision, revision: 0, lastAttemptAt: retrievedAt, lastWebhookAt: null }) as Record<string, unknown>;
+      sql.exec("INSERT OR IGNORE INTO provider_resources(storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at) VALUES (?, ?, ?, ?, ?, 'available', ?, ?, NULL, ?, 0, ?, NULL, ?)",
+        endpointKey, endpointFields.provider, endpointFields.resource_kind, endpointFields.scope_key, endpointFields.season_year, etag, retrievedAt, validatorRevision, retrievedAt, now);
+      const resource = sql.exec<{ resource_id: number }>("SELECT resource_id FROM provider_resources WHERE storage_key = ?", endpointKey).toArray()[0];
+      if (!resource) throw new Error("Provider representation has no resource head: " + endpointKey);
+      const representationId = resource.resource_id + "|v" + validatorRevision;
+      sql.exec("INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        representationId, key, resource.resource_id, validatorRevision, retrievedAt, etag, typeof source.payloadDigest === "string" ? source.payloadDigest : null, payload);
+      return;
+    }
+    const fields = identityFields(key, table, value) as Record<string, unknown>;
       const resourceId = canonicalResourceIdentity(key, table);
       const representationId = resourceId + "|v" + fields.validator_revision;
       sql.exec(`INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json)
@@ -849,8 +919,12 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       if (prefix) { where.push(`${keyColumn} >= ?`); bindings.push(prefix); if (upper) { where.push(`${keyColumn} < ?`); bindings.push(upper); } }
       if (options.startAfter) { where.push(`${keyColumn} > ?`); bindings.push(options.startAfter); }
       if (options.endBefore) { where.push(`${keyColumn} < ?`); bindings.push(options.endBefore); }
-      const rows = this.sqlStorage!.exec<SqlRecord>(`SELECT ${keyColumn} AS record_key, payload_json FROM ${table}${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY ${keyColumn} LIMIT ?`, ...bindings, Math.max(1, Math.min(1000, options.limit ?? 1000))).toArray();
-      for (const row of rows) result.set(row.record_key, JSON.parse(row.payload_json) as T);
+      const select = table === "provider_resources" ? keyColumn + " AS record_key" : keyColumn + " AS record_key, payload_json";
+      const rows = this.sqlStorage!.exec<SqlRecord>("SELECT " + select + " FROM " + table + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY " + keyColumn + " LIMIT ?", ...bindings, Math.max(1, Math.min(1000, options.limit ?? 1000))).toArray();
+      for (const row of rows) {
+        if (table === "provider_resources") { const value = this.sqlGet<T>(row.record_key); if (value !== undefined) result.set(row.record_key, value); }
+        else result.set(row.record_key, JSON.parse(row.payload_json) as T);
+      }
     }
     const sorted = [...result.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, Math.max(1, options.limit ?? 1000));
     return new Map(sorted);
