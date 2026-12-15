@@ -26,7 +26,7 @@ This document establishes the first iteration of FieldView's canonical domain mo
 | `FieldViewTeam` | Team identity and stable team information |
 | `FieldViewTeamSeason` | Season-scoped team information and season statistics |
 | `FieldViewEvent` | Event identity, schedule, location, and event information |
-| `FieldViewEventSnapshot` | Canonical event-scoped aggregate of event, teams, event-team associations, matches, playoff alliances, rankings, awards, and advancement points |
+| `FieldViewEventState` | Canonical event-scoped aggregate of event, teams, event-team associations, matches, playoff alliances, rankings, awards, and advancement points |
 | `FieldViewEventTeam` | A team's participation and event-specific status/statistics |
 | `FieldViewMatch` | Match information, predictions, team associations, playoff associations, analysis, and flags |
 | `FieldViewPlayoffAlliance` | Official playoff alliance identity, members, backup, and progression information |
@@ -268,6 +268,6 @@ Versioning applies to the FieldView domain model and its serialized representati
 4. Implement and test `normalizeFieldViewMatch` as a pure association boundary, retaining provider payloads and correlating Statbotics team values through TBA team_number.
 5. Implement and test `normalizeFieldViewEventTeam` for event-team status and event-level OPR/DPR/CCWM association by unchanged TBA team key.
 6. Verify that canonical domain objects serialize and round-trip without changing source values, explicit nulls, or absent fields; add fixture-driven tests.
-7. Compose FieldViewEventSnapshot from TBA event, team, status, OPR, match, prediction, and playoff-alliance resources. The pure domain normalizer and the first EventRuntime snapshot adapter are implemented; Statbotics enrichment, publication, and client consumers remain pending.
+7. Compose FieldViewEventState from the owning EventRuntime's retained provider resources and canonical analytics publication. EventRuntime acquisition, normalization, analytics publication, and canonical client consumption are implemented; ongoing changes belong to the versioned domain contract and its owning runtime.
 
 The fixture is a set of five independent provider-resource inputs, not a pre-merged `FieldViewMatch`. Complete provider responses and their versions remain the responsibility of the ingestion/cache layer. Defining a domain type or fixture alone does not authorize provider calculations, analytics changes, or client publication.
