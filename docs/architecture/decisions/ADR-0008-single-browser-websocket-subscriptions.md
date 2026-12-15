@@ -6,29 +6,29 @@
 
 ## Decision retained
 
-Each browser SharedWorker maintains one WebSocket connection to the shared Multiplexer Durable Object. The Multiplexer serves multiple browser clients and deduplicates logical subscriptions by topic and resource identity.
+Each browser SharedWorker maintains one WebSocket connection to the shared Multiplexer Durable Object for event-state updates. The Multiplexer serves multiple browser clients and deduplicates logical subscriptions by event identity.
 
-Pages and UI surfaces acquire/release logical subscriptions through the SharedWorker; they do not open their own event WebSockets. The Multiplexer tracks subscriptions per client and forwards only matching topics to interested clients. It owns connection and subscription coordination, not canonical data.
+Pages and UI surfaces acquire/release event-state subscriptions through the SharedWorker; they do not open their own event WebSockets. The Multiplexer tracks subscriptions per client and forwards only matching event-state updates. It owns connection and subscription coordination, not canonical data.
 
-EventRuntime owns event-state changes. The appropriate analytics owner publishes analytics changes. The public browser channel is read-only and accepts only validated subscription/keepalive operations. Internal runtime-to-Multiplexer registration and publication delivery are protected service operations.
+EventRuntime owns event-state changes. Analytics publications remain independently persisted and are read over HTTP; they do not subscribe to the Multiplexer because their update cadence does not justify realtime transport. The public browser channel is read-only and accepts only validated event-state subscription/keepalive operations. Internal runtime-to-Multiplexer registration and publication delivery are protected service operations.
 
 ## Current connection lifecycle
 
 1. The browser obtains the canonical HTTP snapshot.
 2. The SharedWorker opens or reuses the single public `/stream` connection.
-3. It registers its active logical subscriptions with Multiplexer.
-4. Runtime owners publish data-bearing updates for subscribed topics.
-5. Multiplexer forwards each update only to clients subscribed to the matching topic/resource.
+3. It registers its active event-state subscriptions with Multiplexer.
+4. EventRuntime publishes data-bearing updates for subscribed events.
+5. Multiplexer forwards each update only to clients subscribed to that event.
 6. The SharedWorker applies valid, ordered messages to its in-memory cache and distributes changes to its clients.
-7. On reconnect, the SharedWorker restores subscriptions only; it does not refetch snapshots or analytics.
+7. On reconnect, the SharedWorker restores event-state subscriptions only; it does not refetch snapshots.
 
 ## Payload and recovery contract
 
 ADR-0020 is authoritative:
 - Event state messages carry the changed EventState snapshot data.
 - Team-event messages carry the changed patch/data and its owning scope.
-- Analytics messages carry the committed analytics publication.
-- Messages include identity and ordering/revision metadata.
+- Analytics publications are read through the canonical HTTP endpoint and are not Multiplexer messages.
+- Stream messages include identity and ordering/revision metadata.
 - Revision-only invalidations are invalid.
 - Notifications, acknowledgements, gaps, disconnects, and reconnects never trigger HTTP refetches.
 - The SharedWorker cache is memory-only; normalized snapshots are not persisted in IndexedDB.
