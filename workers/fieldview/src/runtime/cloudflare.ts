@@ -24,6 +24,8 @@ export interface DurableObjectTransactionLike {
 
 export interface DurableObjectStorageLike extends DurableObjectTransactionLike {
   transaction<T>(callback: (transaction: DurableObjectTransactionLike) => Promise<T>): Promise<T>;
+  /** Synchronous transaction support for SQLite-backed Durable Objects. */
+  transactionSync?<T>(callback: () => T): T;
   /** Present only for classes declared in Wrangler's new_sqlite_classes migration. */
   sql?: DurableObjectSqlLike;
 }
