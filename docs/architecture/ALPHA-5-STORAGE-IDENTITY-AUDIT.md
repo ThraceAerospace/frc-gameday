@@ -26,6 +26,8 @@ Provider identity is inferred from route names such as `matches`, `team_year`, `
 
 The next design should use explicit provider + operation/resource identity supplied by typed provider adapters, with canonical scope dimensions (event, team, season) represented independently of URL serialization. URLs may remain diagnostic/request metadata, not the primary relational identity.
 
+The Statbotics collection client previously exposed a handwritten filter subset that lagged the generated OpenAPI query contracts. Alpha 5 now derives separate `/matches` and `/team_events` filter types from their generated operation parameter schemas, excluding only transport pagination fields. This keeps the client surface aligned with the committed provider specification as additional valid filters are added.
+
 ### 4. Generic records and typed runtime schemas are not yet one coherent persistence model
 
 The store currently writes generic records into `runtime_metadata`, `provider_resources`, `provider_representations`, and `analytics_records`, while EventRuntime and TeamRuntime also define dedicated typed tables. Alpha 5 needs an explicit mapping between the generic storage contract and those typed domain tables. Avoid adding parallel representations or indexes until read/write ownership, migration compatibility, and transaction boundaries are documented.
