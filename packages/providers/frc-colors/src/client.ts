@@ -29,8 +29,8 @@ export class FRCColorsApiClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly logger: NonNullable<FRCColorsApiClientOptions["logger"]>;
-  constructor(options: FRCColorsApiClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? "https://api.frc-colors.com/v1").replace(/\/+$/, "");
+  constructor(options: FRCColorsApiClientOptions) {
+    this.baseUrl = requireProviderBaseUrl(options.baseUrl);
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.logger = options.logger ?? ((entry) => {
       const write = entry.result === "network-error" || entry.result === "http-error" ? console.warn : console.info;
