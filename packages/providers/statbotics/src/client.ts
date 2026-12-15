@@ -4,7 +4,7 @@ export interface StatboticsApiClientOptions {
   fetch?: typeof globalThis.fetch;
 }
 
-function requireProviderBaseUrl(value: string, variable: string): string {
+function requireProviderBaseUrl(value: string): string {
   const candidate = typeof value === "string" ? value.trim() : "";
   if (!candidate) throw new Error(`Statbotics provider configuration error: STATBOTICS_API_BASE_URL is required`);
   let parsed: URL;
