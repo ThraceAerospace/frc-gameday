@@ -1,6 +1,6 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 SQL implementation deployed; registered EventRuntime/TeamRuntime migration completed; four-class legacy-state and read/write verification remain open
+**Status:** Alpha 4 compatibility SQL migration is deployed; schema-v4 typed domain-row refinement is in progress and is not yet production-deployed
 **Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
 **Scope:** EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime Durable Object databases
 
@@ -75,9 +75,11 @@ Keep validator_revision distinct from content_revision: a new provider validator
 
 ### Normalized state and projections
 
-The current implementation stores the runtime-owned endpoint state payload in `provider_resources.payload_json`, with queryable provider/scope/season/status/revision columns alongside it. Exact immutable provider responses live separately in `provider_representations`. Existing normalization code assembles `FieldViewEventState` and `FieldViewTeamState` at read time. Neither snapshot is stored in SQLite.
+The initial compatibility migration still stores runtime-owned endpoint state in `provider_resources.payload_json`, while immutable provider representations are held separately. That adapter is transitional; it is not the target persistence model.
 
-This first migration preserves the established endpoint-state contract and keeps provider payload history distinct from locally reconciled endpoint state. Typed per-entity tables for matches, alliances, team metrics, and team metadata remain a follow-up schema refinement; adding them requires a projection-equivalence and write-budget review. EventRuntime and TeamRuntime continue to own separate scopes, and TeamRuntime does not copy EventRuntime-owned canonical event objects.
+Schema v4 begins the typed-domain cutover. EventRuntime now writes event metadata, event matches, alliance scores and team participation, score-breakdown metrics, videos, event rosters, Statbotics match rows, and per-team pre/post-match EPA into relational tables. TeamRuntime writes global team metadata, season-event membership, and event-match references into its own relational tables. The raw provider response remains an immutable archival representation; normalized domain rows no longer carry duplicate `record_json` copies. These rows are revisioned and immutable, so repeated 304s or repeated writes of the same content revision do not rewrite them.
+
+The current work is an expand/contract transition: endpoint-state reads still use the compatibility adapter while the typed write model is validated. The remaining cutover must move reads to named SQL projections, preserve webhook reconciliation and provider-validator semantics, then remove the endpoint-state JSON payload and temporary endpoint-key bridge. EventRuntime and TeamRuntime continue to own separate scopes, and TeamRuntime stores references to event matches rather than copying EventRuntime-owned canonical event objects.
 
 ### Analytics and provenance
 
