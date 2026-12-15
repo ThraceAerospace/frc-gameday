@@ -67,3 +67,12 @@ test("propagates network failures without converting them into empty data", asyn
 
   await assert.rejects(client.request("/match/2026test_qm1"), (error) => error === failure);
 });
+
+test("requires an explicit valid base URL and never calls fetch on configuration failure", () => {
+  let called = false;
+  const fetch = async () => { called = true; return new Response(); };
+  assert.throws(() => new StatboticsApiClient({ fetch }), /STATBOTICS_API_BASE_URL is required/);
+  assert.throws(() => new StatboticsApiClient({ baseUrl: "not a URL", fetch }), /valid absolute URL/);
+  assert.throws(() => new StatboticsApiClient({ baseUrl: "file:///tmp", fetch }), /http or https/);
+  assert.equal(called, false);
+});
