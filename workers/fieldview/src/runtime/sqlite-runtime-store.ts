@@ -139,8 +139,21 @@ export function canonicalResourceIdentity(key: string, table: RuntimeTable): str
   } else if (isStatbotics && route === "match" && parts[1]) {
     scopeKind = "event"; scopeKey = parts[1].split("_")[0] ?? "unknown"; season = scopeKey.slice(0, 4); resourceKind = "match";
   }
+  const representedScopeFilters = new Set(["limit", "offset"]);
+  // Omit scope parameters only when this identity actually encodes them.
+  // A standalone year filter (for example /matches?year=2026) is content-
+  // affecting and must not collapse into the unfiltered collection identity.
+  if (isStatbotics && query.has("event") && scopeKind === "event") {
+    representedScopeFilters.add("event");
+  }
+  if (isStatbotics && query.has("team") && (scopeKind === "team" || scopeKind === "event")) {
+    representedScopeFilters.add("team");
+  }
+  if (isStatbotics && query.has("year") && (scopeKind === "team" || scopeKind === "event")) {
+    representedScopeFilters.add("year");
+  }
   const identityFilters = [...query.entries()]
-    .filter(([key]) => !["event", "team", "year", "limit", "offset"].includes(key))
+    .filter(([key]) => !representedScopeFilters.has(key))
     .sort(([leftKey, leftValue], [rightKey, rightValue]) =>
       leftKey.localeCompare(rightKey) || leftValue.localeCompare(rightValue))
     .map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value))
