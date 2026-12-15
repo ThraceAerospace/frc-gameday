@@ -198,6 +198,8 @@ test("TeamRuntime writes typed team metadata, season events and event-match refe
     [{ event_key: "2026rikin", event_order: 0 }, { event_key: "2026cmptx", event_order: 1 }],
   );
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM team_event_matches").get().count, 2);
+  const persistedTeamMatches = await store.get("endpoint:/team/frc123/event/2026rikin/matches");
+  assert.deepEqual(persistedTeamMatches.data.map((item) => item.key), ["2026rikin_qm1", "2026rikin_qm2"]);
 
   const eventColumns = database.prepare("PRAGMA table_info(team_season_events)").all().map((row) => row.name);
   const metadataColumns = database.prepare("PRAGMA table_info(team_season_metadata)").all().map((row) => row.name);
