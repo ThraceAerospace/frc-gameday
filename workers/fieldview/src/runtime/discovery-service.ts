@@ -17,7 +17,7 @@ export class DiscoveryService {
   constructor(db: D1DatabaseLike | D1RecordStorage, env?: RuntimeEnvironment) {
     this.storage = "prepare" in db ? new D1RecordStore(db) : db;
     this.api = env?.TBA_API_KEY
-      ? new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) })
+      ? new TBAApiClient({ apiKey: env.TBA_API_KEY, baseUrl: env.TBA_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) })
       : null;
   }
 
