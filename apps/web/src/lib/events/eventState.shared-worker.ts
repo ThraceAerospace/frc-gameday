@@ -5,12 +5,16 @@ import { workerEventWebSocket } from "./workerRealtime";
 type ClientMessage =
   | { type: "subscribeCanonical"; eventKey: string }
   | { type: "unsubscribeCanonical"; eventKey: string }
+  | { type: "subscribeCanonicalAnalytics"; eventKey: string }
+  | { type: "unsubscribeCanonicalAnalytics"; eventKey: string }
   | { type: "refreshCanonical"; eventKey: string }
+  | { type: "refreshCanonicalAnalytics"; eventKey: string }
   | { type: "close" }
   | { type: "ping"; nonce: number };
 
 type EventRecord = {
   canonicalClients: Map<MessagePort, () => void>;
+  analyticsClients: Map<MessagePort, () => void>;
 };
 
 const events = new Map<string, EventRecord>();
@@ -37,7 +41,7 @@ function ensureWatchdog() {
 function recordFor(eventKey: string): EventRecord {
   let record = events.get(eventKey);
   if (!record) {
-    record = { canonicalClients: new Map() };
+    record = { canonicalClients: new Map(), analyticsClients: new Map() };
     events.set(eventKey, record);
   }
   return record;
@@ -88,8 +92,28 @@ function unsubscribeCanonical(port: MessagePort, eventKey: string) {
     record.canonicalClients.delete(port);
     unsubscribe();
   }
-  if (record && record.canonicalClients.size === 0) events.delete(eventKey);
+  if (record && record.canonicalClients.size === 0 && record.analyticsClients.size === 0) events.delete(eventKey);
   if (subscribed.size === 0) portCanonicalSubscriptions.delete(port);
+}
+
+function subscribeCanonicalAnalytics(port: MessagePort, eventKey: string) {
+  if (!eventKey) return;
+  const record = recordFor(eventKey);
+  if (record.analyticsClients.has(port)) return;
+  const unsubscribe = workerEventWebSocket.subscribeCanonicalAnalytics(eventKey, (value) => {
+    try { port.postMessage({ type: "canonical-analytics", eventKey, value }); } catch { /* closing port */ }
+  });
+  record.analyticsClients.set(port, unsubscribe);
+}
+
+function unsubscribeCanonicalAnalytics(port: MessagePort, eventKey: string) {
+  const record = events.get(eventKey);
+  const unsubscribe = record?.analyticsClients.get(port);
+  if (record && unsubscribe) {
+    record.analyticsClients.delete(port);
+    unsubscribe();
+  }
+  if (record && record.canonicalClients.size === 0 && record.analyticsClients.size === 0) events.delete(eventKey);
 }
 
 function closePort(port: MessagePort) {
@@ -99,6 +123,9 @@ function closePort(port: MessagePort) {
   portStatusUnsubscribers.delete(port);
   workerEventWebSocket.release();
   for (const eventKey of [...(portCanonicalSubscriptions.get(port) ?? [])]) unsubscribeCanonical(port, eventKey);
+  for (const [eventKey, record] of events) {
+    if (record.analyticsClients.has(port)) unsubscribeCanonicalAnalytics(port, eventKey);
+  }
   portCanonicalSubscriptions.delete(port);
   port.close();
   if (portLastSeen.size === 0 && watchdogTimer !== null) {
@@ -113,7 +140,10 @@ function handleMessage(port: MessagePort, message: ClientMessage) {
   switch (message.type) {
     case "subscribeCanonical": subscribeCanonical(port, message.eventKey); break;
     case "unsubscribeCanonical": unsubscribeCanonical(port, message.eventKey); break;
+    case "subscribeCanonicalAnalytics": subscribeCanonicalAnalytics(port, message.eventKey); break;
+    case "unsubscribeCanonicalAnalytics": unsubscribeCanonicalAnalytics(port, message.eventKey); break;
     case "refreshCanonical": workerEventWebSocket.refreshCanonicalSnapshot(message.eventKey); break;
+    case "refreshCanonicalAnalytics": workerEventWebSocket.refreshCanonicalAnalytics(message.eventKey); break;
     case "ping": port.postMessage({ type: "pong", nonce: message.nonce }); break;
     case "close": closePort(port); break;
   }
