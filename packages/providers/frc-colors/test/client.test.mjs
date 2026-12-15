@@ -34,7 +34,7 @@ test("returns the native provider response without parsing or changing it", asyn
 });
 
 test("rejects absolute and protocol-relative endpoint paths", () => {
-  const client = new FRCColorsApiClient({ fetch: async () => new Response() });
+  const client = new FRCColorsApiClient({ baseUrl: "https://colors.example.test/v1", fetch: async () => new Response() });
   assert.throws(() => client.request("https://example.test/event/2026test"), /provider-relative/);
   assert.throws(() => client.request("//example.test/event/2026test"), /provider-relative/);
 });
@@ -44,7 +44,7 @@ test("returns non-success provider responses unchanged", async () => {
     status: 502,
     headers: { "Retry-After": "15" },
   });
-  const client = new FRCColorsApiClient({ fetch: async () => response });
+  const client = new FRCColorsApiClient({ baseUrl: "https://colors.example.test/v1", fetch: async () => response });
 
   const result = await client.request(FRC_COLORS_ENDPOINTS.event("2026test"));
 
