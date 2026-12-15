@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const url = process.env.STATBOTICS_OPENAPI_URL?.trim() || "https://api.statbotics.io/openapi.json";
+const url = process.env.STATBOTICS_OPENAPI_URL?.trim() || "https://api-statbotics.popcornpenguins.com/openapi.json";
 const output = "packages/providers/statbotics/src/generated.ts";
 
 async function generatedOutputContainsFieldViewSchemas(path) {
