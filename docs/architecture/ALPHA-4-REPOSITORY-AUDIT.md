@@ -2,7 +2,7 @@
 
 **Branch:** alpha-4  
 **Audit scope:** Issue #41  
-**Inventory snapshot:** 352 tracked files, including 78 test files (recounted 2026-12-15)
+**Inventory snapshot:** 353 tracked files, including 79 test files (recounted 2026-12-15)
 
 ## Repository inventory
 
@@ -11,7 +11,7 @@ The tracked tree was grouped by ownership to make orphaned files and misplaced r
 | Area | Files | Disposition |
 | --- | ---: | --- |
 | apps/web | 116 | Retained: Next.js presentation, server-side runtime access, and UI tests |
-| workers/fieldview | 94 | Retained: Cloudflare runtime, jobs/workflows, and runtime/job contract tests |
+| workers/fieldview | 95 | Retained: Cloudflare runtime, jobs/workflows, and runtime/job contract tests |
 | packages/domain | 33 | Retained: provider-independent normalized contracts and domain tests |
 | packages/analytics | 29 | Retained: pure calculations, versioned definitions, audit metadata, and math tests |
 | docs/architecture | 31 | Retained: current architecture decisions, operational contracts, and migration plans |
@@ -23,7 +23,7 @@ There are three provider generated declaration files: TBA, Statbotics, and FRC C
 
 The empty .vscode/settings.json was removed. CLAUDE.md was retained because it delegates to AGENTS.md rather than duplicating instructions. No generated source, lockfile, workflow, or app subtree was removed merely to reduce the file count.
 
-This is a complete path-level inventory of the 352-file tracked tree, including 78 test files. The comprehensive human file-by-file semantic review has not begun; this inventory and the targeted architecture, provider, analytics, test-branch, and persistence audits are not a substitute for that review. The remaining broad UI lint debt is recorded rather than hidden.
+This is a complete path-level inventory of the 353-file tracked tree, including 79 test files. The comprehensive human file-by-file semantic review has not begun; this inventory and the targeted architecture, provider, analytics, test-branch, and persistence audits are not a substitute for that review. The remaining broad UI lint debt is recorded rather than hidden.
 
 ## Provider ownership review
 
