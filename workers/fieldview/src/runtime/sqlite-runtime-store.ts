@@ -121,7 +121,7 @@ export function canonicalResourceIdentity(key: string, table: RuntimeTable): str
     resourceKind = parts.slice(2).join("/") || "event";
   } else if (route === "team" && parts[1]) {
     scopeKind = "team"; scopeKey = parts[1].toLowerCase();
-    season = parts.find((part) => /^\d{4}$/.test(part)) ?? "none";
+    season = parts.slice(2).find((part) => /^\d{4}$/.test(part)) ?? "none";
     resourceKind = parts.length === 1 ? "team-profile" : parts.slice(2).filter((part) => !/^\d{4}$/.test(part)).join("/") || "team-resource";
   } else if (isStatbotics && query.get("event")) {
     scopeKind = "event"; scopeKey = query.get("event")!; season = query.get("year") ?? scopeKey.slice(0, 4);
@@ -184,7 +184,10 @@ function identityFields(key: string, table: RuntimeTable, value: unknown) {
         : query.get("event") ? query.get("event")
           : query.get("team") ? "frc" + query.get("team")
             : first === "team_year" || first === "team_event" ? "frc" + parts[1] : null;
-    const scopeYear = query.get("year") ?? parts.find((part) => /^\d{4}$/.test(part)) ?? season;
+    const pathSeasonSegments = first === "team" || first === "team_year" || first === "team_event"
+      ? parts.slice(2)
+      : parts;
+    const scopeYear = query.get("year") ?? pathSeasonSegments.find((part) => /^\d{4}$/.test(part)) ?? season;
     return {
       provider: isStatbotics ? "statbotics" : isColorsTeam ? "frc-colors" : "tba",
       resource_kind: isStatbotics ? first : isColorsTeam ? "team-colors" : parts.slice(2).join("/") || first,
