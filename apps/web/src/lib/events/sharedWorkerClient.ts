@@ -1,12 +1,14 @@
 "use client";
 
-import type { CanonicalEventSnapshotData } from "./workerRealtime";
+import type { CanonicalEventSnapshotData, CanonicalAnalyticsPublication } from "./workerRealtime";
 
 type SnapshotListener = () => void;
 type EventWebSocketStatus = "connecting" | "connected" | "disconnected";
 
 const canonicalSnapshots = new Map<string, { version: number; snapshot: CanonicalEventSnapshotData }>();
 const canonicalListeners = new Map<string, Set<SnapshotListener>>();
+const canonicalAnalytics = new Map<string, CanonicalAnalyticsPublication>();
+const canonicalAnalyticsListeners = new Map<string, Set<SnapshotListener>>();
 const runtimeStatusListeners = new Set<SnapshotListener>();
 let canonicalRuntimeStatus: EventWebSocketStatus = "disconnected";
 let port: MessagePort | null = null;
@@ -20,6 +22,7 @@ function handleWorkerMessage(event: MessageEvent) {
     type?: string;
     eventKey?: string;
     snapshot?: CanonicalEventSnapshotData;
+    value?: CanonicalAnalyticsPublication;
     version?: number;
     status?: EventWebSocketStatus;
   };
@@ -41,6 +44,13 @@ function handleWorkerMessage(event: MessageEvent) {
       for (const listener of canonicalListeners.get(message.eventKey) ?? []) listener();
     }
     return;
+  }
+  if (message.type === "canonical-analytics" && message.eventKey && message.value) {
+    const previous = canonicalAnalytics.get(message.eventKey);
+    if (!previous || message.value.revision >= previous.revision) {
+      canonicalAnalytics.set(message.eventKey, message.value);
+      for (const listener of canonicalAnalyticsListeners.get(message.eventKey) ?? []) listener();
+    }
   }
 }
 
@@ -77,6 +87,9 @@ function connect() {
   for (const [eventKey, listeners] of canonicalListeners) {
     if (listeners.size > 0) nextPort.postMessage({ type: "subscribeCanonical", eventKey });
   }
+  for (const [eventKey, listeners] of canonicalAnalyticsListeners) {
+    if (listeners.size > 0) nextPort.postMessage({ type: "subscribeCanonicalAnalytics", eventKey });
+  }
 }
 
 function recover(expectedPort?: MessagePort) {
@@ -87,7 +100,8 @@ function recover(expectedPort?: MessagePort) {
   heartbeatTimer = null;
   try { oldPort?.postMessage({ type: "close" }); } catch { /* Worker may have terminated. */ }
   oldPort?.close();
-  if (canonicalListeners.size > 0 || runtimeStatusListeners.size > 0 || liveRuntimeRefs > 0) connect();
+  if (canonicalListeners.size > 0 || canonicalAnalyticsListeners.size > 0 ||
+      runtimeStatusListeners.size > 0 || liveRuntimeRefs > 0) connect();
 }
 
 function post(message: unknown) {
@@ -131,6 +145,37 @@ export function subscribeCanonicalEventSnapshot(
   };
 }
 
+export function getCanonicalEventAnalytics(eventKey: string): CanonicalAnalyticsPublication | undefined {
+  return canonicalAnalytics.get(eventKey);
+}
+
+export function refreshCanonicalEventAnalytics(eventKey: string): void {
+  if (eventKey) post({ type: "refreshCanonicalAnalytics", eventKey });
+}
+
+export function subscribeCanonicalEventAnalytics(eventKey: string, listener: SnapshotListener): () => void {
+  if (!eventKey) return () => {};
+  let listeners = canonicalAnalyticsListeners.get(eventKey);
+  const first = !listeners || listeners.size === 0;
+  if (!listeners) { listeners = new Set(); canonicalAnalyticsListeners.set(eventKey, listeners); }
+  listeners.add(listener);
+  const existingPort = port;
+  connect();
+  if (first && existingPort && port === existingPort) post({ type: "subscribeCanonicalAnalytics", eventKey });
+  listener();
+  return () => {
+    const current = canonicalAnalyticsListeners.get(eventKey);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      canonicalAnalyticsListeners.delete(eventKey);
+      canonicalAnalytics.delete(eventKey);
+      post({ type: "unsubscribeCanonicalAnalytics", eventKey });
+    }
+    closePortIfIdle();
+  };
+}
+
 export function getCanonicalRuntimeStatus(): EventWebSocketStatus {
   return canonicalRuntimeStatus;
 }
@@ -155,7 +200,8 @@ export function registerSharedLiveRuntime(): () => void {
 }
 
 function closePortIfIdle() {
-  if (canonicalListeners.size || runtimeStatusListeners.size || liveRuntimeRefs || !port) return;
+  if (canonicalListeners.size || canonicalAnalyticsListeners.size ||
+      runtimeStatusListeners.size || liveRuntimeRefs || !port) return;
   port.postMessage({ type: "close" });
   if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
   heartbeatTimer = null;
