@@ -34,7 +34,7 @@ test("TBA named operations enforce canonical team keys", async () => {
 
 test("TBA logs and rethrows network errors", async () => {
   const failure = new TypeError("connection reset"), logs = [];
-  const client = new TBAApiClient({ apiKey: "key", fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
+  const client = new TBAApiClient({ apiKey: "key", baseUrl: "https://tba.example.test/api/v3", fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
   await assert.rejects(client.getStatus(), (error) => error === failure);
   assert.equal(logs[0].result, "network-error");
   assert.equal(logs[0].status, null);
