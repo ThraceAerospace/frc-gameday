@@ -261,6 +261,32 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     });
   }
 
+  private backfillEventDomainProjections(): void {
+    if (this.schemaKind !== "event" || !this.sqlStorage) return;
+    const rows = this.sqlStorage.exec<ProviderResourceSqlRow>(
+      "SELECT resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at FROM provider_resources WHERE provider = 'tba' AND resource_kind IN ('teams/statuses', 'oprs', 'alliances', 'rankings', 'awards', 'district_points', 'advancement_points', 'media', 'event', 'matches', 'teams')",
+    ).toArray();
+    for (const row of rows) {
+      const providerData = this.providerDataForResource(row);
+      if (providerData === null || providerData === undefined) continue;
+      const state = {
+        endpoint: row.storage_key.slice("endpoint:".length),
+        providerData,
+        data: providerData,
+        etag: row.etag,
+        lastFetchedAt: row.last_fetched_at,
+        validatorRevision: row.validator_revision,
+        revision: row.content_revision,
+      };
+      this.writeEventDomainRows(row.storage_key, state, {
+        provider: row.provider,
+        resource_kind: row.resource_kind,
+        scope_key: row.scope_key,
+        season_year: row.season_year,
+      });
+    }
+  }
+
   initialize(): void {
     if (!this.sqlStorage) return;
     this.sqlStorage.exec("PRAGMA foreign_keys = ON");
@@ -303,6 +329,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       }
     }
     if (version < 6) this.migrateProviderResourceIds();
+    if (version < 7) this.backfillEventDomainProjections();
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
     );
