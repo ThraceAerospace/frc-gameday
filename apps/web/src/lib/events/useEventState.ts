@@ -5,6 +5,8 @@ import type { CanonicalEventSnapshotData, EventWebSocketStatus } from "./workerR
 import {
   getCanonicalEventSnapshot,
   subscribeCanonicalEventSnapshot,
+  getCanonicalEventAnalytics,
+  subscribeCanonicalEventAnalytics,
   getCanonicalRuntimeStatus,
   subscribeCanonicalRuntimeStatus,
 } from "./sharedWorkerClient";
@@ -22,6 +24,21 @@ export function useCanonicalEventSnapshot(eventKey: string): {
   );
   const getSnapshot = useCallback(
     () => eventKey ? getCanonicalEventSnapshot(eventKey) : undefined,
+    [eventKey],
+  );
+  return useSyncExternalStore(subscribe, getSnapshot, () => undefined);
+}
+
+/** Subscribe to durable EventRuntime analytics publications. */
+export function useCanonicalEventAnalytics(eventKey: string) {
+  const subscribe = useCallback(
+    (listener: () => void) => eventKey
+      ? subscribeCanonicalEventAnalytics(eventKey, listener)
+      : () => {},
+    [eventKey],
+  );
+  const getSnapshot = useCallback(
+    () => eventKey ? getCanonicalEventAnalytics(eventKey) : undefined,
     [eventKey],
   );
   return useSyncExternalStore(subscribe, getSnapshot, () => undefined);
