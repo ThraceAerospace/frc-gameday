@@ -1,4 +1,4 @@
-import type { TBAWebcast } from "@/lib/tba/types";
+import type { TBAWebcast } from "@fieldview/provider-tba/types";
 
 export type BuiltStream = { type: "twitch" | "youtube"; channel: string; url: string; date?: string | null; meta: { title?: string | null } | null };
 
