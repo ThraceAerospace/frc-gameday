@@ -56,7 +56,7 @@ test("returns non-success provider responses unchanged", async () => {
 
 test("preserves malformed provider payloads for the application boundary to handle", async () => {
   const response = new Response("{not-json", { status: 200 });
-  const client = new FRCColorsApiClient({ fetch: async () => response });
+  const client = new FRCColorsApiClient({ baseUrl: "https://colors.example.test/v1", fetch: async () => response });
 
   const result = await client.request(FRC_COLORS_ENDPOINTS.event("2026test"));
 
@@ -66,7 +66,7 @@ test("preserves malformed provider payloads for the application boundary to hand
 
 test("propagates network failures without fabricating an empty color result", async () => {
   const failure = new TypeError("upstream connection failed");
-  const client = new FRCColorsApiClient({ fetch: async () => { throw failure; } });
+  const client = new FRCColorsApiClient({ baseUrl: "https://colors.example.test/v1", fetch: async () => { throw failure; } });
 
   await assert.rejects(
     client.request(FRC_COLORS_ENDPOINTS.event("2026test")),
