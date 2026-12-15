@@ -25,7 +25,7 @@ function requireProviderBaseUrl(value: string): string {
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("Statbotics provider configuration error: STATBOTICS_API_BASE_URL must use http or https");
   if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error("Statbotics provider configuration error: STATBOTICS_API_BASE_URL must not contain credentials, query, or fragment");
-  return candidate.replace(/\\/+$/, "");
+  return candidate.replace(/\/+$/, "");
 }
 function segment(value: string): string {
   if (!value.length || value.trim() !== value) throw new Error("Statbotics path parameters must be non-empty and have no surrounding whitespace");
