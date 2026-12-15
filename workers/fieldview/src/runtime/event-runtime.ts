@@ -1396,8 +1396,7 @@ export class EventRuntime extends DurableObjectBase {
     const pageSize = 1_000;
     const records: unknown[] = [];
     const recordsByKey = new Map<string, string>();
-    const pageFingerprints = new Set<string>();
-    const cacheAges: number[] = [];
+    let minimumCacheAge: number | null = null;
     let everyPageHasCacheAge = true;
     let offset = 0;
 
@@ -1427,16 +1426,11 @@ export class EventRuntime extends DurableObjectBase {
         throw new Error(`Invalid Statbotics matches page at offset ${offset}: expected an array`);
       }
 
-      const fingerprint = JSON.stringify(page);
-      if (page.length === pageSize && pageFingerprints.has(fingerprint)) {
-        throw new Error(`Repeated full Statbotics matches page at offset ${offset}; refusing an endless pagination loop`);
-      }
-      pageFingerprints.add(fingerprint);
-
       const cacheAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
       if (cacheAge === null) everyPageHasCacheAge = false;
-      else cacheAges.push(cacheAge);
+      else minimumCacheAge = minimumCacheAge === null ? cacheAge : Math.min(minimumCacheAge, cacheAge);
 
+      let newRecordsOnPage = 0;
       for (const record of page) {
         if (!isRecord(record) || typeof record.key !== "string" || !record.key) {
           throw new Error(`Invalid Statbotics match record at offset ${offset}: missing match key`);
@@ -1451,16 +1445,21 @@ export class EventRuntime extends DurableObjectBase {
         }
         recordsByKey.set(record.key, serialized);
         records.push(record);
+        newRecordsOnPage += 1;
       }
 
       if (page.length < pageSize) {
         const headers = new Headers();
-        if (everyPageHasCacheAge && cacheAges.length > 0) {
-          headers.set("Cache-Control", `max-age=${Math.min(...cacheAges)}`);
+        if (everyPageHasCacheAge && minimumCacheAge !== null) {
+          headers.set("Cache-Control", `max-age=${minimumCacheAge}`);
         }
         // This synthetic response represents the entire collection. It has no
         // provider ETag because no single page validator covers the aggregate.
         return Response.json(records, { headers });
+      }
+
+      if (newRecordsOnPage === 0) {
+        throw new Error(`Statbotics matches pagination made no progress at offset ${offset}; refusing an endless pagination loop`);
       }
 
       const nextOffset = offset + pageSize;
