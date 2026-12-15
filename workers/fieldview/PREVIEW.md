@@ -1,10 +1,10 @@
 # Cloudflare Worker Preview
 
-The `fieldview-architecture-migration` Preview is isolated from the Production `runtime` Worker.
+The branch Preview (for example, `alpha-4`) is isolated from the Production `runtime` Worker.
 
 ## Resources
 
-- Worker Preview: `https://fieldview-architecture-migration-runtime.frc-fieldview.workers.dev`
+- Worker Preview: `https://<branch-name>-runtime.frc-fieldview.workers.dev`
 - D1: `fieldview-d1-test` (separate database; `0001_initial.sql` is applied)
 - KV: `fieldview-kv-test` (separate namespace)
 - Durable Objects: Cloudflare provisions Preview-specific namespaces for the Preview deployment.
@@ -36,7 +36,7 @@ This is build-time configuration, so every Vercel deployment gets the runtime or
 
 ## Deploy this branch Preview
 
-From the repository root, after checking out `fieldview-architecture-migration`:
+From the repository root, after checking out the branch you intend to preview:
 
 ```sh
 npm run preview:worker

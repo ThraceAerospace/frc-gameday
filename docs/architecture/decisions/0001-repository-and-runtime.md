@@ -8,7 +8,7 @@
 
 FieldView is a FIRST Robotics Competition data application. Its repository separates the Next.js frontend, Cloudflare runtime, canonical FieldView domain, client contracts, provider adapters, and analytics so each can evolve without coupling the frontend to provider schemas or infrastructure details.
 
-The migration branch is an owner-approved retire-first rebuild of the backend architecture. No resources from this branch have been deployed and there is no production data or legacy queue state to preserve. Compatibility layers for retired backend systems are not required.
+The migration branch described when this ADR was accepted was an owner-approved retire-first rebuild of the backend architecture. At that time, no resources from that branch had been deployed and there was no branch-owned production data or legacy queue state to preserve. This is historical context, not a statement about the current Alpha 4 deployment; the environment-neutral `runtime` Worker is now deployed in Production. Compatibility layers for retired backend systems are not required.
 
 ## Decisions
 
