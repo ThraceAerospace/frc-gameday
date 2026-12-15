@@ -141,3 +141,42 @@ test("conflicting duplicate Statbotics match keys reject the aggregate", async (
   assert.equal(state.status, "failed");
   assert.equal(state.providerData, null);
 });
+
+test("an exactly full Statbotics page requires an empty terminal page", async () => {
+  const storage = new MemoryStorage();
+  const offsets = [];
+  const fullPage = Array.from({ length: 1000 }, (_, index) => ({
+    key: `${eventKey}_full${index}`,
+  }));
+  const fetcher = async (input) => {
+    const url = new URL(String(input));
+    const offset = Number(url.searchParams.get("offset"));
+    offsets.push(offset);
+    return Response.json(offset === 0 ? fullPage : []);
+  };
+
+  const response = await refresh(createRuntime(storage, fetcher));
+  assert.equal(response.status, 200);
+  assert.deepEqual(offsets, [0, 1000]);
+  const state = await storage.get("endpoint:" + endpoint);
+  assert.equal(state.providerData.length, 1000);
+});
+
+test("an unchanged complete Statbotics aggregate does not advance its content revision", async () => {
+  const storage = new MemoryStorage();
+  const records = [
+    { key: `${eventKey}_qm1`, pred: { red_score: 100 } },
+    { key: `${eventKey}_qm2`, pred: { red_score: 101 } },
+  ];
+  const fetcher = async () => Response.json(records);
+  const runtime = createRuntime(storage, fetcher);
+
+  assert.equal((await refresh(runtime)).status, 200);
+  const first = await storage.get("endpoint:" + endpoint);
+  assert.equal((await refresh(runtime)).status, 200);
+  const second = await storage.get("endpoint:" + endpoint);
+
+  assert.deepEqual(second.providerData, records);
+  assert.equal(second.revision, first.revision);
+  assert.equal(second.validatorRevision, first.validatorRevision + 1);
+});
