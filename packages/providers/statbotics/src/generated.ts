@@ -418,7 +418,7 @@ export interface operations {
                 country?: string | null;
                 /** @description Capitalized two-letter state code, e.g. `NC`. */
                 state?: string | null;
-                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`] */
+                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`], or `norcal` / `socal` for a half of the California district (2026 on). */
                 district?: string | null;
                 /** @description Whether the team has played in the last year. */
                 active?: boolean | null;
@@ -504,7 +504,7 @@ export interface operations {
                 country?: string | null;
                 /** @description Capitalized two-letter state code, e.g. `NC`. */
                 state?: string | null;
-                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`] */
+                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`], or `norcal` / `socal` for a half of the California district (2026 on). */
                 district?: string | null;
                 /** @description How to sort the returned values. Any column in the table is valid. */
                 metric?: string | null;
@@ -585,9 +585,9 @@ export interface operations {
                 country?: string | null;
                 /** @description Capitalized two-letter state code, e.g. `NC`. */
                 state?: string | null;
-                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`] */
+                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`], or `norcal` / `socal` for a half of the California district (2026 on). */
                 district?: string | null;
-                /** @description One of [`regional`, `district`, `district_cmp`, `champs_div`, or `einstein`]. */
+                /** @description One of [`regional`, `district`, `district_cmp`, `champs_div`, `einstein`, or `offseason`]. */
                 type?: string | null;
                 /** @description Week of the competition season. 8 is CMP */
                 week?: number | null;
@@ -675,9 +675,9 @@ export interface operations {
                 country?: string | null;
                 /** @description Capitalized two-letter state code, e.g. `NC`. */
                 state?: string | null;
-                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`] */
+                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`], or `norcal` / `socal` for a half of the California district (2026 on). */
                 district?: string | null;
-                /** @description One of [`regional`, `district`, `district_cmp`, `champs_div`, or `einstein`]. */
+                /** @description One of [`regional`, `district`, `district_cmp`, `champs_div`, `einstein`, or `offseason`]. */
                 type?: string | null;
                 /** @description Week of the competition season. 8 is CMP */
                 week?: number | null;
@@ -764,6 +764,8 @@ export interface operations {
                 week?: number | null;
                 /** @description Whether the match is an elimination match. */
                 elim?: boolean | null;
+                /** @description One of [`ca`, `fch`, `fim`, `fin`, `fit`, `fma`, `fnc`, `fsc`, `isr`, `ne`, `ont`, `pch`, `pnw`, `win`], or `norcal` / `socal` for a half of the California district (2026 on). */
+                district?: string | null;
                 /** @description How to sort the returned values. Any column in the table is valid. */
                 metric?: string | null;
                 /** @description Whether to sort the returned values in ascending order. Default is ascending */
