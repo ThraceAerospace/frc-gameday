@@ -65,7 +65,7 @@ test("EventRuntime accepts and idempotently republishes a workflow bootstrap", a
     key, year: 2027, acquired_at: acquiredAt, resources,
   };
   const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "admin",
+    TBA_API_KEY: "test", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "admin",
     fetcher: async () => { throw new Error("bootstrap must not refetch providers"); },
   }, key);
   const request = () => new Request("https://event-runtime/bootstrap", {
@@ -110,7 +110,7 @@ test("TeamRuntime accepts and idempotently republishes a year-scoped bootstrap",
     key, year, acquired_at: acquiredAt, resources,
   };
   const runtime = new TeamRuntime({ storage }, {
-    TBA_API_KEY: "test", RUNTIME_ADMIN_TOKEN: "admin",
+    TBA_API_KEY: "test", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "admin",
     fetcher: async () => { throw new Error("bootstrap must not refetch providers"); },
   }, key);
   const request = () => new Request("https://team-runtime/bootstrap?year=" + year, {
@@ -167,7 +167,7 @@ test("TeamRuntime rejects a bootstrap older than a webhook update", async () => 
     key, year, acquired_at: acquiredAt, resources,
   };
   const runtime = new TeamRuntime({ storage }, {
-    TBA_API_KEY: "test", RUNTIME_ADMIN_TOKEN: "admin",
+    TBA_API_KEY: "test", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "admin",
     fetcher: async () => { throw new Error("stale bootstrap must not fetch providers"); },
   }, key);
   const response = await runtime.fetch(new Request("https://team-runtime/bootstrap?year=" + year, {
