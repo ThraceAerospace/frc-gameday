@@ -314,6 +314,7 @@ export class SeasonStatusResolverWorkflow extends WorkflowEntrypoint<SeasonEnvir
     const status = await step.do("fetch-tba-status", async () => {
       const api = new TBAApiClient({
         apiKey: this.env.TBA_API_KEY,
+        baseUrl: this.env.TBA_API_BASE_URL,
         ...(this.env.fetcher ? { fetch: this.env.fetcher } : {}),
       });
       const response = await api.getStatus();
