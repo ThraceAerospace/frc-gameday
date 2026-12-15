@@ -848,40 +848,6 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     const payload = parsePayload(value);
     const now = Date.now();
     if (table === "provider_resources") {
-      const fields = identityFields(key, table, value) as Record<string, unknown>;
-      sql.exec("INSERT INTO provider_resources(storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(storage_key) DO UPDATE SET provider=excluded.provider, resource_kind=excluded.resource_kind, scope_key=excluded.scope_key, season_year=excluded.season_year, status=excluded.status, etag=excluded.etag, last_fetched_at=excluded.last_fetched_at, expires_at=excluded.expires_at, validator_revision=excluded.validator_revision, content_revision=excluded.content_revision, last_attempt_at=excluded.last_attempt_at, last_webhook_at=excluded.last_webhook_at, updated_at=excluded.updated_at WHERE provider_resources.status IS NOT excluded.status OR provider_resources.etag IS NOT excluded.etag OR provider_resources.last_fetched_at IS NOT excluded.last_fetched_at OR provider_resources.expires_at IS NOT excluded.expires_at OR provider_resources.validator_revision IS NOT excluded.validator_revision OR provider_resources.content_revision IS NOT excluded.content_revision OR provider_resources.last_attempt_at IS NOT excluded.last_attempt_at OR provider_resources.last_webhook_at IS NOT excluded.last_webhook_at",
-      key, fields.provider, fields.resource_kind, fields.scope_key, fields.season_year, fields.status,
-      fields.etag, fields.last_fetched_at, fields.expires_at, fields.validator_revision,
-      fields.content_revision, fields.last_attempt_at, fields.last_webhook_at, now);
-      this.writeEventDomainRows(key, value, fields);
-      this.writeTeamDomainRows(key, value, fields);
-      return;
-    }
-    if (table === "provider_representations") {
-      const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-      const endpoint = typeof source.endpoint === "string" ? source.endpoint : key.slice("source:".length).replace(/:v\d+$/, "");
-      const endpointKey = "endpoint:" + endpoint;
-      const validatorRevision = typeof source.validatorRevision === "number" ? source.validatorRevision : 0;
-      const retrievedAt = typeof source.retrievedAt === "number" ? source.retrievedAt : now;
-      const etag = typeof source.etag === "string" ? source.etag : null;
-      const endpointFields = identityFields(endpointKey, "provider_resources", { endpoint, status: "available", etag, lastFetchedAt: retrievedAt, expiresAt: null, validatorRevision, revision: 0, lastAttemptAt: retrievedAt, lastWebhookAt: null }) as Record<string, unknown>;
-      sql.exec("INSERT OR IGNORE INTO provider_resources(storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at) VALUES (?, ?, ?, ?, ?, 'available', ?, ?, NULL, ?, 0, ?, NULL, ?)",
-        endpointKey, endpointFields.provider, endpointFields.resource_kind, endpointFields.scope_key, endpointFields.season_year, etag, retrievedAt, validatorRevision, retrievedAt, now);
-      const resource = sql.exec<{ resource_id: number }>("SELECT resource_id FROM provider_resources WHERE storage_key = ?", endpointKey).toArray()[0];
-      if (!resource) throw new Error("Provider representation has no resource head: " + endpointKey);
-      const representationId = resource.resource_id + "|v" + validatorRevision;
-      sql.exec("INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        representationId, key, resource.resource_id, validatorRevision, retrievedAt, etag, typeof source.payloadDigest === "string" ? source.payloadDigest : null, payload);
-      return;
-    }
-    const fields = identityFields(key, table, value) as Record<string, unknown>;
-      const resourceId = canonicalResourceIdentity(key, table);
-      const representationId = resourceId + "|v" + fields.validator_revision;
-      sql.exec(`INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      representationId, key, resourceId, fields.validator_revision, fields.retrieved_at, fields.etag, fields.payload_digest, payload);
-      return;
-    }
     const fields = identityFields(key, table, value) as Record<string, unknown>;
     if (table === "analytics_records") {
       sql.exec(`INSERT INTO analytics_records(record_key, scope_key, season_year, publication_kind, revision, updated_at, payload_json)
@@ -951,9 +917,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     if (!this.sqlStorage) return this.storage.delete(key);
     const table = classify(key);
     const column = tableKeyColumn(table);
-    const canonicalKey = table === "provider_resources" ? canonicalResourceIdentity(key, table)
-      : table === "provider_representations" ? canonicalResourceIdentity(key, table) + "|v" + (key.match(/:v(\d+)$/)?.[1] ?? "0")
-        : key;
+    const canonicalKey = key;
     const result = this.sqlStorage.exec(`DELETE FROM ${table} WHERE ${column} = ?`, canonicalKey);
     // Before the completion marker, reads may still fall back to legacy KV.
     // Keep both stores consistent until the marker commits; afterward SQL is canonical.
