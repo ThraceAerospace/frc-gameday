@@ -5,7 +5,7 @@ import type {
   FieldViewTeamEventState,
   FieldViewMatch,
 } from "@fieldview/domain";
-import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
+import type { CanonicalAnalyticsPublication } from "@/lib/insights/analytics-publication";
 import type {
   EventAnalyticsResponse,
   TeamInsight,
