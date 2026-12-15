@@ -458,6 +458,142 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
       return rows.map((item) => map.get(item.team_key) ?? { key: item.team_key });
     }
+    const asRecord = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const asRecordValue = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" ? value as Record<string, unknown> : null;
+    const makeRecord = (wins: unknown, losses: unknown, ties: unknown) =>
+      wins === null && losses === null && ties === null ? null : { wins, losses, ties };
+
+    if (row.provider === "tba" && row.resource_kind === "teams/statuses") {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_team_statuses WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_team_statuses WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const result: Record<string, unknown> = {};
+      for (const item of rows) {
+        const teamKey = String(item.team_key);
+        const sortOrders = sql.exec<{ numeric_value: number }>("SELECT numeric_value FROM event_team_status_sort_orders WHERE season_year = ? AND event_key = ? AND team_key = ? AND normalized_revision = ? ORDER BY sort_order", year, eventKey, teamKey, revision).toArray().map((value) => value.numeric_value);
+        const sortInfo = sql.exec<Record<string, unknown>>("SELECT name, precision FROM event_team_status_sort_order_info WHERE season_year = ? AND event_key = ? AND team_key = ? AND normalized_revision = ? ORDER BY sort_order", year, eventKey, teamKey, revision).toArray();
+        const hasQual = item.qual_num_teams !== null || item.qual_status !== null || item.qual_rank !== null || item.qual_matches_played !== null;
+        const hasAlliance = item.alliance_number !== null || item.alliance_name !== null;
+        const hasPlayoff = item.playoff_type !== null || item.playoff_level !== null || item.playoff_status !== null;
+        const qual = hasQual ? {
+          num_teams: item.qual_num_teams, status: item.qual_status,
+          ranking: item.qual_rank === null && item.qual_matches_played === null && item.qual_average === null ? null : {
+            rank: item.qual_rank, matches_played: item.qual_matches_played, qual_average: item.qual_average, dq: item.qual_dq,
+            team_key: teamKey, record: makeRecord(item.qual_record_wins, item.qual_record_losses, item.qual_record_ties),
+            sort_orders: sortOrders,
+          },
+          sort_order_info: sortInfo,
+        } : null;
+        const alliance = hasAlliance ? {
+          name: item.alliance_name, number: item.alliance_number, pick: item.alliance_pick,
+          backup: item.alliance_backup_in === null && item.alliance_backup_out === null ? null : { in: item.alliance_backup_in, out: item.alliance_backup_out },
+        } : null;
+        const playoff = hasPlayoff ? {
+          playoff_type: item.playoff_type, level: item.playoff_level, status: item.playoff_status,
+          playoff_average: item.playoff_average, round_robin_rank: item.playoff_round_robin_rank,
+          advanced_to_round_robin_finals: item.playoff_advanced_to_round_robin_finals === null ? undefined : Boolean(item.playoff_advanced_to_round_robin_finals),
+          double_elim_round: item.playoff_double_elim_round,
+          record: makeRecord(item.playoff_record_wins, item.playoff_record_losses, item.playoff_record_ties),
+          current_level_record: makeRecord(item.playoff_current_level_wins, item.playoff_current_level_losses, item.playoff_current_level_ties),
+        } : null;
+        result[teamKey] = {
+          qual, alliance, playoff, alliance_status_str: item.alliance_status_str,
+          playoff_status_str: item.playoff_status_str, overall_status_str: item.overall_status_str,
+          next_match_key: item.next_match_key, last_match_key: item.last_match_key, pit_location: item.pit_location,
+        };
+      }
+      return result;
+    }
+
+    if (row.provider === "tba" && row.resource_kind === "oprs") {
+      const rows = sql.exec<Record<string, unknown>>("SELECT team_key, opr, dpr, ccwm FROM event_opr_metrics WHERE season_year = ? AND event_key = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_opr_metrics WHERE season_year = ? AND event_key = ?)", year, eventKey, year, eventKey).toArray();
+      if (!rows.length) return providerData;
+      const result = { oprs: {} as Record<string, number>, dprs: {} as Record<string, number>, ccwms: {} as Record<string, number> };
+      for (const item of rows) {
+        const teamKey = String(item.team_key);
+        if (typeof item.opr === "number") result.oprs[teamKey] = item.opr;
+        if (typeof item.dpr === "number") result.dprs[teamKey] = item.dpr;
+        if (typeof item.ccwm === "number") result.ccwms[teamKey] = item.ccwm;
+      }
+      return result;
+    }
+
+    if (row.provider === "tba" && row.resource_kind === "alliances") {
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_playoff_alliances WHERE season_year = ? AND event_key = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_playoff_alliances WHERE season_year = ? AND event_key = ?) ORDER BY alliance_order", year, eventKey, year, eventKey).toArray();
+      if (!rows.length) return providerData;
+      return rows.map((item) => {
+        const allianceNumber = Number(item.alliance_number);
+        const teams = sql.exec<Record<string, unknown>>("SELECT list_kind, team_key FROM event_playoff_alliance_teams WHERE season_year = ? AND event_key = ? AND alliance_number = ? AND normalized_revision = ? ORDER BY list_kind, team_order", year, eventKey, allianceNumber, item.normalized_revision).toArray();
+        const picks = teams.filter((team) => team.list_kind === "pick").map((team) => team.team_key);
+        const declines = teams.filter((team) => team.list_kind === "decline").map((team) => team.team_key);
+        const status = item.status === null && item.playoff_type === null && item.level === null ? undefined : {
+          playoff_average: item.playoff_average, playoff_type: item.playoff_type, level: item.level, status: item.status,
+          advanced_to_round_robin_finals: item.advanced_to_round_robin_finals === null ? undefined : Boolean(item.advanced_to_round_robin_finals),
+          double_elim_round: item.double_elim_round, round_robin_rank: item.round_robin_rank,
+          record: makeRecord(item.record_wins, item.record_losses, item.record_ties),
+          current_level_record: makeRecord(item.current_level_wins, item.current_level_losses, item.current_level_ties),
+        };
+        return { name: item.name, backup: item.backup_in === null && item.backup_out === null ? null : { in: item.backup_in, out: item.backup_out }, picks, declines, ...(status ? { status } : {}) };
+      });
+    }
+
+    if (row.provider === "tba" && row.resource_kind === "rankings") {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_rankings WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_rankings WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY rank", year, eventKey, revision).toArray();
+      const sortInfo = sql.exec<Record<string, unknown>>("SELECT name, precision FROM event_ranking_sort_order_info WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY sort_order", year, eventKey, revision).toArray();
+      const extraInfo = sql.exec<Record<string, unknown>>("SELECT name, precision FROM event_ranking_extra_stats_info WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY stat_order", year, eventKey, revision).toArray();
+      const rankings = rows.map((item) => {
+        const teamKey = String(item.team_key);
+        const sortOrders = sql.exec<{ numeric_value: number }>("SELECT numeric_value FROM event_ranking_sort_orders WHERE season_year = ? AND event_key = ? AND team_key = ? AND normalized_revision = ? ORDER BY sort_order", year, eventKey, teamKey, revision).toArray().map((value) => value.numeric_value);
+        const extraStats = sql.exec<{ numeric_value: number }>("SELECT numeric_value FROM event_ranking_extra_stats WHERE season_year = ? AND event_key = ? AND team_key = ? AND normalized_revision = ? ORDER BY stat_order", year, eventKey, teamKey, revision).toArray().map((value) => value.numeric_value);
+        return { team_key: teamKey, rank: item.rank, matches_played: item.matches_played, qual_average: item.qual_average,
+          dq: item.dq, record: makeRecord(item.record_wins, item.record_losses, item.record_ties), sort_orders: sortOrders, extra_stats: extraStats };
+      });
+      return { rankings, sort_order_info: sortInfo, extra_stats_info: extraInfo };
+    }
+
+    if (row.provider === "tba" && row.resource_kind === "awards") {
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_awards WHERE season_year = ? AND event_key = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_awards WHERE season_year = ? AND event_key = ?) ORDER BY award_index", year, eventKey, year, eventKey).toArray();
+      if (!rows.length) return providerData;
+      return rows.map((item) => {
+        const recipients = sql.exec<Record<string, unknown>>("SELECT team_key, awardee FROM event_award_recipients WHERE season_year = ? AND event_key = ? AND award_index = ? AND normalized_revision = ? ORDER BY recipient_index", year, eventKey, item.award_index, item.normalized_revision).toArray();
+        return { name: item.name, award_type: item.award_type, event_key: eventKey, year: item.award_year, recipient_list: recipients };
+      });
+    }
+
+    if (row.provider === "tba" && (row.resource_kind === "district_points" || row.resource_kind === "advancement_points")) {
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_team_points WHERE season_year = ? AND event_key = ? AND points_kind = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_team_points WHERE season_year = ? AND event_key = ? AND points_kind = ?)", year, eventKey, row.resource_kind, year, eventKey, row.resource_kind).toArray();
+      if (!rows.length) return providerData;
+      const points: Record<string, unknown> = {}, tiebreakers: Record<string, unknown> = {};
+      for (const item of rows) {
+        const teamKey = String(item.team_key);
+        points[teamKey] = { total: item.total, alliance_points: item.alliance_points, elim_points: item.elim_points, award_points: item.award_points, qual_points: item.qual_points, ...(item.rookie_bonus === null ? {} : { rookie_bonus: item.rookie_bonus }) };
+        const ties = sql.exec<Record<string, unknown>>("SELECT tiebreaker_key, ordinal, numeric_value FROM event_team_point_tiebreakers WHERE season_year = ? AND event_key = ? AND points_kind = ? AND team_key = ? AND normalized_revision = ? ORDER BY tiebreaker_key, ordinal", year, eventKey, row.resource_kind, teamKey, item.normalized_revision).toArray();
+        const entry: Record<string, unknown> = {};
+        const scores = ties.filter((tie) => tie.tiebreaker_key === "highest_match_scores").map((tie) => tie.numeric_value);
+        if (scores.length) entry.highest_match_scores = scores;
+        const wins = ties.find((tie) => tie.tiebreaker_key === "qual_wins");
+        if (wins) entry.qual_wins = wins.numeric_value;
+        if (Object.keys(entry).length) tiebreakers[teamKey] = entry;
+      }
+      return { points, tiebreakers };
+    }
+
+    if (row.provider === "tba" && row.resource_kind === "media") {
+      const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_media WHERE season_year = ? AND event_key = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_media WHERE season_year = ? AND event_key = ?) ORDER BY media_index", year, eventKey, year, eventKey).toArray();
+      if (!rows.length) return providerData;
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const rawMap = new Map(raw.filter((item) => item && typeof item === "object").map((item) => {
+        const value = item as Record<string, unknown>; return [String(value.type) + "|" + String(value.foreign_key), value];
+      }));
+      return rows.map((item) => {
+        const teamKeys = sql.exec<{ team_key: string }>("SELECT team_key FROM event_media_team_keys WHERE season_year = ? AND event_key = ? AND media_index = ? AND normalized_revision = ? ORDER BY team_order", year, eventKey, item.media_index, item.normalized_revision).toArray().map((value) => value.team_key);
+        const base = rawMap.get(String(item.media_type) + "|" + String(item.foreign_key)) ?? {};
+        return { ...base, type: item.media_type, foreign_key: item.foreign_key, preferred: item.preferred === null ? undefined : Boolean(item.preferred), direct_url: item.direct_url, team_keys: teamKeys };
+      });
+    }
+
     return providerData;
   }
 
