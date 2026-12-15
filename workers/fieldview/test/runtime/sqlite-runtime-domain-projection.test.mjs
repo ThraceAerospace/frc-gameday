@@ -9,7 +9,11 @@ function wrapSqliteDatabase(database) {
   const sql = {
     exec(statement, ...bindings) {
       const trimmed = statement.trim();
-      if (bindings.length === 0 && !/^(SELECT|PRAGMA)\\b/i.test(trimmed)) {
+      if (/^PRAGMA\\b/i.test(trimmed)) {
+        const rows = database.prepare(statement).all(...bindings).map((row) => ({ ...row }));
+        return { toArray: () => rows, rowsWritten: 0 };
+      }
+      if (bindings.length === 0 && !/^SELECT\\b/i.test(trimmed)) {
         database.exec(statement);
         return { toArray: () => [], rowsWritten: 0 };
       }
