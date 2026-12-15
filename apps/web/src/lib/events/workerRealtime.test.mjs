@@ -64,6 +64,8 @@ test("SharedWorker applies data-bearing event updates without refetching from st
   const { workerEventWebSocket } = await import("./workerRealtime.ts");
   const received = [];
   workerEventWebSocket.retain();
+  assert.equal(FakeWebSocket.instances.length, 0,
+    "a SharedWorker lease alone does not open a WebSocket");
   const unsubscribeFirst = workerEventWebSocket.subscribeCanonicalSnapshot(
     "2026test", (value) => received.push(value),
   );
