@@ -27,8 +27,8 @@ test("named Statbotics resource operations encode path parameters", async () => 
   await client.getTeamYear(3461, 2026);
   await client.getTeamEvents({ team: 3461, year: 2026 });
   assert.equal(urls[0], "https://statbotics.example.test/v3/match/2026test_qm1%2Funsafe");
-  assert.equal(urls[1], "https://api.statbotics.io/v3/team_year/3461/2026");
-  assert.equal(urls[2], "https://api.statbotics.io/v3/team_events?team=3461&year=2026&limit=1000&offset=0");
+  assert.equal(urls[1], "https://statbotics.example.test/v3/team_year/3461/2026");
+  assert.equal(urls[2], "https://statbotics.example.test/v3/team_events?team=3461&year=2026&limit=1000&offset=0");
 });
 
 test("Statbotics logs and rethrows network errors", async () => {
