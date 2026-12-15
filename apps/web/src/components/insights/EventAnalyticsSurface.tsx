@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FieldViewEventState } from "@fieldview/domain";
-import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
+import type { CanonicalAnalyticsPublication } from "@/lib/insights/analytics-publication";
 import EventAnalyticsDashboard from "./EventAnalyticsDashboard";
 
 function pendingPublication(eventKey: string): CanonicalAnalyticsPublication {
