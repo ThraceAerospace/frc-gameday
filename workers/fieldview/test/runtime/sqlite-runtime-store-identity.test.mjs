@@ -84,3 +84,54 @@ test("content filters distinguish resources while pagination parameters do not",
     "statbotics|event|2026test|2026|matches|filters=elim=false",
   );
 });
+
+test("TBA team-season collections preserve team and season identity", () => {
+  const events2026 = canonicalResourceIdentity(
+    "endpoint:/team/frc3461/events/2026",
+    "provider_resources",
+  );
+  const events2027 = canonicalResourceIdentity(
+    "endpoint:/team/frc3461/events/2027",
+    "provider_resources",
+  );
+  const media2026 = canonicalResourceIdentity(
+    "endpoint:/team/frc3461/media/2026",
+    "provider_resources",
+  );
+
+  assert.equal(events2026, "tba|team|frc3461|2026|events");
+  assert.equal(events2027, "tba|team|frc3461|2027|events");
+  assert.equal(media2026, "tba|team|frc3461|2026|media");
+  assert.notEqual(events2026, events2027);
+  assert.notEqual(events2026, media2026);
+});
+
+test("numeric FRC Colors team routes cannot collide with TBA team-key routes", () => {
+  const colors = canonicalResourceIdentity(
+    "endpoint:/team/3461",
+    "provider_resources",
+  );
+  const tba = canonicalResourceIdentity(
+    "endpoint:/team/frc3461",
+    "provider_resources",
+  );
+
+  assert.equal(colors, "frc-colors|team|3461|none|team-profile");
+  assert.equal(tba, "tba|team|frc3461|none|team-profile");
+  assert.notEqual(colors, tba);
+});
+
+test("Statbotics singular team-event identity is distinct from team-season collections", () => {
+  const singular = canonicalResourceIdentity(
+    "endpoint:team_event/3461/2026rikin",
+    "provider_resources",
+  );
+  const season = canonicalResourceIdentity(
+    "endpoint:team_events?team=3461&year=2026&limit=1000&offset=0",
+    "provider_resources",
+  );
+
+  assert.equal(singular, "statbotics|team|frc3461|2026|team-event");
+  assert.equal(season, "statbotics|team|frc3461|2026|team_events");
+  assert.notEqual(singular, season);
+});
