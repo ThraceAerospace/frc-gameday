@@ -26,7 +26,7 @@ export class StatboticsApiClient {
   private readonly fetchImpl: typeof globalThis.fetch;
 
   constructor(options: StatboticsApiClientOptions) {
-    this.baseUrl = requireProviderBaseUrl(options.baseUrl, "STATBOTICS_API_BASE_URL");
+    this.baseUrl = requireProviderBaseUrl(options.baseUrl);
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
 
