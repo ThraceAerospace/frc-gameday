@@ -36,15 +36,25 @@ class FakeWebSocket {
   }
 }
 
-test("SharedWorker applies data-bearing snapshot updates and never refetches from stream messages", async () => {
+test("SharedWorker ignores revision-only notices and never refetches from stream messages", async () => {
   process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL = "https://runtime.example.test";
   globalThis.WebSocket = FakeWebSocket;
   globalThis.location = { protocol: "https:", host: "fieldview.example.test" };
   const fetchedVersions = [];
+  const analyticsRevisions = [];
   const requestOrder = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input);
     requestOrder.push(url);
+    if (url.endsWith("/analytics")) {
+      const revision = analyticsRevisions.length + 1;
+      analyticsRevisions.push(revision);
+      return Response.json({
+        event_key: "2026test", revision, status: "succeeded",
+        due_at: null, calculated_at: 1_000, source_revision: revision,
+        publication: { marker: revision },
+      }, { headers: { ETag: 'W/"analytics-1"' } });
+    }
     const version = fetchedVersions.length === 0 ? 1 : 4;
     fetchedVersions.push(version);
     return Response.json(
@@ -63,6 +73,7 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
 
   const { workerEventWebSocket } = await import("./workerRealtime.ts");
   const received = [];
+  const analyticsReceived = [];
   workerEventWebSocket.retain();
   const unsubscribeFirst = workerEventWebSocket.subscribeCanonicalSnapshot(
     "2026test", (value) => received.push(value),
@@ -70,12 +81,17 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
   const unsubscribeSecond = workerEventWebSocket.subscribeCanonicalSnapshot(
     "2026test", (value) => received.push(value),
   );
+  const unsubscribeAnalytics = workerEventWebSocket.subscribeCanonicalAnalytics(
+    "2026test", (value) => analyticsReceived.push(value),
+  );
 
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(requestOrder, [
     "https://runtime.example.test/events/2026test/snapshot",
+    "https://runtime.example.test/events/2026test/analytics",
   ], "the canonical HTTP reads complete before the realtime connection is opened");
   assert.equal(received.at(-1).version, 1);
+  assert.equal(analyticsReceived.at(-1).revision, 1);
   assert.equal(FakeWebSocket.instances.length, 1);
   const socket = FakeWebSocket.instances[0];
   assert.equal(socket.url, "wss://runtime.example.test/stream");
@@ -83,14 +99,19 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
 
   assert.deepEqual(socket.sent.map((message) => JSON.parse(message)), [
     { type: "subscribe", topic: "event-state", event_key: "2026test" },
+    { type: "subscribe", topic: "analytics", event_key: "2026test" },
   ]);
 
   socket.receive(JSON.stringify({ type: "connected", protocol: 1, snapshot_required: true }));
   socket.receive(JSON.stringify({
     type: "subscribed", topic: "event-state", event_key: "2026test",
   }));
+  socket.receive(JSON.stringify({
+    type: "subscribed", topic: "analytics", event_key: "2026test",
+  }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(received.at(-1).version, 1);
+  assert.equal(analyticsReceived.at(-1).revision, 1);
 
   socket.receive(JSON.stringify({
     type: "snapshot.changed",
@@ -130,6 +151,43 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
   assert.equal(received.at(-1).snapshot.team_states[0].team_key, "frc3461");
 
   socket.receive(JSON.stringify({
+    type: "analytics.changed",
+    protocol: 1,
+    schema_version: 1,
+    topic: "analytics",
+    resource: "event-analytics",
+    change: "snapshot",
+    event_key: "2026test",
+    version: 1,
+    etag: 'W/"analytics-pending"',
+    data: {
+      event_key: "2026test", revision: 1, status: "pending",
+      due_at: 2_000, calculated_at: 1_000, source_revision: 1,
+      pending_invalidation: { sources: ["tba-event-matches"] },
+      publication: { marker: 1 },
+    },
+  }));
+  assert.equal(analyticsReceived.at(-1).status, "pending");
+
+  socket.receive(JSON.stringify({
+    type: "analytics.changed",
+    protocol: 1,
+    schema_version: 1,
+    topic: "analytics",
+    resource: "event-analytics",
+    change: "snapshot",
+    event_key: "2026test",
+    version: 2,
+    etag: 'W/"analytics-2"',
+    data: {
+      event_key: "2026test", revision: 2, status: "succeeded",
+      due_at: null, calculated_at: 2_000, source_revision: 2,
+      publication: { marker: 2 },
+    },
+  }));
+  assert.equal(analyticsReceived.at(-1).revision, 2);
+
+  socket.receive(JSON.stringify({
     type: "snapshot.changed",
     protocol: 1,
     schema_version: 1,
@@ -142,6 +200,7 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fetchedVersions, [1], "revision-only notices never trigger an HTTP snapshot read");
   assert.equal(received.at(-1).version, 3, "the last valid data-bearing update remains applied");
+  assert.deepEqual(analyticsRevisions, [1], "WSS analytics notifications are data-bearing and never trigger HTTP reads");
 
   socket.close();
   await new Promise((resolve) => setTimeout(resolve, 1_100));
@@ -150,15 +209,21 @@ test("SharedWorker applies data-bearing snapshot updates and never refetches fro
   reconnectedSocket.open();
   assert.deepEqual(reconnectedSocket.sent.map((message) => JSON.parse(message)), [
     { type: "subscribe", topic: "event-state", event_key: "2026test" },
+    { type: "subscribe", topic: "analytics", event_key: "2026test" },
   ], "active subscriptions replay after reconnect");
   reconnectedSocket.receive(JSON.stringify({
     type: "subscribed", topic: "event-state", event_key: "2026test",
   }));
+  reconnectedSocket.receive(JSON.stringify({
+    type: "subscribed", topic: "analytics", event_key: "2026test",
+  }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fetchedVersions, [1], "reconnect does not trigger an additional snapshot read");
+  assert.deepEqual(analyticsRevisions, [1], "reconnect does not trigger a WSS-driven analytics refetch");
 
   unsubscribeFirst();
   unsubscribeSecond();
+  unsubscribeAnalytics();
   workerEventWebSocket.release();
   assert.equal(reconnectedSocket.readyState, FakeWebSocket.CLOSED);
 });
