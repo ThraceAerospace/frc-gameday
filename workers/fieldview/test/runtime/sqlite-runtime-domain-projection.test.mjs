@@ -33,6 +33,7 @@ function wrapSqliteDatabase(database) {
     async list() { return new Map(); },
     async delete() { return true; },
     async transaction(callback) { return callback(this); },
+    transactionSync(callback) { return callback(); },
   };
   return { storage, database };
 }
@@ -143,6 +144,17 @@ test("EventRuntime writes typed event, match, alliance, score, video and Statbot
   assert.equal(matchColumns.includes("record_json"), false);
   assert.equal(eventColumns.includes("record_json"), false);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 4);
+  const persistedMatches = await store.get("endpoint:/event/2026rikin/matches");
+  assert.equal(persistedMatches.data[0].alliances.red.score, 120);
+  assert.equal(persistedMatches.data[0].alliances.red.team_keys[1], "frc456");
+  assert.equal(persistedMatches.data[0].alliances.red.surrogate_team_keys[0], "frc456");
+  assert.equal(persistedMatches.data[0].score_breakdown.red.endGameBonusAchieved, true);
+  assert.deepEqual(persistedMatches.providerData, [match]);
+  const listed = await store.list({ prefix: "endpoint:" });
+  assert.equal(listed.has("endpoint:/event/2026rikin/matches"), true);
+  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  const endpointColumns = database.prepare("PRAGMA table_info(provider_resources)").all().map((row) => row.name);
+  assert.equal(endpointColumns.includes("payload_json"), false);
   database.close();
 });
 
@@ -192,10 +204,26 @@ test("TeamRuntime writes typed team metadata, season events and event-match refe
   assert.equal(eventColumns.includes("record_json"), false);
   assert.equal(metadataColumns.includes("record_json"), false);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM team_provider_responses").get().count, 2);
+  await store.put("source:/team/frc123:v1", {
+    endpoint: "/team/frc123", validatorRevision: 1, retrievedAt: 1_800_000_000_001,
+    etag: '"1"', payloadDigest: "test-digest", data: team,
+  });
+  const persistedTeam = await store.get("endpoint:/team/frc123");
+  assert.equal(persistedTeam.data.nickname, "Example Robotics");
+  assert.deepEqual(persistedTeam.providerData, team);
+  const resourceHead = database.prepare("SELECT resource_id FROM provider_resources WHERE storage_key = ?").get("endpoint:/team/frc123");
+  const representation = database.prepare("SELECT resource_id FROM provider_representations WHERE storage_key = ?").get("source:/team/frc123:v1");
+  const teamMetadataResource = database.prepare("SELECT source_resource_id FROM team_metadata WHERE team_key = ?").get("frc123");
+  assert.equal(typeof resourceHead.resource_id, "number");
+  assert.equal(representation.resource_id, resourceHead.resource_id);
+  assert.equal(teamMetadataResource.source_resource_id, resourceHead.resource_id);
+  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  const endpointColumns = database.prepare("PRAGMA table_info(provider_resources)").all().map((row) => row.name);
+  assert.equal(endpointColumns.includes("payload_json"), false);
   database.close();
 });
 
-test("v3 EventRuntime and TeamRuntime databases migrate to the typed v4 tables idempotently", () => {
+test("v3 EventRuntime and TeamRuntime databases migrate to typed v6 tables idempotently", () => {
   for (const [schemaKind, runtimeSchema, legacyColumns] of [
     ["event", EVENT_RUNTIME_SQL_SCHEMA, [["event_metadata", "record_json"], ["event_matches", "record_json"]]],
     ["team", TEAM_RUNTIME_SQL_SCHEMA, [["team_season_metadata", "record_json"], ["team_season_events", "record_json"]]],
@@ -213,7 +241,55 @@ test("v3 EventRuntime and TeamRuntime databases migrate to the typed v4 tables i
       const columns = database.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
       assert.equal(columns.includes(column), false, `${schemaKind}.${table} should no longer contain ${column}`);
     }
-    assert.equal(database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version, 4);
+    assert.equal(database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version, 6);
     database.close();
   }
+});
+
+test("v4 endpoint-state payloads backfill provider archives and normalized rows before relational identity migration", async () => {
+  const { storage, database } = createSqliteStorage();
+  database.exec(DURABLE_OBJECT_SQL_SCHEMA);
+  database.exec(EVENT_RUNTIME_SQL_SCHEMA);
+  database.exec("ALTER TABLE event_matches ADD COLUMN predicted_time INTEGER");
+  database.exec("ALTER TABLE event_matches ADD COLUMN post_result_time INTEGER");
+  database.exec("ALTER TABLE event_matches ADD COLUMN winning_alliance TEXT");
+  database.exec("ALTER TABLE event_matches ADD COLUMN red_score INTEGER");
+  database.exec("ALTER TABLE event_matches ADD COLUMN blue_score INTEGER");
+  database.exec("ALTER TABLE event_metadata DROP COLUMN record_json");
+  database.exec("ALTER TABLE event_matches DROP COLUMN record_json");
+  database.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)").run(4, 1);
+
+  const match = {
+    key: "2026rikin_qm1", comp_level: "qm", set_number: 1, match_number: 1,
+    time: 1_800_000_000,
+    alliances: {
+      red: { score: 100, team_keys: ["frc123"], surrogate_team_keys: [], dq_team_keys: [] },
+      blue: { score: 90, team_keys: ["frc456"], surrogate_team_keys: [], dq_team_keys: [] },
+    },
+    score_breakdown: { red: { autoPoints: 20 }, blue: { autoPoints: 15 } },
+    videos: [],
+  };
+  const state = endpointState("/event/2026rikin/matches", [match], 7, 3);
+  state.lastWebhookAt = 1_800_000_090_000;
+  const storageKey = "endpoint:/event/2026rikin/matches";
+  database.prepare("INSERT INTO provider_resources(resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+    "legacy-event-resource", storageKey, "tba", "matches", "2026rikin", 2026,
+    "available", '"7"', state.lastFetchedAt, null, 7, 3, state.lastFetchedAt, JSON.stringify(state),
+  );
+
+  const store = new SqliteRuntimeStore(storage, "event");
+  store.initialize();
+  const columns = database.prepare("PRAGMA table_info(provider_resources)").all().map((row) => row.name);
+  assert.equal(columns.includes("payload_json"), false);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM provider_representations").get().count, 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_matches").get().count, 1);
+  const restored = await store.get(storageKey);
+  assert.equal(restored.lastAttemptAt, state.lastAttemptAt);
+  assert.equal(restored.lastWebhookAt, state.lastWebhookAt);
+  assert.equal(restored.data[0].key, "2026rikin_qm1");
+  assert.equal(restored.data[0].alliances.red.score, 100);
+  assert.deepEqual(restored.providerData, [match]);
+  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  database.close();
 });
