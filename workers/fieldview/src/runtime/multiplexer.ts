@@ -3,7 +3,7 @@ import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import type { DurableObjectStateLike, RuntimeEnvironment } from "./cloudflare.ts";
 import { createDiscoveryServiceClient } from "../jobs/discovery-client.ts";
 
-type Topic = "event-state" | "analytics";
+type Topic = "event-state";
 type Subscription = { topic: Topic; event_key: string };
 type SocketAttachment = { clientId: string };
 
@@ -86,7 +86,7 @@ export class Multiplexer extends DurableObjectBase {
       if (!this.authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const body: unknown = await request.json().catch(() => null);
       if (!isRecord(body) ||
-          (body.topic !== "event-state" && body.topic !== "analytics") ||
+          body.topic !== "event-state" ||
           typeof body.event_key !== "string" || !EVENT_KEY_PATTERN.test(body.event_key) ||
           !Number.isSafeInteger(body.version) || (body.version as number) < 0 ||
           (body.data !== undefined && !isRecord(body.data)) ||
@@ -100,13 +100,13 @@ export class Multiplexer extends DurableObjectBase {
       const subscription: Subscription = { topic: body.topic, event_key: body.event_key };
       const clients = await this.storage.get<string[]>(subscriptionKey(subscription)) ?? [];
       const message = JSON.stringify({
-        type: body.topic === "event-state" ? "snapshot.changed" : "analytics.changed",
+        type: "snapshot.changed",
         protocol: 1,
         schema_version: 1,
         topic: body.topic,
         resource: typeof body.resource === "string"
           ? body.resource
-          : body.topic === "event-state" ? "event-snapshot" : "event-analytics",
+          : "event-snapshot",
         change: body.change === "patch" ? "patch" : "snapshot",
         event_key: body.event_key,
         version: body.version,
@@ -163,7 +163,7 @@ export class Multiplexer extends DurableObjectBase {
       return;
     }
     if (!isRecord(body) || (body.type !== "subscribe" && body.type !== "unsubscribe") ||
-        (body.topic !== "event-state" && body.topic !== "analytics") ||
+        body.topic !== "event-state" ||
         typeof body.event_key !== "string" || !EVENT_KEY_PATTERN.test(body.event_key)) {
       try { socket.close(1008, "Invalid subscription message"); } catch { /* closed */ }
       return;
