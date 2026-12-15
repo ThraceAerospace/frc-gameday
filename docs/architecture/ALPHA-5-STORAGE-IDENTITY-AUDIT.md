@@ -30,10 +30,51 @@ The next design should use explicit provider + operation/resource identity suppl
 
 The store currently writes generic records into `runtime_metadata`, `provider_resources`, `provider_representations`, and `analytics_records`, while EventRuntime and TeamRuntime also define dedicated typed tables. Alpha 5 needs an explicit mapping between the generic storage contract and those typed domain tables. Avoid adding parallel representations or indexes until read/write ownership, migration compatibility, and transaction boundaries are documented.
 
+### 5. Observed runtime endpoint inventory
+
+The inventory below is derived from the current Alpha 5 runtime call sites and provider-client path builders. It describes the actual emitted endpoint families, not every operation supported by the upstream APIs.
+
+| Runtime owner | Provider | Endpoint shape | Logical scope |
+|---|---|---|---|
+| EventRuntime | TBA | `/event/{event_key}` | Event |
+| EventRuntime | TBA | `/event/{event_key}/teams` | Event |
+| EventRuntime | TBA | `/event/{event_key}/teams/statuses` | Event |
+| EventRuntime | TBA | `/event/{event_key}/matches` | Event |
+| EventRuntime | TBA | `/event/{event_key}/alliances` | Event |
+| EventRuntime | TBA | `/event/{event_key}/oprs` | Event |
+| EventRuntime | TBA | `/event/{event_key}/predictions` | Event |
+| EventRuntime | TBA | `/event/{event_key}/rankings` | Event |
+| EventRuntime | TBA | `/event/{event_key}/awards` | Event |
+| EventRuntime | TBA | `/event/{event_key}/media` | Event |
+| EventRuntime | TBA | `/event/{event_key}/district_points` | Event |
+| EventRuntime | TBA | `/event/{event_key}/advancement_points` | Event |
+| EventRuntime | Statbotics | `/matches?event={event_key}&limit={n}&offset={n}` | Event |
+| TeamRuntime | TBA | `/team/{team_key}` | Team |
+| TeamRuntime | TBA | `/team/{team_key}/districts` | Team |
+| TeamRuntime | TBA | `/team/{team_key}/events/{year}` | Team + season |
+| TeamRuntime | TBA | `/team/{team_key}/media/{year}` | Team + season |
+| TeamRuntime | Statbotics | `/team_year/{team_number}/{year}` | Team + season |
+| TeamRuntime | Statbotics | `/team_events?team={team_number}&year={year}&limit={n}&offset={n}` | Team + season |
+| TeamRuntime | FRC Colors | `/team/{team_number}` | Team |
+
+Current code paths also expose provider-client builders for Statbotics `/match/{key}` and `/team_event/{team}/{event}`, but the inspected EventRuntime and TeamRuntime resource lists do not currently acquire those singular operations. The Statbotics event-wide `/team_events?event=...` form is supported by the client/API but is not currently part of either runtime's resource list.
+
+The Alpha 5 EventRuntime call site currently requests the first Statbotics `/matches` page (limit 1000, offset 0). Alpha 4's bounded aggregate-pagination implementation is intentionally separate until branch integration; it must be carried forward before Alpha 5 relies on the event collection as complete.
+
+Identity mapping implications:
+
+- TBA `/event/{event_key}/...` routes map to the event key and derive season from the event key.
+- TBA `/team/{team_key}/...` routes map to the team key; the year segment is a season dimension when present.
+- Statbotics `/matches` uses the `event` query dimension for event scope.
+- Statbotics `/team_events` uses `team` + `year` for team-season scope, or `event` for event scope.
+- FRC Colors numeric `/team/{team_number}` routes must remain distinguishable from TBA's alphanumeric `/team/{team_key}` routes.
+
+This inventory identifies the current contract boundary. It does not authorize adding new provider acquisition, changing runtime ownership, or evolving the SQL schema.
+
 ## Proposed investigation sequence
 
-1. Inventory every key prefix and endpoint shape emitted by EventRuntime and TeamRuntime.
-2. Build a table of current key -> provider -> operation -> scope -> season -> logical resource identity mappings, including query-order variants and pagination.
+1. Inventory every key prefix and endpoint shape emitted by EventRuntime and TeamRuntime. **Completed as a source-level inventory; revisit when resource lists change.**
+2. Build a table of current key -> provider -> operation -> scope -> season -> logical resource identity mappings, including query-order variants and pagination. **Initial mapping recorded above; property coverage remains in progress.**
 3. Add property/contract tests for identity stability, collision resistance, and pagination behavior before changing the schema.
 4. Decide whether provider response pages are one aggregated representation or independently versioned page resources.
 5. Specify how typed EventRuntime/TeamRuntime records reference provider representations without duplicating canonical data.
