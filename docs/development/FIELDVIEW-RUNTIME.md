@@ -80,7 +80,7 @@ EventRuntime and TeamRuntime do not register Durable Object alarm handlers and d
 5. The SharedWorker applies valid, ordered messages to its in-memory cache and fans them out to clients.
 6. Reconnect restores subscriptions only.
 
-Revision-only invalidations are not valid state updates. A notification, acknowledgement, sequence gap, disconnect, or reconnect must never trigger an HTTP snapshot or analytics refetch. A new client/page read or explicit user refresh may perform a new HTTP request. Normalized snapshots are not persisted in browser IndexedDB.
+Revision-only invalidations are not valid state updates. Event/team notifications, acknowledgements, sequence gaps, disconnects, and reconnects must never trigger hidden HTTP snapshot reads. Analytics publications are read through HTTP and refreshed only on page load or explicit user refresh; they do not subscribe to the Multiplexer stream. A new client/page read or explicit user refresh may perform a new HTTP request. Normalized snapshots are not persisted in browser IndexedDB.
 
 ## Webhooks
 
