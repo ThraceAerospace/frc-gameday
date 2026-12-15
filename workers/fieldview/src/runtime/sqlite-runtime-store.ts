@@ -8,6 +8,7 @@ import type {
 
 type RuntimeTable = "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records";
 type SqlRecord = { record_key: string; payload_json: string };
+type ProviderResourceSqlRow = { resource_id: number; storage_key: string; provider: string; resource_kind: string; scope_key: string | null; season_year: number | null; status: string | null; etag: string | null; last_fetched_at: number | null; expires_at: number | null; validator_revision: number | null; content_revision: number | null; last_attempt_at: number | null; last_webhook_at: number | null };
 type SqlTableCounts = { runtime_metadata: number; provider_resources: number; provider_representations: number; analytics_records: number };
 
 /**
@@ -95,51 +96,13 @@ function classify(key: string): RuntimeTable {
 
 function tableKeyColumn(table: RuntimeTable): string {
   switch (table) {
-    case "provider_resources": return "resource_id";
-    case "provider_representations": return "representation_id";
+    case "provider_resources": return "storage_key";
+    case "provider_representations": return "storage_key";
     default: return "record_key";
   }
 }
 function storageKeyColumn(table: RuntimeTable): string {
   return table === "provider_resources" || table === "provider_representations" ? "storage_key" : "record_key";
-}
-
-function canonicalResourceIdentity(key: string, table: RuntimeTable): string {
-  const endpoint = table === "provider_representations"
-    ? key.slice("source:".length).replace(/:v\d+$/, "")
-    : key.slice("endpoint:".length);
-  const path = endpoint.split("?", 1)[0] ?? endpoint;
-  const parts = path.split("/").filter(Boolean);
-  const route = parts[0]?.toLowerCase() ?? "unknown";
-  const query = new URLSearchParams(endpoint.split("?", 2)[1] ?? "");
-  const isStatbotics = ["match", "matches", "team_year", "team_event", "team_events"].includes(route);
-  const colorsTeam = route === "team" && /^\d+$/.test(parts[1] ?? "");
-  const provider = isStatbotics ? "statbotics" : colorsTeam ? "frc-colors" : "tba";
-  let scopeKind = "runtime", scopeKey = "global", season = "none", resourceKind = route;
-  if (route === "event" && parts[1]) {
-    scopeKind = "event"; scopeKey = parts[1]; season = parts[1].slice(0, 4);
-    resourceKind = parts.slice(2).join("/") || "event";
-  } else if (route === "team" && parts[1]) {
-    scopeKind = "team"; scopeKey = parts[1].toLowerCase();
-    season = parts.find((part) => /^\d{4}$/.test(part)) ?? "none";
-    resourceKind = parts.length === 1 ? "team-profile" : parts.slice(2).filter((part) => !/^\d{4}$/.test(part)).join("/") || "team-resource";
-  } else if (isStatbotics && query.get("event")) {
-    scopeKind = "event"; scopeKey = query.get("event")!; season = query.get("year") ?? scopeKey.slice(0, 4);
-    resourceKind = route + (query.get("team") ? ":team=" + query.get("team") : "");
-  } else if (isStatbotics && query.get("team")) {
-    scopeKind = "team"; scopeKey = "frc" + query.get("team"); season = query.get("year") ?? "none";
-    resourceKind = route;
-  } else if (route === "team_year" && parts[1]) {
-    scopeKind = "team"; scopeKey = "frc" + parts[1]; season = parts[2] ?? "none"; resourceKind = "team-year";
-  } else if (route === "team_event" && parts[1]) {
-    scopeKind = "team"; scopeKey = "frc" + parts[1];
-    season = parts[2]?.slice(0, 4) ?? "none"; resourceKind = "team-event";
-  } else if (route === "team_events" && query.get("team")) {
-    scopeKind = "team"; scopeKey = "frc" + query.get("team"); season = query.get("year") ?? "none"; resourceKind = "team-events";
-  } else if (isStatbotics && route === "match" && parts[1]) {
-    scopeKind = "event"; scopeKey = parts[1].split("_")[0] ?? "unknown"; season = scopeKey.slice(0, 4); resourceKind = "match";
-  }
-  return [provider, scopeKind, scopeKey, season, resourceKind].join("|");
 }
 
 function identityFields(key: string, table: RuntimeTable, value: unknown) {
@@ -173,6 +136,8 @@ function identityFields(key: string, table: RuntimeTable, value: unknown) {
       expires_at: typeof item.expiresAt === "number" ? item.expiresAt : null,
       validator_revision: typeof item.validatorRevision === "number" ? item.validatorRevision : null,
       content_revision: typeof item.revision === "number" ? item.revision : null,
+      last_attempt_at: typeof item.lastAttemptAt === "number" ? item.lastAttemptAt : null,
+      last_webhook_at: typeof item.lastWebhookAt === "number" ? item.lastWebhookAt : null,
     };
   }
   if (table === "provider_representations") {
@@ -231,6 +196,70 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     }
   }
 
+  private hasColumn(table: string, column: string): boolean {
+    if (!this.sqlStorage) return false;
+    return this.sqlStorage.exec<{ name: string }>("PRAGMA table_info(" + table + ")").toArray().some((item) => item.name === column);
+  }
+
+  private backfillProviderResources(): void {
+    if (!this.sqlStorage) return;
+    const rows = this.sqlStorage.exec<{ resource_id: string; storage_key: string; payload_json: string }>("SELECT resource_id, storage_key, payload_json FROM provider_resources").toArray();
+    for (const row of rows) {
+      let state: Record<string, unknown>;
+      try { state = JSON.parse(row.payload_json) as Record<string, unknown>; }
+      catch { throw new Error("Cannot migrate malformed endpoint state: " + row.storage_key); }
+      const endpoint = typeof state.endpoint === "string" ? state.endpoint : row.storage_key.slice("endpoint:".length);
+      const validatorRevision = typeof state.validatorRevision === "number" ? state.validatorRevision : 0;
+      const retrievedAt = typeof state.lastFetchedAt === "number" ? state.lastFetchedAt : Date.now();
+      const providerData = state.providerData;
+      this.sqlStorage.exec("UPDATE provider_resources SET last_attempt_at = ?, last_webhook_at = ? WHERE resource_id = ?",
+        typeof state.lastAttemptAt === "number" ? state.lastAttemptAt : null,
+        typeof state.lastWebhookAt === "number" ? state.lastWebhookAt : null, row.resource_id);
+      if (providerData !== null && providerData !== undefined && validatorRevision > 0) {
+        const json = parsePayload(providerData);
+        let hash = 0x811c9dc5;
+        for (let index = 0; index < json.length; index += 1) { hash ^= json.charCodeAt(index); hash = Math.imul(hash, 0x01000193); }
+        const digest = hash.toString(16).padStart(8, "0");
+        const etag = typeof state.etag === "string" ? state.etag : null;
+        this.sqlStorage.exec("INSERT OR IGNORE INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          row.resource_id + "|v" + validatorRevision, "source:" + endpoint + ":v" + validatorRevision,
+          row.resource_id, validatorRevision, retrievedAt, etag, digest,
+          JSON.stringify({ endpoint, validatorRevision, retrievedAt, etag, payloadDigest: digest, data: providerData }));
+      }
+      const fields = identityFields(row.storage_key, "provider_resources", state) as Record<string, unknown>;
+      this.writeEventDomainRows(row.storage_key, state, fields);
+      this.writeTeamDomainRows(row.storage_key, state, fields);
+    }
+  }
+
+  private migrateProviderResourceIds(): void {
+    if (!this.sqlStorage) return;
+    const sql = this.sqlStorage;
+    if (!this.storage.transactionSync) throw new Error("SQLite transactionSync is required for provider-resource identity migration");
+    this.storage.transactionSync(() => {
+      sql.exec("DROP INDEX IF EXISTS provider_resources_scope_idx");
+      sql.exec("DROP INDEX IF EXISTS provider_representations_resource_idx");
+      sql.exec("DROP INDEX IF EXISTS team_metadata_number_idx");
+      sql.exec("ALTER TABLE provider_representations RENAME TO provider_representations_v5");
+      if (this.schemaKind === "team") sql.exec("ALTER TABLE team_metadata RENAME TO team_metadata_v5");
+      sql.exec("ALTER TABLE provider_resources RENAME TO provider_resources_v5");
+      sql.exec("CREATE TABLE provider_resources (resource_id INTEGER PRIMARY KEY, storage_key TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, resource_kind TEXT NOT NULL, scope_key TEXT, season_year INTEGER, status TEXT, etag TEXT, last_fetched_at INTEGER, expires_at INTEGER, validator_revision INTEGER, content_revision INTEGER, last_attempt_at INTEGER, last_webhook_at INTEGER, updated_at INTEGER NOT NULL)");
+      sql.exec("INSERT INTO provider_resources(storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at) SELECT storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, last_attempt_at, last_webhook_at, updated_at FROM provider_resources_v5 ORDER BY rowid");
+      sql.exec("CREATE TABLE provider_representations (representation_id TEXT PRIMARY KEY, storage_key TEXT NOT NULL UNIQUE, resource_id INTEGER NOT NULL REFERENCES provider_resources(resource_id) ON DELETE CASCADE, validator_revision INTEGER NOT NULL, retrieved_at INTEGER, etag TEXT, payload_digest TEXT, payload_json TEXT NOT NULL, UNIQUE(resource_id, validator_revision))");
+      sql.exec("INSERT INTO provider_representations(representation_id, storage_key, resource_id, validator_revision, retrieved_at, etag, payload_digest, payload_json) SELECT old.representation_id, old.storage_key, current.resource_id, old.validator_revision, old.retrieved_at, old.etag, old.payload_digest, old.payload_json FROM provider_representations_v5 AS old JOIN provider_resources_v5 AS previous ON previous.resource_id = old.resource_id JOIN provider_resources AS current ON current.storage_key = previous.storage_key");
+      if (this.schemaKind === "team") {
+        sql.exec("CREATE TABLE team_metadata (team_key TEXT PRIMARY KEY, team_number INTEGER NOT NULL, nickname TEXT, name TEXT, city TEXT, state_prov TEXT, country TEXT, website TEXT, rookie_year INTEGER, source_resource_id INTEGER NOT NULL REFERENCES provider_resources(resource_id) ON DELETE CASCADE, normalized_revision INTEGER NOT NULL CHECK (normalized_revision > 0), updated_at INTEGER NOT NULL)");
+        sql.exec("INSERT INTO team_metadata(team_key, team_number, nickname, name, city, state_prov, country, website, rookie_year, source_resource_id, normalized_revision, updated_at) SELECT old.team_key, old.team_number, old.nickname, old.name, old.city, old.state_prov, old.country, old.website, old.rookie_year, current.resource_id, old.normalized_revision, old.updated_at FROM team_metadata_v5 AS old JOIN provider_resources_v5 AS previous ON previous.resource_id = old.source_resource_id JOIN provider_resources AS current ON current.storage_key = previous.storage_key");
+      }
+      sql.exec("DROP TABLE provider_representations_v5");
+      if (this.schemaKind === "team") sql.exec("DROP TABLE team_metadata_v5");
+      sql.exec("DROP TABLE provider_resources_v5");
+      sql.exec("CREATE INDEX provider_resources_scope_idx ON provider_resources(scope_key, season_year, provider, resource_kind)");
+      sql.exec("CREATE INDEX provider_representations_resource_idx ON provider_representations(resource_id, validator_revision DESC)");
+      if (this.schemaKind === "team") sql.exec("CREATE INDEX team_metadata_number_idx ON team_metadata(team_number)");
+    });
+  }
+
   initialize(): void {
     if (!this.sqlStorage) return;
     this.sqlStorage.exec("PRAGMA foreign_keys = ON");
@@ -264,6 +293,15 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       this.dropColumnIfPresent("team_season_metadata", "record_json");
       this.dropColumnIfPresent("team_season_events", "record_json");
     }
+    if (version < 5) {
+      this.addColumnIfMissing("provider_resources", "last_attempt_at", "INTEGER");
+      this.addColumnIfMissing("provider_resources", "last_webhook_at", "INTEGER");
+      if (this.hasColumn("provider_resources", "payload_json")) {
+        this.backfillProviderResources();
+        this.dropColumnIfPresent("provider_resources", "payload_json");
+      }
+    }
+    if (version < 6) this.migrateProviderResourceIds();
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
     );
