@@ -19,7 +19,7 @@ This document is a validation gate, not permission to merge to `main` or deploy 
 4. EventState and TeamState are ephemeral normalized read projections derived from stored provider endpoint records. They are not persisted canonical publications.
 5. Snapshot reads are read-only: no provider calls, runtime registration, workflow dispatch, readiness mutation, or Durable Object storage writes.
 6. Workflows own durable multi-step orchestration. The polling coordinator owns lifecycle cadence, prioritization, bounded concurrency, overlap prevention, and refresh dispatch.
-7. Durable Object alarm polling, provider-refresh Queue paths, Redis, R2, and browser IndexedDB normalized-state persistence are not part of the architecture. The bounded season-ingestion Queue/DLQ is the sole approved Queue path.
+7. Durable Object alarm polling, provider-refresh Queue paths, Redis, R2, and browser IndexedDB normalized-state persistence are not part of the architecture. The bounded season-ingestion Queue/DLQ and one-time SQL migration Queue/DLQ are the only approved Queue paths.
 8. Realtime is snapshot-first. The SharedWorker obtains the HTTP snapshot before subscribing to the single Multiplexer-owned `/stream`.
 9. State notifications carry the actual changed EventState snapshot or team-event patch/data, together with identity and ordering/revision metadata. Analytics notifications carry the committed analytics publication. Revision-only invalidations are invalid.
 10. Notifications, sequence gaps, disconnects, and reconnects never trigger hidden HTTP snapshot or analytics refetches. Reconnect restores subscriptions only.
