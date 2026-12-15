@@ -139,7 +139,17 @@ export function canonicalResourceIdentity(key: string, table: RuntimeTable): str
   } else if (isStatbotics && route === "match" && parts[1]) {
     scopeKind = "event"; scopeKey = parts[1].split("_")[0] ?? "unknown"; season = scopeKey.slice(0, 4); resourceKind = "match";
   }
-  return [provider, scopeKind, scopeKey, season, resourceKind].join("|");
+  const identityFilters = [...query.entries()]
+    .filter(([key]) => !["event", "team", "year", "limit", "offset"].includes(key))
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) =>
+      leftKey.localeCompare(rightKey) || leftValue.localeCompare(rightValue))
+    .map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value))
+    .join("&");
+  const identity = [provider, scopeKind, scopeKey, season, resourceKind].join("|");
+  // Pagination changes transport slices, not the logical provider resource.
+  // Other filters (for example Statbotics elim=true/false) change its contents
+  // and therefore must participate in the canonical identity.
+  return identityFilters ? identity + "|filters=" + identityFilters : identity;
 }
 
 function identityFields(key: string, table: RuntimeTable, value: unknown) {
