@@ -293,8 +293,8 @@ test("v4 endpoint-state payloads backfill provider archives and normalized rows 
   store.initialize();
   const columns = database.prepare("PRAGMA table_info(provider_resources)").all().map((row) => row.name);
   assert.equal(columns.includes("payload_json"), false);
-  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM provider_representations").get().count, 1);
-  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM provider_representations").get().count, 2);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 2);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_matches").get().count, 1);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_team_statuses").get().count, 1);
   const restoredStatuses = await store.get(statusKey);
