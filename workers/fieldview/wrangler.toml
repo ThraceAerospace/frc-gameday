@@ -27,8 +27,10 @@ head_sampling_rate = 0.1
 
 [vars]
 # Production Access identity values remain managed in the production dashboard.
-TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
 STATBOTICS_API_BASE_URL = "https://api-statbotics.popcornpenguins.com/"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
+TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
 STATBOTICS_REFRESH_DELAY_MS = "300000"
 EVENT_ACTIVE_INTERVAL_MS = "300000"
 EVENT_COMPLETED_RETENTION_MS = "86400000"
@@ -185,8 +187,10 @@ FIELDVIEW_PREVIEW_MODE = "read-only"
 # Preview Access app identity; administrator allowlist is a Preview Base secret.
 CF_ACCESS_TEAM_DOMAIN = "round-rice-3b7b.cloudflareaccess.com"
 CF_ACCESS_AUD = "a30d89715c2a6857ab19db7d65de9b42061d6262c14e3ef3033d09424c6e3572"
-TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
 STATBOTICS_API_BASE_URL = "https://api-statbotics.iterativerefinement.com/"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
+TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
 STATBOTICS_REFRESH_DELAY_MS = "300000"
 EVENT_ACTIVE_INTERVAL_MS = "300000"
 EVENT_COMPLETED_RETENTION_MS = "86400000"
