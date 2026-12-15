@@ -8,7 +8,7 @@ import type { FieldViewEventState, FieldViewTeamEventAnalytics, FieldViewTeamEve
 import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
 import { toEventAnalyticsDashboardData } from "@/lib/insights/canonical-dashboard-adapter";
 import { formatTeamNumber, matchCode, matchShortName } from "@/lib/tba/formatters";
-import type { StatboticsTeamEvent, StatboticsTeamYear } from "@/lib/statbotics/types";
+import type { StatboticsTeamEvent, StatboticsTeamYear } from "@fieldview/provider-statbotics/types";
 
 type TeamSeasonHistory = { team: { nickname?: string | null; name?: string | null }; season: StatboticsTeamYear | null; events: { event: { key: string; name: string; short_name?: string | null; start_date: string; week?: number | null }; statbotics: StatboticsTeamEvent | null; status: "ready" | "unavailable" }[] };
 type TeamMatchRow = { matchKey:string; matchLabel:string; compLevel:string; event:{key:string;name:string;shortName?:string|null;startDate:string}; partners:string[]; opponents:string[]; alliance:"red"|"blue"; predicted:number|null; actual:number|null; residual:number|null; opponentPredicted:number|null; opponentActual:number|null; opponentResidual:number|null; alliancePreEPATotal:number|null; opponentPreEPATotal:number|null; alliancePreComponents:Record<string,number>; actualComponents:Record<string,number>; redWinProbability:number|null; teamWinProbability:number|null; rpOutcomes:{key:string;predicted:number|null;achieved:boolean|null}[]; won:boolean|null; preEPA:number|null; postEPA:number|null; deltaEPA:number|null; preComponents:Record<string,number>; postComponents:Record<string,number>; allianceDeltaSpread:number|null; sharedAllianceUpdate:boolean; statboticsAvailable:boolean } ;
