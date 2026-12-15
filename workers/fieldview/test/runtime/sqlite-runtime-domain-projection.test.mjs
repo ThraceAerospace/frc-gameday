@@ -278,6 +278,16 @@ test("v4 endpoint-state payloads backfill provider archives and normalized rows 
     "legacy-event-resource", storageKey, "tba", "matches", "2026rikin", 2026,
     "available", '"7"', state.lastFetchedAt, null, 7, 3, state.lastFetchedAt, JSON.stringify(state),
   );
+  const statusState = endpointState("/event/2026rikin/teams/statuses", {
+    frc123: { qual: { num_teams: 20, status: "ranked", ranking: { team_key: "frc123", rank: 2, matches_played: 8, qual_average: 75, dq: 0, record: { wins: 6, losses: 1, ties: 1 }, sort_orders: [75] }, sort_order_info: [{ name: "Ranking Score", precision: 2 }] },
+      alliance: { name: "Alliance 1", number: 1, pick: 0 }, playoff: null,
+      alliance_status_str: "Captain", playoff_status_str: "Pending", overall_status_str: "Qualified" },
+  }, 8, 4);
+  const statusKey = "endpoint:/event/2026rikin/teams/statuses";
+  database.prepare("INSERT INTO provider_resources(resource_id, storage_key, provider, resource_kind, scope_key, season_year, status, etag, last_fetched_at, expires_at, validator_revision, content_revision, updated_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+    "legacy-status-resource", statusKey, "tba", "teams/statuses", "2026rikin", 2026,
+    "available", '"8"', statusState.lastFetchedAt, null, 8, 4, statusState.lastFetchedAt, JSON.stringify(statusState),
+  );
 
   const store = new SqliteRuntimeStore(storage, "event");
   store.initialize();
@@ -286,6 +296,9 @@ test("v4 endpoint-state payloads backfill provider archives and normalized rows 
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM provider_representations").get().count, 1);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 1);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_matches").get().count, 1);
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_team_statuses").get().count, 1);
+  const restoredStatuses = await store.get(statusKey);
+  assert.equal(restoredStatuses.data.frc123.qual.ranking.rank, 2);
   const restored = await store.get(storageKey);
   assert.equal(restored.lastAttemptAt, state.lastAttemptAt);
   assert.equal(restored.lastWebhookAt, state.lastWebhookAt);
