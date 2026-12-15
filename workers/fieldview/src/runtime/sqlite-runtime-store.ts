@@ -582,12 +582,10 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const rows = sql.exec<Record<string, unknown>>("SELECT * FROM event_media WHERE season_year = ? AND event_key = ? AND normalized_revision = (SELECT MAX(normalized_revision) FROM event_media WHERE season_year = ? AND event_key = ?) ORDER BY media_index", year, eventKey, year, eventKey).toArray();
       if (!rows.length) return providerData;
       const raw = Array.isArray(providerData) ? providerData : [];
-      const rawMap = new Map(raw.filter((item) => item && typeof item === "object").map((item) => {
-        const value = item as Record<string, unknown>; return [String(value.type) + "|" + String(value.foreign_key), value];
-      }));
       return rows.map((item) => {
         const teamKeys = sql.exec<{ team_key: string }>("SELECT team_key FROM event_media_team_keys WHERE season_year = ? AND event_key = ? AND media_index = ? AND normalized_revision = ? ORDER BY team_order", year, eventKey, item.media_index, item.normalized_revision).toArray().map((value) => value.team_key);
-        const base = rawMap.get(String(item.media_type) + "|" + String(item.foreign_key)) ?? {};
+        const rawItem = raw[Number(item.media_index)];
+        const base = rawItem && typeof rawItem === "object" ? rawItem as Record<string, unknown> : {};
         return { ...base, type: item.media_type, foreign_key: item.foreign_key, preferred: item.preferred === null ? undefined : Boolean(item.preferred), direct_url: item.direct_url, team_keys: teamKeys };
       });
     }
