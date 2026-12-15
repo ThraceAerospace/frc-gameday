@@ -451,6 +451,16 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
       return rows.map((item) => ({ ...(map.get(item.event_key) ?? { key: item.event_key }), key: item.event_key }));
     }
+    if (row.provider === "tba" && row.resource_kind.startsWith("event/") && row.resource_kind.endsWith("/matches") && row.season_year !== null) {
+      const eventKey = row.resource_kind.split("/")[1];
+      if (!eventKey) return providerData;
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM team_event_matches WHERE season_year = ? AND team_key = ? AND event_key = ?", row.season_year, teamKey, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const rows = sql.exec<{ match_key: string }>("SELECT match_key FROM team_event_matches WHERE season_year = ? AND team_key = ? AND event_key = ? AND normalized_revision = ?", row.season_year, teamKey, eventKey, revision).toArray();
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
+      return rows.map((item) => map.get(item.match_key) ?? { key: item.match_key });
+    }
     return providerData;
   }
 
