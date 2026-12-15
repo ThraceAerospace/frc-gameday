@@ -17,7 +17,7 @@ function requireProviderBaseUrl(value: string): string {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error("FRC Colors provider configuration error: FRC_COLORS_API_BASE_URL must not contain credentials, query, or fragment");
   }
-  return candidate.replace(/\\/+$/, "");
+  return candidate.replace(/\/+$/, "");
 }
 
 /**
