@@ -31,7 +31,7 @@ Cloudflare Workflows own durable multi-step orchestration, including discovery, 
 
 The Worker-level polling coordinator selects eligible runtime identities, applies lifecycle cadence, prioritization, concurrency, overlap prevention, and aggregate request budgets, then dispatches bounded refresh commands. The coordinator does not fetch provider data or construct provider payloads. Each runtime performs its own subsequent provider acquisition and reconciliation.
 
-Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The dedicated season-ingestion Queue/DLQ is an approved bounded batch-dispatch mechanism. Do not introduce Redis, R2, or alternate compatibility infrastructure.
+Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The season-ingestion Queue/DLQ and the one-time SQL migration Queue/DLQ are the only approved Queue paths. Neither is used for recurring provider refresh. Do not introduce Redis, R2, or alternate compatibility infrastructure.
 
 ## Read and realtime lifecycle
 
@@ -49,10 +49,10 @@ A new page/client read or an explicit user refresh may perform an HTTP read. Rea
 |---|---|
 | Durable Object SQLite | Canonical provider endpoint records and runtime-scoped state owned by EventRuntime/TeamRuntime; Multiplexer and RemoteSession coordination state |
 | D1 | Discovery catalog, runtime registration/system records, Workflow and operational records through typed repositories |
-| KV | Read-heavy TBA season metadata, manually maintained season bounds, and lightweight projections | Runtime-owned provider endpoint records |
+| KV | Read-heavy TBA season metadata, manually maintained season bounds, and lightweight disposable projections | Runtime-owned canonical provider endpoint records |
 | Browser SharedWorker memory | Ephemeral normalized snapshot cache and realtime subscription state |
 
-R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion Queue and its DLQ are the sole approved Queue path.
+R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion and one-time SQL migration Queue/DLQ pairs are the only approved Queue paths.
 
 ## Domain boundaries
 

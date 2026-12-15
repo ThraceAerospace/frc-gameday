@@ -55,7 +55,7 @@ Persisted analytics results and TeamEventState records remain separate, purpose-
 
 ### 5. Retired architecture is removed, not bridged
 
-The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket bridge, Vercel TBA webhook relay, web-side provider acquisition, R2 binding, provider-refresh Queue path, Durable Object alarm polling, persisted normalized-state fallback, IndexedDB normalized-state cache, or per-event compatibility stream. The dedicated bounded season-ingestion Queue/DLQ is a separate batch-dispatch path and does not change provider-refresh ownership. Do not reintroduce adapters for retired systems.
+The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket bridge, Vercel TBA webhook relay, web-side provider acquisition, R2 binding, provider-refresh Queue path, Durable Object alarm polling, persisted normalized-state fallback, IndexedDB normalized-state cache, or per-event compatibility stream. The dedicated bounded season-ingestion Queue/DLQ is a separate batch-dispatch path and does not change provider-refresh ownership. The one-time SQL storage migration also has a dedicated bounded Queue/DLQ; it is an operational cutover mechanism, not a provider-refresh path. Do not reintroduce adapters for retired systems.
 
 ## Consequences
 
@@ -74,8 +74,8 @@ The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket 
 4. The browser obtains the HTTP snapshot before subscribing to the single Multiplexer stream.
 5. Event, team-event, and analytics stream messages carry the actual changed data plus ordering metadata.
 6. Notifications, gaps, and reconnects do not trigger HTTP reads.
-7. No Durable Object alarm polling, provider-refresh Queue path, R2 discovery API, Redis bridge, or IndexedDB normalized-state persistence is introduced. The dedicated season-ingestion Queue remains isolated to bounded ingestion batches.
+7. No Durable Object alarm polling, provider-refresh Queue path, R2 discovery API, Redis bridge, or IndexedDB normalized-state persistence is introduced. The season-ingestion Queue remains isolated to bounded ingestion batches; the SQL migration Queue is isolated to one-time compatibility-store cutover.
 
 ## Deployment
 
-This ADR defines the target architecture. Production deployment is a separate operator-controlled cutover after the integration gate in [MIGRATION-PLAN.md](../MIGRATION-PLAN.md) is satisfied.
+This ADR defines the governing architecture. The Alpha 4 `runtime` Worker is deployed in Production; any future deployment or promotion remains a separate operator-controlled action. Preview and release validation gates are tracked in [MIGRATION-PLAN.md](../MIGRATION-PLAN.md).

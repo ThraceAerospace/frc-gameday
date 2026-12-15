@@ -10,7 +10,7 @@ This documentation describes the intended production architecture and the curren
 - [Runtime lifecycle](development/FIELDVIEW-RUNTIME.md) — acquisition, initialization, reads, polling, and realtime.
 - [Cloudflare deployment](development/CLOUDFLARE-ENVIRONMENTS.md) — the single Worker and Preview model.
 - [EventState and analytics](EVENT-STATE-AND-ANALYTICS.md) — client projections and analytics contracts.
-- [Production integration and cutover](architecture/MIGRATION-PLAN.md) — final validation gates.
+- [Production integration and cutover](architecture/MIGRATION-PLAN.md) — current Preview, operational, and release validation gates.
 - [Architecture decisions](architecture/decisions/) — durable decisions and their supersession status.
 
 ## Supporting references
@@ -22,7 +22,7 @@ This documentation describes the intended production architecture and the curren
 - [Analytics result contract](analytics/DOMAIN-RESULT-CONTRACT.md)
 - [Analytics calculation auditability](analytics/CALCULATION-AUDITABILITY.md)
 - [Manual analytics math audit](analytics/MANUAL-MATH-AUDIT.md)
-- [Durable Object SQLite persistence investigation](architecture/SQLITE-PERSISTENCE-DESIGN.md)
+- [Durable Object SQLite persistence and migration reconciliation](architecture/SQLITE-PERSISTENCE-DESIGN.md)
 - [Administrator authentication](architecture/ADMINISTRATOR-AUTHENTICATION.md)
 - [Runtime administration](architecture/ADMIN-RUNTIME-DASHBOARD.md)
 - [Remote session lifecycle](architecture/REMOTE-SESSION-LIFECYCLE.md)

@@ -23,7 +23,7 @@ This document describes the runtime lifecycle defined by ADR-0020.
 | D1 repositories | Discovery catalog and operational/system records |
 | KV | Read-heavy season metadata (`current_season`, `max_season`, raw `tba_status`) and manually maintained season bounds |
 
-Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The separate season-ingestion pipeline uses its dedicated bounded Queue/DLQ.
+Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The season-ingestion pipeline uses its dedicated bounded Queue/DLQ; the one-time legacy KV-to-SQL migration uses a separate bounded Queue/DLQ. Neither Queue is part of recurring provider refresh.
 
 ## Provider acquisition lifecycle
 

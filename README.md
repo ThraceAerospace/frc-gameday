@@ -14,7 +14,7 @@ FieldView is a data application for FIRST Robotics Competition. It acquires upst
 - **Reads:** public snapshot reads are read-only. They do not fetch providers, start workflows, mutate readiness, or write Durable Object storage. A cold read derives the projection from durable provider endpoint records; an optional in-memory projection cache is disposable.
 - **Orchestration:** Cloudflare Workflows own durable multi-step jobs such as discovery, first-time runtime initialization, season ingestion, analytics, and administrative operations. The Worker-level polling coordinator selects eligible runtime identities and dispatches bounded refresh commands; it does not proxy provider requests.
 - **Realtime:** clients obtain an HTTP snapshot first, then subscribe through the single Multiplexer-owned `/stream` WebSocket. Notifications carry the changed state data (or the committed analytics publication), not merely a revision/invalidation. The SharedWorker applies ordered updates in memory. Notifications, gaps, and reconnects do not trigger hidden HTTP refetches.
-- **Storage:** SQLite-backed Durable Objects own runtime-scoped canonical provider records and runtime data. D1 owns discovery and operational/system records. KV holds read-heavy TBA season metadata and manually maintained season bounds, plus small disposable projections where appropriate. R2 and Redis are not used. A dedicated Cloudflare Queue/DLQ handles bounded season-ingestion batches only; provider refresh remains explicit runtime dispatch.
+- **Storage:** SQLite-backed Durable Objects own runtime-scoped canonical provider records and runtime data. D1 owns discovery and operational/system records. KV holds read-heavy TBA season metadata and manually maintained season bounds, plus small disposable projections where appropriate. R2 and Redis are not used. Two dedicated Cloudflare Queue/DLQ paths handle bounded season-ingestion batches and the one-time SQL storage migration. Provider refresh remains explicit runtime dispatch and does not use a Queue.
 - **Webhooks:** TBA sends directly to the Worker's `/webhooks/tba` ingress. There is no Vercel relay or Redis Pub/Sub layer.
 - **Remote display:** RemoteSessionRuntime owns remote-session signaling over Durable Object WebSockets.
 
@@ -71,6 +71,6 @@ Before production cutover, validate the clean Preview resource baseline, first-t
 - [Runtime and data lifecycle](docs/development/FIELDVIEW-RUNTIME.md)
 - [Cloudflare deployment model](docs/development/CLOUDFLARE-ENVIRONMENTS.md)
 - [EventState and analytics contracts](docs/EVENT-STATE-AND-ANALYTICS.md)
-- [Durable Object SQLite persistence investigation](docs/architecture/SQLITE-PERSISTENCE-DESIGN.md) — Alpha 4 design for the Alpha 5 relational migration.
+- [Durable Object SQLite persistence](docs/architecture/SQLITE-PERSISTENCE-DESIGN.md) — Alpha 4 first-pass SQL implementation, production migration reconciliation, and remaining cutover verification; Alpha 5 owns schema refinement and optimization.
 - [Architecture decisions](docs/architecture/decisions/)
 - [Production integration and cutover gate](docs/architecture/MIGRATION-PLAN.md)

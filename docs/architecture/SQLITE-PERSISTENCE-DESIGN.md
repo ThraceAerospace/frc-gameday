@@ -1,6 +1,6 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 SQL implementation deployed; production migration is in progress and population-wide verification remains pending
+**Status:** Alpha 4 SQL implementation deployed; registered EventRuntime/TeamRuntime migration completed; four-class legacy-state and read/write verification remain open
 **Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
 **Scope:** EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime Durable Object databases
 
@@ -140,7 +140,7 @@ Use additive, versioned schema migrations with explicit migration records. A mig
 
 The implemented `legacy-kv-to-relational-v1` migration is explicitly invoked at `/internal/admin/durable-object-storage/migrate` with a JSON body containing one `kind` and `identity`. The Worker routes to one EventRuntime, TeamRuntime, shared Multiplexer, or a specified RemoteSessionRuntime. Import is bounded in pages, inserts only missing SQL records, removes legacy KV entries, then writes a completion marker. Reads remain side-effect-free and can read legacy data until the marker exists. Repeated calls are idempotent.
 
-The migration is per object identity. Existing registered event and team identities still need an operator-driven sweep before claiming the full stored population has completed cutover. RemoteSessionRuntime objects are ephemeral and must be migrated by their six-digit session identity if a live legacy role claim must be retained. No remote migration or deployment has been run as part of this code change.
+The migration is per object identity. The production Workflow enumerates the registered EventRuntime and TeamRuntime identities; it does not enumerate the singleton Multiplexer or ephemeral RemoteSessionRuntime identities. The authenticated dispatcher supports `event`, `team`, `multiplexer` (identity `shared`), and `remote-session` (six-digit session identity), but the production Queue/Workflow sweep currently targets only event and team runtimes. The Multiplexer and any active RemoteSessionRuntime role claims therefore require an explicit one-off migration or a verified no-legacy-record determination before the entire four-class persistence gate can be closed.
 
 ## Cost and platform constraints
 
@@ -158,6 +158,45 @@ References:
 - [Cloudflare Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
 - [Cloudflare Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
+## Production migration reconciliation (2026-12-15)
+
+The production run is `sql-storage-migration-resume-20261205-1`. Its D1 system-record ledger (`admin/storage-migration/runs/<run-id>/record.json`) records `status=completed`, `stage=complete`, and completion at **2026-12-07 03:10:01 UTC**. The final Workflow step writes that state only after re-enumerating both registries and validating the exact receipt identity set.
+
+| Reconciliation measure | Verified result |
+|---|---:|
+| Registered EventRuntime identities | 588 |
+| Registered TeamRuntime identities | 3,831 |
+| Total event/team targets | 4,419 |
+| Event migration receipts | 588 |
+| Team migration receipts | 3,831 |
+| Completed batches | 177 |
+| Failed targets in final run | 0 |
+| Imported legacy records | 68,027 |
+| `runtime_metadata` rows | 25,335 |
+| `provider_resources` rows | 30,954 |
+| `provider_representations` rows | 2,575 |
+| `analytics_records` rows | 9,163 |
+
+The table counts sum to 68,027. The D1 registry counts, migration receipt counts, and live EventRuntime/TeamRuntime namespace object counts reconcile. At the 2026-12-15 audit, peeking the SQL migration Queue and its DLQ returned no visible messages.
+
+### Representative object checks
+
+All checks below were read-only and reported zero SQL row writes.
+
+- EventRuntime `2026mawne`: migration marker `legacy-kv-to-relational-v1`, imported count 30; 3 runtime metadata, 13 provider resources, 11 immutable representations, and 3 analytics records. `PRAGMA foreign_key_check` returned no rows.
+- TeamRuntime `frc3461`: migration marker `legacy-kv-to-relational-v1`, imported count 24; 6 runtime metadata, 11 provider resources, zero immutable representations, and 7 analytics records. `PRAGMA foreign_key_check` returned no rows.
+
+The typed `event_*` and `team_*` domain tables remain empty in these objects because Alpha 4's migration imports the first-pass generic provider/runtime/analytics records. Per-match and per-entity relational population is a deliberate Alpha 5 schema refinement, not an Alpha 4 migration requirement.
+
+Cloudflare rejected direct reads of the internal `_cf_KV` table and `PRAGMA integrity_check` with `SQLITE_AUTH`. Those checks are unavailable through the current SQL inspection API and are not claimed. The representative reads are not a substitute for the required production read/write smoke test; no production write test was performed during this audit.
+
+### Remaining cutover gaps and data-quality findings
+
+- The migration Workflow targets only EventRuntime and TeamRuntime. The live account also has one shared Multiplexer and ten RemoteSessionRuntime objects. The SQL schema is initialized for them, but no migration marker was found in the inspected Multiplexer or two RemoteSessionRuntime objects that reported stored data. That inventory flag does not prove legacy KV content exists; the hidden table is not directly readable. Migrate the shared Multiplexer and any active six-digit remote-session identities, or establish and record that no legacy application records remain.
+- TeamRuntime `frc3461` contains provider-resource metadata rows whose `season_year` is incorrectly set to `3461` for Statbotics team-year and FRC Colors team-color resources. Their JSON payloads retain the correct upstream season/content, but the SQL identity metadata is inaccurate. Do not rely on this metadata for season filtering until the resource-identity mapping and affected rows are repaired. Preserve the existing Alpha 4 resource keys while planning that repair; do not change identity generation without a data migration.
+- The SQL adapter's `delete()` path previously evaluated its migration-marker condition incorrectly and redundantly deleted the legacy KV key even after migration completion. Alpha 4 now checks whether the marker is absent before deleting the compatibility key; a regression test covers both pre- and post-marker behavior. This avoids unnecessary hidden-table writes after cutover.
+- The CI run after the previous Alpha 4 commit passed Worker bundle validation, workflow contract tests, workspace/runtime tests, and TypeScript validation. Its non-blocking lint job reported 33 errors and 82 warnings.
+
 ## Alpha 5 schema and optimization work
 
 - Final canonical resource identity tuple and whether one provider response can back multiple normalized resource families.
@@ -169,6 +208,6 @@ References:
 - Whether TeamEventState history is stored as immutable revisions or only the current row plus source manifest.
 - Expected event-size and multi-season growth benchmarks, including worst-case SQL query and object storage usage.
 
-**Alpha 4 implementation and production status:** the existing SQLite-backed classes initialize the SQL schema and use it for application records. The per-object import path, authenticated dispatcher, and bounded Queue/Workflow migration orchestrator are implemented and deployed. Wrangler class bindings and identities are unchanged. The production sweep is in progress across the registered EventRuntime and TeamRuntime population; quota exhaustion paused the first run, and a resume run now reuses prior per-runtime receipts so completed objects are not needlessly re-imported. Do not describe the cutover as complete until the resumed Workflow verifies a receipt for every registered runtime and post-migration reads are checked.
+**Alpha 4 implementation and production status:** all four Durable Object classes are configured as SQLite-backed and use the SQL storage adapter. The per-object import route, authenticated dispatcher, and bounded Queue/Workflow orchestrator are deployed. The registered EventRuntime/TeamRuntime production sweep completed after resuming from the daily row-write quota pause. The final run ledger verifies the event/team registry inventory against one receipt per identity. The Multiplexer and RemoteSessionRuntime populations are not included in that Workflow and remain a separate verification item. Representative event/team reads have been inspected, but a production post-migration write test has not been performed.
 
 **Alpha boundary:** Alpha 4 owns the first-pass SQL schema, application-record migration, and cutover verification. Alpha 5 owns schema refinement beyond this compatibility-preserving first pass, measured query/write optimization, retention/compaction policy, and consistent provider/FieldView ETag behavior. See [Alpha 4 / Alpha 5 scope](ALPHA-4-ALPHA-5-SCOPE.md).

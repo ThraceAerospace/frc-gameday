@@ -1,14 +1,15 @@
-# Production integration and cutover gate
+# Production integration and release validation
 
-**Target branch:** `fieldview-architecture-migration`  
-**Purpose:** final integration validation before merge to `main` and production deployment  
-**Resource baseline:** this branch has not been deployed; there is no branch-owned production data or legacy queue state to preserve.
+**Current implementation branch:** `alpha-4`  
+**Production Worker:** the environment-neutral `runtime` Worker is deployed with the top-level Wrangler configuration.  
+**Purpose:** track Preview integration, operational verification, and release gates for the current architecture.  
+**Resource baseline:** Production uses its production D1, KV, Durable Object, Workflow, and Queue bindings; branch Previews use isolated Preview D1/KV/DO resources and remain read-only where isolated Workflow execution is unavailable.
 
 ## Objective
 
-Validate the complete FieldView target architecture from a clean Cloudflare Preview baseline. The release is ready only when the application, runtime ownership boundaries, durable provider records, read projections, orchestration, and realtime data flow operate as one system.
+Validate the complete FieldView architecture across local CI, isolated Preview, and the already-deployed Production Worker. The release is ready for the next promotion only when runtime ownership boundaries, durable provider records, read projections, orchestration, and realtime data flow operate as one system.
 
-This document is a release gate, not permission to deploy production. Merge and production deployment remain separate operator-approved actions.
+This document is a validation gate, not permission to merge to `main` or deploy a new production version. The Alpha 4 Worker is already deployed; main-branch promotion and future production deployments remain separate operator-approved actions.
 
 ## Governing contracts
 
@@ -32,7 +33,7 @@ The event publication path now includes the derived EventState in the notificati
 ## Gate 1 — Repository and contract validation
 
 - Review the complete branch diff against `main`; verify that only intended product, runtime, configuration, test, and current documentation changes remain.
-- Confirm there are no Redis/ioredis imports, Vercel WebSocket or webhook relays, browser provider clients, R2 bindings, provider-refresh Queue paths, or Durable Object alarm handlers/calls. Confirm the only Queue producer/consumer is the bounded season-ingestion pipeline and its DLQ.
+- Confirm there are no Redis/ioredis imports, Vercel WebSocket or webhook relays, browser provider clients, R2 bindings, provider-refresh Queue paths, or Durable Object alarm handlers/calls. Confirm the only Queue paths are the bounded season-ingestion pipeline and the one-time SQL storage migration pipeline, each with its own DLQ. Provider refresh must remain explicit runtime dispatch and must not use a Queue.
 - Confirm provider acquisition is not duplicated after first-registration bootstrap.
 - Confirm EventState/TeamState are derived from endpoint records at read time and no persisted normalized-state fallback exists.
 - Confirm all state-change publications contain changed data, not revision-only invalidations.
@@ -108,17 +109,16 @@ Do not point public users or production TBA webhooks at Preview.
 - Confirm clean bootstrap and rollback/recovery procedures.
 - Obtain explicit approval for merge and separately for production deployment.
 
-## Gate 5 — Merge and cutover
+## Gate 5 — Main-branch promotion and release cutover
 
 After all gates pass:
 
-1. Prepare and review the migration pull request and complete diff.
-2. Merge to `main) only with explicit approval.
-3. Provision/apply production D1 schema and required Cloudflare resources according to the reviewed cutover sequence.
-4. Deploy the single `runtime` Worker using the top-level Wrangler configuration.
-5. Configure direct TBA webhook delivery and production secrets/access.
-6. Configure the Vercel frontend to use the production runtime URL.
-7. Run production smoke checks for discovery, event/team snapshots, realtime updates, analytics, webhooks, and remote sessions.
+1. Review the complete `alpha-4` to `main` diff and resolve all release-blocking findings.
+2. Merge to `main` only with explicit approval.
+3. Confirm production D1 schema, Durable Object namespaces, Workflow bindings, Queue bindings, secrets, and Access policy remain aligned with the reviewed Wrangler configuration.
+4. Deploy the single `runtime` Worker only when separately approved; use the top-level Wrangler configuration.
+5. Confirm direct TBA webhook delivery and the Vercel frontend's production runtime URL.
+6. Run post-promotion smoke checks for discovery, event/team snapshots, realtime updates, analytics, webhooks, and remote sessions.
 
 Do not combine merge approval with deployment approval. Do not preserve retired infrastructure merely for compatibility.
 

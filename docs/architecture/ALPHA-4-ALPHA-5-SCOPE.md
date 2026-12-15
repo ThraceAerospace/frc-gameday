@@ -45,9 +45,13 @@ Alpha 5 remains the follow-on data-platform optimization release. It builds on t
 
 ### Alpha 4 completion gate
 
-Alpha 4's SQL migration work is complete only when the production migration Workflow reaches complete, its final inventory/receipt verification succeeds for every registered event and team runtime, and representative post-migration reads and writes pass.
+Alpha 4's registered EventRuntime/TeamRuntime migration is complete only when the production Workflow reaches complete and its final inventory/receipt verification succeeds for every registered event and team runtime. That event/team sweep is now complete. The broader four-class persistence gate remains open until the shared Multiplexer and any active RemoteSessionRuntime legacy records are migrated or explicitly proven absent, and representative post-migration read/write verification is completed.
 
 A quota pause is an operational interruption, not a reason to redefine the migration as Alpha 5 work. Resume from recorded receipts after the quota window resets. Do not start a fresh full import that discards prior receipt history.
+
+### Migration scope and remaining four-class verification
+
+The production Workflow currently enumerates the D1 EventRuntime and TeamRuntime registries only. It does not enumerate the singleton Multiplexer or ephemeral RemoteSessionRuntime identities. The authenticated per-object migration route supports those kinds, but no population-wide sweep or no-legacy-record proof has been recorded for them. Do not treat the 4,419 event/team receipts as proof that every record in all four Durable Object classes has been cut over.
 
 ### Explicitly not required to finish Alpha 4
 
@@ -99,11 +103,12 @@ All other work already assigned to Alpha 5 remains there. This document clarifie
 ## Release acceptance criteria
 
 ### Alpha 4
-- [ ] SQL-backed application persistence is active for the runtime classes.
-- [ ] Production EventRuntime/TeamRuntime migration has a complete receipt for every registered identity.
-- [ ] Final Workflow inventory and receipt verification succeeds.
-- [ ] Representative reads and writes pass after migration.
-- [ ] No legacy record is retired before its SQL import and completion marker are verified.
+- [x] All four runtime classes are configured as SQLite-backed Durable Objects and use the SQL storage adapter.
+- [x] Production EventRuntime/TeamRuntime migration has a complete receipt for every registered identity.
+- [x] Final Workflow inventory and receipt verification succeeds for the registered EventRuntime/TeamRuntime population.
+- [ ] Shared Multiplexer and active RemoteSessionRuntime legacy state is migrated or explicitly proven absent.
+- [ ] Representative post-migration reads and writes pass for all in-scope runtime classes.
+- [x] The event/team migration imports SQL records before removing legacy keys and only reports completion after writing the per-object migration marker.
 
 ### Alpha 5
 - [ ] Schema refinements are justified by measured query and storage needs.
@@ -115,4 +120,4 @@ All other work already assigned to Alpha 5 remains there. This document clarifie
 
 ## Current operational note
 
-The first production migration run was interrupted when the account reached its daily Durable Object row-write quota. The migration is designed to resume from prior receipts. The active resume Workflow is tracked operationally; its completion must be verified before Alpha 4's SQL migration gate is marked complete.
+Production reconciliation (2026-12-15): run `sql-storage-migration-resume-20261205-1` completed on 2026-12-07 at 03:10:01 UTC. Its final ledger records 4,419/4,419 registered EventRuntime and TeamRuntime targets, 68,027 imported records, and aggregate table counts of 25,335 runtime metadata, 30,954 provider resources, 2,575 immutable provider representations, and 9,163 analytics records. The 588 event and 3,831 team registry entries reconcile with 588 event and 3,831 team receipts. The migration Queue and DLQ had no visible messages at the 2026-12-15 audit. This completes the registered event/team sweep, not the broader Multiplexer/RemoteSession or read/write verification gates.

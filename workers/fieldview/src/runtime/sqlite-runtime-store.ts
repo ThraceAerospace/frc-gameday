@@ -447,7 +447,9 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       : table === "provider_representations" ? canonicalResourceIdentity(key, table) + "|v" + (key.match(/:v(\d+)$/)?.[1] ?? "0")
         : key;
     const result = this.sqlStorage.exec(`DELETE FROM ${table} WHERE ${column} = ?`, canonicalKey);
-    if (!this.completedMigrationImportedCount() !== null) await this.storage.delete(key);
+    // Before the completion marker, reads may still fall back to legacy KV.
+    // Keep both stores consistent until the marker commits; afterward SQL is canonical.
+    if (this.completedMigrationImportedCount() === null) await this.storage.delete(key);
     return (result.rowsWritten ?? 0) > 0;
   }
 
