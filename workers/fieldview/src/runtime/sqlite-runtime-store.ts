@@ -458,8 +458,6 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
       return rows.map((item) => map.get(item.team_key) ?? { key: item.team_key });
     }
-    const asRecord = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
-    const asRecordValue = (value: unknown): Record<string, unknown> | null => value && typeof value === "object" ? value as Record<string, unknown> : null;
     const makeRecord = (wins: unknown, losses: unknown, ties: unknown) =>
       wins === null && losses === null && ties === null ? null : { wins, losses, ties };
 
