@@ -104,7 +104,7 @@ function storageKeyColumn(table: RuntimeTable): string {
   return table === "provider_resources" || table === "provider_representations" ? "storage_key" : "record_key";
 }
 
-function canonicalResourceIdentity(key: string, table: RuntimeTable): string {
+export function canonicalResourceIdentity(key: string, table: RuntimeTable): string {
   const endpoint = table === "provider_representations"
     ? key.slice("source:".length).replace(/:v\d+$/, "")
     : key.slice("endpoint:".length);
