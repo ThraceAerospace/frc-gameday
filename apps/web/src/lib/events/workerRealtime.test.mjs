@@ -93,6 +93,21 @@ test("SharedWorker applies data-bearing event updates without refetching from st
   assert.equal(received.at(-1).version, 1);
 
   socket.receive(JSON.stringify({
+    type: "analytics.changed",
+    protocol: 1,
+    schema_version: 1,
+    topic: "analytics",
+    resource: "event-analytics",
+    change: "snapshot",
+    event_key: "2026test",
+    version: 1,
+    data: { event_key: "2026test", revision: 1, status: "succeeded" },
+  }));
+  assert.deepEqual(requestOrder, [
+    "https://runtime.example.test/events/2026test/snapshot",
+  ], "analytics notifications are not part of the event-state realtime transport");
+
+  socket.receive(JSON.stringify({
     type: "snapshot.changed",
     protocol: 1,
     schema_version: 1,
