@@ -18,6 +18,8 @@ The current identity builder deliberately does not include `limit` or `offset` i
 
 This matters before implementing Statbotics collection pagination or event-wide `/team_events` acquisition. Alpha 4 should aggregate pages into one logical endpoint representation, or Alpha 5 must define page-aware identities and an aggregate publication model. Do not persist pages independently under the current identity function.
 
+Alpha 5 contract work now explicitly tests that pagination parameters do not change the logical resource identity while content-affecting query filters do. The canonical identity builder includes stable, sorted non-scope filters (for example Statbotics `elim=true/false`) and excludes only pagination and scope dimensions already represented in the identity. This closes one known collision class, but does not replace the longer-term typed provider-operation identity design.
+
 ### 3. Provider inference and scope parsing are coupled to endpoint syntax
 
 Provider identity is inferred from route names such as `matches`, `team_year`, `team_event`, and numeric `/team/{number}` paths. Scope and season extraction use a mixture of route-specific branches and regular-expression fallbacks. This is brittle when provider APIs add operations or alter query serialization.
