@@ -1414,7 +1414,7 @@ export class EventRuntime extends DurableObjectBase {
       );
 
       if (!response.ok) {
-        if (pageIndex === 0) return response;
+        if (offset === 0) return response;
         return new Response(null, {
           status: 502,
           statusText: `Incomplete Statbotics matches collection at offset ${offset} (HTTP ${response.status})`,
