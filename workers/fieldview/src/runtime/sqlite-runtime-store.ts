@@ -215,6 +215,22 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
 
   get isSqlite(): boolean { return Boolean(this.sqlStorage); }
 
+  private addColumnIfMissing(table: string, column: string, definition: string): void {
+    if (!this.sqlStorage) return;
+    const columns = this.sqlStorage.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
+    if (!columns.some((item) => item.name === column)) {
+      this.sqlStorage.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
+  private dropColumnIfPresent(table: string, column: string): void {
+    if (!this.sqlStorage) return;
+    const columns = this.sqlStorage.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray();
+    if (columns.some((item) => item.name === column)) {
+      this.sqlStorage.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+    }
+  }
+
   initialize(): void {
     if (!this.sqlStorage) return;
     this.sqlStorage.exec("PRAGMA foreign_keys = ON");
@@ -236,6 +252,18 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       this.sqlStorage.exec("DROP TABLE IF EXISTS event_teams");
     }
     this.sqlStorage.exec(runtimeSchema);
+    if (this.schemaKind === "event" && version < 4) {
+      this.addColumnIfMissing("event_matches", "predicted_time", "INTEGER");
+      this.addColumnIfMissing("event_matches", "post_result_time", "INTEGER");
+      this.addColumnIfMissing("event_matches", "winning_alliance", "TEXT");
+      this.addColumnIfMissing("event_matches", "red_score", "INTEGER");
+      this.addColumnIfMissing("event_matches", "blue_score", "INTEGER");
+      this.dropColumnIfPresent("event_metadata", "record_json");
+      this.dropColumnIfPresent("event_matches", "record_json");
+    } else if (this.schemaKind === "team" && version < 4) {
+      this.dropColumnIfPresent("team_season_metadata", "record_json");
+      this.dropColumnIfPresent("team_season_events", "record_json");
+    }
     if (version < 1) this.sqlStorage.exec(
       "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)", 1, Date.now(),
     );
@@ -354,6 +382,372 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     return this.storage.get<T>(key);
   }
 
+  private writeEventDomainRows(
+    key: string,
+    value: unknown,
+    fields: Record<string, unknown>,
+  ): void {
+    if (this.schemaKind !== "event" || !this.sqlStorage) return;
+    const state = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const eventKey = typeof fields.scope_key === "string" ? fields.scope_key : null;
+    const seasonYear = typeof fields.season_year === "number" ? fields.season_year : null;
+    const provider = typeof fields.provider === "string" ? fields.provider : null;
+    const resourceType = typeof fields.resource_kind === "string" ? fields.resource_kind : null;
+    const endpoint = typeof state.endpoint === "string" ? state.endpoint : key.slice("endpoint:".length);
+    const responseVersion = typeof state.validatorRevision === "number" ? state.validatorRevision : 0;
+    const normalizedRevision = typeof state.revision === "number" ? state.revision : 0;
+    if (!eventKey || !seasonYear || !provider || !resourceType || responseVersion < 1) return;
+
+    const sql = this.sqlStorage;
+    const now = Date.now();
+    const fetchedAt = typeof state.lastFetchedAt === "number" ? state.lastFetchedAt : now;
+    const etag = typeof state.etag === "string" ? state.etag : null;
+    const providerData = state.providerData;
+    if (providerData !== null && providerData !== undefined) {
+      const responseJson = parsePayload(providerData);
+      let hash = 0x811c9dc5;
+      for (let index = 0; index < responseJson.length; index += 1) {
+        hash ^= responseJson.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      const contentHash = hash.toString(16).padStart(8, "0");
+      sql.exec(
+        \`INSERT OR IGNORE INTO event_provider_responses(
+          season_year, provider, resource_type, resource_key, response_version,
+          etag, last_modified, fetched_at, http_status, content_hash, response_json
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)\`,
+        seasonYear, provider, resourceType, endpoint, responseVersion, etag,
+        fetchedAt, contentHash, responseJson,
+      );
+      sql.exec(
+        \`INSERT INTO event_provider_response_current(
+          season_year, provider, resource_type, resource_key, response_version, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(season_year, provider, resource_type, resource_key)
+        DO UPDATE SET response_version = excluded.response_version, updated_at = excluded.updated_at
+        WHERE event_provider_response_current.response_version < excluded.response_version\`,
+        seasonYear, provider, resourceType, endpoint, responseVersion, now,
+      );
+    }
+
+    if (normalizedRevision < 1) return;
+    const source = [provider, resourceType, endpoint, responseVersion] as const;
+    const data = state.data;
+
+    if (provider === "tba" && resourceType === "event" && data && typeof data === "object") {
+      const event = data as Record<string, unknown>;
+      sql.exec(
+        \`INSERT OR IGNORE INTO event_metadata(
+          season_year, event_key, name, event_type, city, state_prov, country,
+          start_date, end_date, timezone, source_provider, source_resource_type,
+          source_resource_key, source_response_version, normalized_revision, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+        seasonYear, eventKey,
+        typeof event.name === "string" ? event.name : null,
+        event.event_type == null ? null : String(event.event_type),
+        typeof event.city === "string" ? event.city : null,
+        typeof event.state_prov === "string" ? event.state_prov : null,
+        typeof event.country === "string" ? event.country : null,
+        typeof event.start_date === "string" ? event.start_date : null,
+        typeof event.end_date === "string" ? event.end_date : null,
+        typeof event.timezone === "string" ? event.timezone : null,
+        ...source.slice(0, 3), source[3], normalizedRevision, now,
+      );
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "matches" && Array.isArray(data)) {
+      for (const item of data) {
+        if (!item || typeof item !== "object") continue;
+        const match = item as Record<string, unknown>;
+        const matchKey = typeof match.key === "string" ? match.key : null;
+        const compLevel = typeof match.comp_level === "string" ? match.comp_level : null;
+        const setNumber = typeof match.set_number === "number" ? match.set_number : null;
+        const matchNumber = typeof match.match_number === "number" ? match.match_number : null;
+        if (!matchKey || !compLevel || setNumber === null || matchNumber === null) continue;
+        const alliances = match.alliances && typeof match.alliances === "object"
+          ? match.alliances as Record<string, unknown> : {};
+        const red = alliances.red && typeof alliances.red === "object"
+          ? alliances.red as Record<string, unknown> : {};
+        const blue = alliances.blue && typeof alliances.blue === "object"
+          ? alliances.blue as Record<string, unknown> : {};
+        sql.exec(
+          \`INSERT OR IGNORE INTO event_matches(
+            season_year, event_key, match_key, comp_level, set_number, match_number,
+            scheduled_time, actual_time, predicted_time, post_result_time,
+            winning_alliance, red_score, blue_score, normalized_revision,
+            source_provider, source_resource_type, source_resource_key,
+            source_response_version, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          seasonYear, eventKey, matchKey, compLevel, setNumber, matchNumber,
+          typeof match.time === "number" ? match.time : null,
+          typeof match.actual_time === "number" ? match.actual_time : null,
+          typeof match.predicted_time === "number" ? match.predicted_time : null,
+          typeof match.post_result_time === "number" ? match.post_result_time : null,
+          typeof match.winning_alliance === "string" ? match.winning_alliance : null,
+          typeof red.score === "number" ? red.score : null,
+          typeof blue.score === "number" ? blue.score : null,
+          normalizedRevision, ...source, now,
+        );
+        for (const color of ["red", "blue"] as const) {
+          const alliance = color === "red" ? red : blue;
+          sql.exec(
+            \`INSERT OR IGNORE INTO event_match_alliances(
+              season_year, event_key, match_key, normalized_revision, alliance_color, score
+            ) VALUES (?, ?, ?, ?, ?, ?)\`,
+            seasonYear, eventKey, matchKey, normalizedRevision, color,
+            typeof alliance.score === "number" ? alliance.score : null,
+          );
+          const teams = Array.isArray(alliance.team_keys) ? alliance.team_keys : [];
+          const surrogates = new Set(Array.isArray(alliance.surrogate_team_keys) ? alliance.surrogate_team_keys : []);
+          const disqualified = new Set(Array.isArray(alliance.dq_team_keys) ? alliance.dq_team_keys : []);
+          teams.forEach((team, teamOrder) => {
+            if (typeof team !== "string") return;
+            sql.exec(
+              \`INSERT OR IGNORE INTO event_match_alliance_teams(
+                season_year, event_key, match_key, normalized_revision, alliance_color,
+                team_key, team_order, is_surrogate, is_dq
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+              seasonYear, eventKey, matchKey, normalizedRevision, color, team, teamOrder,
+              surrogates.has(team) ? 1 : 0, disqualified.has(team) ? 1 : 0,
+            );
+          });
+        }
+        const breakdowns = match.score_breakdown && typeof match.score_breakdown === "object"
+          ? match.score_breakdown as Record<string, unknown> : {};
+        for (const color of ["red", "blue"] as const) {
+          const breakdown = breakdowns[color] && typeof breakdowns[color] === "object"
+            ? breakdowns[color] as Record<string, unknown> : {};
+          for (const [metricKey, metricValue] of Object.entries(breakdown)) {
+            if (typeof metricValue === "number") {
+              sql.exec(
+                \`INSERT OR IGNORE INTO event_match_score_breakdowns(
+                  season_year, event_key, match_key, normalized_revision, alliance_color,
+                  metric_key, numeric_value, text_value
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)\`,
+                seasonYear, eventKey, matchKey, normalizedRevision, color, metricKey, metricValue,
+              );
+            } else if (typeof metricValue === "string" || typeof metricValue === "boolean") {
+              sql.exec(
+                \`INSERT OR IGNORE INTO event_match_score_breakdowns(
+                  season_year, event_key, match_key, normalized_revision, alliance_color,
+                  metric_key, numeric_value, text_value
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)\`,
+                seasonYear, eventKey, matchKey, normalizedRevision, color, metricKey, String(metricValue),
+              );
+            }
+          }
+        }
+        if (Array.isArray(match.videos)) {
+          for (const video of match.videos) {
+            if (!video || typeof video !== "object") continue;
+            const videoRecord = video as Record<string, unknown>;
+            if (typeof videoRecord.type !== "string" || typeof videoRecord.key !== "string") continue;
+            sql.exec(
+              \`INSERT OR IGNORE INTO event_match_videos(
+                season_year, event_key, match_key, normalized_revision, video_type, video_key
+              ) VALUES (?, ?, ?, ?, ?, ?)\`,
+              seasonYear, eventKey, matchKey, normalizedRevision, videoRecord.type, videoRecord.key,
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "teams" && Array.isArray(data)) {
+      for (const item of data) {
+        if (!item || typeof item !== "object") continue;
+        const teamKey = (item as Record<string, unknown>).key;
+        if (typeof teamKey !== "string") continue;
+        sql.exec(
+          \`INSERT OR IGNORE INTO event_teams(
+            season_year, event_key, team_key, normalized_revision, source_provider,
+            source_resource_type, source_resource_key, source_response_version, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          seasonYear, eventKey, teamKey, normalizedRevision, ...source, now,
+        );
+      }
+      return;
+    }
+
+    if (provider === "statbotics" && resourceType === "matches" && Array.isArray(data)) {
+      for (const item of data) {
+        if (!item || typeof item !== "object") continue;
+        const match = item as Record<string, unknown>;
+        const matchKey = typeof match.key === "string" ? match.key : null;
+        if (!matchKey) continue;
+        const result = match.result && typeof match.result === "object"
+          ? match.result as Record<string, unknown> : {};
+        sql.exec(
+          \`INSERT OR IGNORE INTO event_statbotics_matches(
+            season_year, event_key, match_key, comp_level, set_number, match_number,
+            match_time, predicted_time, status, winning_alliance, red_score, blue_score,
+            normalized_revision, source_provider, source_resource_type, source_resource_key,
+            source_response_version, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          seasonYear, eventKey, matchKey,
+          typeof match.comp_level === "string" ? match.comp_level : null,
+          typeof match.set_number === "number" ? match.set_number : null,
+          typeof match.match_number === "number" ? match.match_number : null,
+          typeof match.time === "number" ? match.time : null,
+          typeof match.predicted_time === "number" ? match.predicted_time : null,
+          typeof match.status === "string" ? match.status : null,
+          typeof result.winner === "string" ? result.winner : null,
+          typeof result.red_score === "number" ? result.red_score : null,
+          typeof result.blue_score === "number" ? result.blue_score : null,
+          normalizedRevision, ...source, now,
+        );
+        const preEpas = match.pre_epas && typeof match.pre_epas === "object"
+          ? match.pre_epas as Record<string, unknown> : {};
+        const postEpas = match.epas && typeof match.epas === "object"
+          ? match.epas as Record<string, unknown> : {};
+        const teamNumbers = new Set([...Object.keys(preEpas), ...Object.keys(postEpas)]);
+        for (const teamText of teamNumbers) {
+          const teamNumber = Number(teamText);
+          if (!Number.isSafeInteger(teamNumber) || teamNumber < 1) continue;
+          const pre = preEpas[teamText] && typeof preEpas[teamText] === "object"
+            ? preEpas[teamText] as Record<string, unknown> : {};
+          const post = postEpas[teamText] && typeof postEpas[teamText] === "object"
+            ? postEpas[teamText] as Record<string, unknown> : {};
+          const metric = (record: Record<string, unknown>, name: string) =>
+            typeof record[name] === "number" ? record[name] as number : null;
+          sql.exec(
+            \`INSERT OR IGNORE INTO event_match_statbotics_team_epa(
+              season_year, event_key, match_key, normalized_revision, team_number,
+              pre_epa, pre_auto_epa, pre_teleop_epa, pre_endgame_epa,
+              post_epa, post_auto_epa, post_teleop_epa, post_endgame_epa
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+            seasonYear, eventKey, matchKey, normalizedRevision, teamNumber,
+            metric(pre, "epa"), metric(pre, "auto_epa"), metric(pre, "teleop_epa"), metric(pre, "endgame_epa"),
+            metric(post, "epa"), metric(post, "auto_epa"), metric(post, "teleop_epa"), metric(post, "endgame_epa"),
+          );
+        }
+      }
+    }
+  }
+
+  private writeTeamDomainRows(
+    key: string,
+    value: unknown,
+    fields: Record<string, unknown>,
+  ): void {
+    if (this.schemaKind !== "team" || !this.sqlStorage) return;
+    const state = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const teamKey = typeof fields.scope_key === "string" ? fields.scope_key : null;
+    const seasonYear = typeof fields.season_year === "number" ? fields.season_year : null;
+    const provider = typeof fields.provider === "string" ? fields.provider : null;
+    const resourceType = typeof fields.resource_kind === "string" ? fields.resource_kind : null;
+    const endpoint = typeof state.endpoint === "string" ? state.endpoint : key.slice("endpoint:".length);
+    const responseVersion = typeof state.validatorRevision === "number" ? state.validatorRevision : 0;
+    const normalizedRevision = typeof state.revision === "number" ? state.revision : 0;
+    if (!teamKey || !provider || !resourceType || responseVersion < 1) return;
+
+    const sql = this.sqlStorage;
+    const now = Date.now();
+    const fetchedAt = typeof state.lastFetchedAt === "number" ? state.lastFetchedAt : now;
+    const etag = typeof state.etag === "string" ? state.etag : null;
+    const providerData = state.providerData;
+    if (seasonYear !== null && providerData !== null && providerData !== undefined) {
+      const responseJson = parsePayload(providerData);
+      let hash = 0x811c9dc5;
+      for (let index = 0; index < responseJson.length; index += 1) {
+        hash ^= responseJson.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      const contentHash = hash.toString(16).padStart(8, "0");
+      sql.exec(
+        \`INSERT OR IGNORE INTO team_provider_responses(
+          season_year, provider, resource_type, resource_key, response_version,
+          etag, last_modified, fetched_at, http_status, content_hash, response_json
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)\`,
+        seasonYear, provider, resourceType, endpoint, responseVersion, etag,
+        fetchedAt, contentHash, responseJson,
+      );
+      sql.exec(
+        \`INSERT INTO team_provider_response_current(
+          season_year, provider, resource_type, resource_key, response_version, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(season_year, provider, resource_type, resource_key)
+        DO UPDATE SET response_version = excluded.response_version, updated_at = excluded.updated_at
+        WHERE team_provider_response_current.response_version < excluded.response_version\`,
+        seasonYear, provider, resourceType, endpoint, responseVersion, now,
+      );
+    }
+
+    const data = state.data;
+    if (provider === "tba" && resourceType === "team" && data && typeof data === "object" &&
+        normalizedRevision > 0) {
+      const team = data as Record<string, unknown>;
+      const teamNumber = typeof team.team_number === "number"
+        ? team.team_number
+        : Number(teamKey.replace(/^frc/i, ""));
+      if (Number.isSafeInteger(teamNumber) && teamNumber > 0) {
+        sql.exec(
+          \`INSERT INTO team_metadata(
+            team_key, team_number, nickname, name, city, state_prov, country,
+            website, rookie_year, source_resource_id, normalized_revision, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(team_key) DO UPDATE SET
+            team_number=excluded.team_number, nickname=excluded.nickname, name=excluded.name,
+            city=excluded.city, state_prov=excluded.state_prov, country=excluded.country,
+            website=excluded.website, rookie_year=excluded.rookie_year,
+            source_resource_id=excluded.source_resource_id,
+            normalized_revision=excluded.normalized_revision, updated_at=excluded.updated_at
+          WHERE team_metadata.normalized_revision < excluded.normalized_revision\`,
+          teamKey, teamNumber,
+          typeof team.nickname === "string" ? team.nickname : null,
+          typeof team.name === "string" ? team.name : null,
+          typeof team.city === "string" ? team.city : null,
+          typeof team.state_prov === "string" ? team.state_prov : null,
+          typeof team.country === "string" ? team.country : null,
+          typeof team.website === "string" ? team.website : null,
+          typeof team.rookie_year === "number" ? team.rookie_year : null,
+          canonicalResourceIdentity(key, "provider_resources"),
+          normalizedRevision, now,
+        );
+      }
+      return;
+    }
+
+    if (seasonYear === null || normalizedRevision < 1) return;
+    const source = [provider, resourceType, endpoint, responseVersion] as const;
+    if (provider === "tba" && resourceType.split("/")[0] === "events" && Array.isArray(data)) {
+      for (const [eventOrder, item] of data.entries()) {
+        if (!item || typeof item !== "object") continue;
+        const eventKey = (item as Record<string, unknown>).key;
+        if (typeof eventKey !== "string") continue;
+        sql.exec(
+          \`INSERT OR IGNORE INTO team_season_events(
+            season_year, team_key, event_key, event_order, source_provider,
+            source_resource_type, source_resource_key, source_response_version,
+            normalized_revision, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          seasonYear, teamKey, eventKey, eventOrder, ...source, normalizedRevision, now,
+        );
+      }
+      return;
+    }
+
+    const teamEventMatch = endpoint.match(/\/event\/(20\d{2}[a-z0-9_-]+)\/matches(?:\?|$)/i);
+    if (provider === "tba" && teamEventMatch && Array.isArray(data)) {
+      const eventKey = teamEventMatch[1]!;
+      for (const item of data) {
+        if (!item || typeof item !== "object") continue;
+        const matchKey = (item as Record<string, unknown>).key;
+        if (typeof matchKey !== "string") continue;
+        sql.exec(
+          \`INSERT OR IGNORE INTO team_event_matches(
+            season_year, team_key, event_key, match_key, normalized_revision,
+            source_provider, source_resource_type, source_resource_key,
+            source_response_version, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          seasonYear, teamKey, eventKey, matchKey, normalizedRevision, ...source, now,
+        );
+      }
+    }
+  }
+
   private writeSql(key: string, value: unknown): void {
     const sql = this.sqlStorage!;
     const table = classify(key);
@@ -367,6 +761,8 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         WHERE provider_resources.payload_json <> excluded.payload_json`,
       canonicalResourceIdentity(key, table), key, fields.provider, fields.resource_kind, fields.scope_key, fields.season_year, fields.status, fields.etag,
       fields.last_fetched_at, fields.expires_at, fields.validator_revision, fields.content_revision, now, payload);
+      this.writeEventDomainRows(key, value, fields);
+      this.writeTeamDomainRows(key, value, fields);
       return;
     }
     if (table === "provider_representations") {
