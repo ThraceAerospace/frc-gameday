@@ -8,7 +8,7 @@
  * presentation/identity is season-specific; the team number identifies the
  * runtime only, not a seasonless domain row.
  */
-export const TEAM_RUNTIME_SCHEMA_VERSION = 4;
+export const TEAM_RUNTIME_SCHEMA_VERSION = 6;
 
 export const TEAM_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS team_provider_responses (
