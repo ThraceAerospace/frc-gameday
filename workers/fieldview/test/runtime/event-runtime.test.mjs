@@ -878,6 +878,8 @@ test("EventRuntime accepts analytics publication only for the current event sour
   storage.values.set("snapshot-revision", 0);
   let teamRuntimeCalls = 0;
   const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
     RUNTIME_ADMIN_TOKEN: "admin",
     TEAM_RUNTIME: {
       idFromName: (key) => key,
@@ -1017,7 +1019,11 @@ test("EventRuntime exposes durable analytics due state for coordinator recovery"
 
 test("EventRuntime inspection GETs do not bind an uninitialized identity", async () => {
   const storage = new MemoryStorage();
-  const runtime = new EventRuntime({ storage }, { RUNTIME_ADMIN_TOKEN: "admin" });
+  const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    RUNTIME_ADMIN_TOKEN: "admin",
+  });
   const response = await runtime.fetch(new Request("https://event-runtime/analytics-state", {
     headers: {
       Authorization: "Bearer admin",
@@ -1214,6 +1220,8 @@ test("EventRuntime discovery registration is idempotent and never acquires provi
 test("EventRuntime discovery registration rejects unauthorized and mismatched identities", async () => {
   const storage = new MemoryStorage();
   const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
   });
   const request = (token, eventKey) => runtime.fetch(new Request("https://event-runtime/register", {
