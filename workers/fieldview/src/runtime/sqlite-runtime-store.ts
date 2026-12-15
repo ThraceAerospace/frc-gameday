@@ -412,20 +412,20 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       }
       const contentHash = hash.toString(16).padStart(8, "0");
       sql.exec(
-        \`INSERT OR IGNORE INTO event_provider_responses(
+        `INSERT OR IGNORE INTO event_provider_responses(
           season_year, provider, resource_type, resource_key, response_version,
           etag, last_modified, fetched_at, http_status, content_hash, response_json
-        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)\`,
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)`,
         seasonYear, provider, resourceType, endpoint, responseVersion, etag,
         fetchedAt, contentHash, responseJson,
       );
       sql.exec(
-        \`INSERT INTO event_provider_response_current(
+        `INSERT INTO event_provider_response_current(
           season_year, provider, resource_type, resource_key, response_version, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(season_year, provider, resource_type, resource_key)
         DO UPDATE SET response_version = excluded.response_version, updated_at = excluded.updated_at
-        WHERE event_provider_response_current.response_version < excluded.response_version\`,
+        WHERE event_provider_response_current.response_version < excluded.response_version`,
         seasonYear, provider, resourceType, endpoint, responseVersion, now,
       );
     }
@@ -437,11 +437,11 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     if (provider === "tba" && resourceType === "event" && data && typeof data === "object") {
       const event = data as Record<string, unknown>;
       sql.exec(
-        \`INSERT OR IGNORE INTO event_metadata(
+        `INSERT OR IGNORE INTO event_metadata(
           season_year, event_key, name, event_type, city, state_prov, country,
           start_date, end_date, timezone, source_provider, source_resource_type,
           source_resource_key, source_response_version, normalized_revision, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         seasonYear, eventKey,
         typeof event.name === "string" ? event.name : null,
         event.event_type == null ? null : String(event.event_type),
@@ -472,13 +472,13 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         const blue = alliances.blue && typeof alliances.blue === "object"
           ? alliances.blue as Record<string, unknown> : {};
         sql.exec(
-          \`INSERT OR IGNORE INTO event_matches(
+          `INSERT OR IGNORE INTO event_matches(
             season_year, event_key, match_key, comp_level, set_number, match_number,
             scheduled_time, actual_time, predicted_time, post_result_time,
             winning_alliance, red_score, blue_score, normalized_revision,
             source_provider, source_resource_type, source_resource_key,
             source_response_version, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           seasonYear, eventKey, matchKey, compLevel, setNumber, matchNumber,
           typeof match.time === "number" ? match.time : null,
           typeof match.actual_time === "number" ? match.actual_time : null,
@@ -492,9 +492,9 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         for (const color of ["red", "blue"] as const) {
           const alliance = color === "red" ? red : blue;
           sql.exec(
-            \`INSERT OR IGNORE INTO event_match_alliances(
+            `INSERT OR IGNORE INTO event_match_alliances(
               season_year, event_key, match_key, normalized_revision, alliance_color, score
-            ) VALUES (?, ?, ?, ?, ?, ?)\`,
+            ) VALUES (?, ?, ?, ?, ?, ?)`,
             seasonYear, eventKey, matchKey, normalizedRevision, color,
             typeof alliance.score === "number" ? alliance.score : null,
           );
@@ -504,10 +504,10 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
           teams.forEach((team, teamOrder) => {
             if (typeof team !== "string") return;
             sql.exec(
-              \`INSERT OR IGNORE INTO event_match_alliance_teams(
+              `INSERT OR IGNORE INTO event_match_alliance_teams(
                 season_year, event_key, match_key, normalized_revision, alliance_color,
                 team_key, team_order, is_surrogate, is_dq
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               seasonYear, eventKey, matchKey, normalizedRevision, color, team, teamOrder,
               surrogates.has(team) ? 1 : 0, disqualified.has(team) ? 1 : 0,
             );
@@ -521,18 +521,18 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
           for (const [metricKey, metricValue] of Object.entries(breakdown)) {
             if (typeof metricValue === "number") {
               sql.exec(
-                \`INSERT OR IGNORE INTO event_match_score_breakdowns(
+                `INSERT OR IGNORE INTO event_match_score_breakdowns(
                   season_year, event_key, match_key, normalized_revision, alliance_color,
                   metric_key, numeric_value, text_value
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)\`,
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
                 seasonYear, eventKey, matchKey, normalizedRevision, color, metricKey, metricValue,
               );
             } else if (typeof metricValue === "string" || typeof metricValue === "boolean") {
               sql.exec(
-                \`INSERT OR IGNORE INTO event_match_score_breakdowns(
+                `INSERT OR IGNORE INTO event_match_score_breakdowns(
                   season_year, event_key, match_key, normalized_revision, alliance_color,
                   metric_key, numeric_value, text_value
-                ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)\`,
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
                 seasonYear, eventKey, matchKey, normalizedRevision, color, metricKey, String(metricValue),
               );
             }
@@ -544,9 +544,9 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
             const videoRecord = video as Record<string, unknown>;
             if (typeof videoRecord.type !== "string" || typeof videoRecord.key !== "string") continue;
             sql.exec(
-              \`INSERT OR IGNORE INTO event_match_videos(
+              `INSERT OR IGNORE INTO event_match_videos(
                 season_year, event_key, match_key, normalized_revision, video_type, video_key
-              ) VALUES (?, ?, ?, ?, ?, ?)\`,
+              ) VALUES (?, ?, ?, ?, ?, ?)`,
               seasonYear, eventKey, matchKey, normalizedRevision, videoRecord.type, videoRecord.key,
             );
           }
@@ -561,10 +561,10 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         const teamKey = (item as Record<string, unknown>).key;
         if (typeof teamKey !== "string") continue;
         sql.exec(
-          \`INSERT OR IGNORE INTO event_teams(
+          `INSERT OR IGNORE INTO event_teams(
             season_year, event_key, team_key, normalized_revision, source_provider,
             source_resource_type, source_resource_key, source_response_version, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           seasonYear, eventKey, teamKey, normalizedRevision, ...source, now,
         );
       }
@@ -580,12 +580,12 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         const result = match.result && typeof match.result === "object"
           ? match.result as Record<string, unknown> : {};
         sql.exec(
-          \`INSERT OR IGNORE INTO event_statbotics_matches(
+          `INSERT OR IGNORE INTO event_statbotics_matches(
             season_year, event_key, match_key, comp_level, set_number, match_number,
             match_time, predicted_time, status, winning_alliance, red_score, blue_score,
             normalized_revision, source_provider, source_resource_type, source_resource_key,
             source_response_version, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           seasonYear, eventKey, matchKey,
           typeof match.comp_level === "string" ? match.comp_level : null,
           typeof match.set_number === "number" ? match.set_number : null,
@@ -613,11 +613,11 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
           const metric = (record: Record<string, unknown>, name: string) =>
             typeof record[name] === "number" ? record[name] as number : null;
           sql.exec(
-            \`INSERT OR IGNORE INTO event_match_statbotics_team_epa(
+            `INSERT OR IGNORE INTO event_match_statbotics_team_epa(
               season_year, event_key, match_key, normalized_revision, team_number,
               pre_epa, pre_auto_epa, pre_teleop_epa, pre_endgame_epa,
               post_epa, post_auto_epa, post_teleop_epa, post_endgame_epa
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             seasonYear, eventKey, matchKey, normalizedRevision, teamNumber,
             metric(pre, "epa"), metric(pre, "auto_epa"), metric(pre, "teleop_epa"), metric(pre, "endgame_epa"),
             metric(post, "epa"), metric(post, "auto_epa"), metric(post, "teleop_epa"), metric(post, "endgame_epa"),
@@ -657,20 +657,20 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       }
       const contentHash = hash.toString(16).padStart(8, "0");
       sql.exec(
-        \`INSERT OR IGNORE INTO team_provider_responses(
+        `INSERT OR IGNORE INTO team_provider_responses(
           season_year, provider, resource_type, resource_key, response_version,
           etag, last_modified, fetched_at, http_status, content_hash, response_json
-        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)\`,
+        ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 200, ?, ?)`,
         seasonYear, provider, resourceType, endpoint, responseVersion, etag,
         fetchedAt, contentHash, responseJson,
       );
       sql.exec(
-        \`INSERT INTO team_provider_response_current(
+        `INSERT INTO team_provider_response_current(
           season_year, provider, resource_type, resource_key, response_version, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(season_year, provider, resource_type, resource_key)
         DO UPDATE SET response_version = excluded.response_version, updated_at = excluded.updated_at
-        WHERE team_provider_response_current.response_version < excluded.response_version\`,
+        WHERE team_provider_response_current.response_version < excluded.response_version`,
         seasonYear, provider, resourceType, endpoint, responseVersion, now,
       );
     }
@@ -684,7 +684,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         : Number(teamKey.replace(/^frc/i, ""));
       if (Number.isSafeInteger(teamNumber) && teamNumber > 0) {
         sql.exec(
-          \`INSERT INTO team_metadata(
+          `INSERT INTO team_metadata(
             team_key, team_number, nickname, name, city, state_prov, country,
             website, rookie_year, source_resource_id, normalized_revision, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -694,7 +694,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
             website=excluded.website, rookie_year=excluded.rookie_year,
             source_resource_id=excluded.source_resource_id,
             normalized_revision=excluded.normalized_revision, updated_at=excluded.updated_at
-          WHERE team_metadata.normalized_revision < excluded.normalized_revision\`,
+          WHERE team_metadata.normalized_revision < excluded.normalized_revision`,
           teamKey, teamNumber,
           typeof team.nickname === "string" ? team.nickname : null,
           typeof team.name === "string" ? team.name : null,
@@ -718,11 +718,11 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         const eventKey = (item as Record<string, unknown>).key;
         if (typeof eventKey !== "string") continue;
         sql.exec(
-          \`INSERT OR IGNORE INTO team_season_events(
+          `INSERT OR IGNORE INTO team_season_events(
             season_year, team_key, event_key, event_order, source_provider,
             source_resource_type, source_resource_key, source_response_version,
             normalized_revision, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           seasonYear, teamKey, eventKey, eventOrder, ...source, normalizedRevision, now,
         );
       }
@@ -737,11 +737,11 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
         const matchKey = (item as Record<string, unknown>).key;
         if (typeof matchKey !== "string") continue;
         sql.exec(
-          \`INSERT OR IGNORE INTO team_event_matches(
+          `INSERT OR IGNORE INTO team_event_matches(
             season_year, team_key, event_key, match_key, normalized_revision,
             source_provider, source_resource_type, source_resource_key,
             source_response_version, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           seasonYear, teamKey, eventKey, matchKey, normalizedRevision, ...source, now,
         );
       }
