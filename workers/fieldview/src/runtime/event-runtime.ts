@@ -309,10 +309,11 @@ export class EventRuntime extends DurableObjectBase {
     this.env = env;
     this.api = new TBAApiClient({
       apiKey: env.TBA_API_KEY,
+      baseUrl: env.TBA_API_BASE_URL,
       ...(env.fetcher ? { fetch: env.fetcher } : {}),
     });
     this.statboticsApi = new StatboticsApiClient({
-      ...(env.STATBOTICS_API_BASE_URL ? { baseUrl: env.STATBOTICS_API_BASE_URL } : {}),
+      baseUrl: env.STATBOTICS_API_BASE_URL,
       ...(env.fetcher ? { fetch: env.fetcher } : {}),
     });
     this.eventKey = eventKey ?? "";
