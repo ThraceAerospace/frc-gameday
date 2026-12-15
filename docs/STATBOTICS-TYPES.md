@@ -11,7 +11,7 @@ Statbotics' published OpenAPI document is incomplete for several response payloa
 
 The upstream OpenAPI document is fetched from:
 
-`https://api.statbotics.io/openapi.json`
+`https://api-statbotics.popcornpenguins.com/openapi.json`
 
 The generator is:
 

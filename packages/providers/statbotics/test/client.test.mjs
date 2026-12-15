@@ -22,18 +22,27 @@ test("named Statbotics collection operation builds filters and conditional reque
 
 test("named Statbotics resource operations encode path parameters", async () => {
   const urls = [];
-  const client = new StatboticsApiClient({ fetch: async (url) => { urls.push(url); return new Response("{}"); } });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async (url) => { urls.push(url); return new Response("{}"); } });
   await client.getMatch("2026test_qm1/unsafe");
   await client.getTeamYear(3461, 2026);
   await client.getTeamEvents({ team: 3461, year: 2026 });
-  assert.equal(urls[0], "https://api.statbotics.io/v3/match/2026test_qm1%2Funsafe");
+  assert.equal(urls[0], "https://statbotics.example.test/v3/match/2026test_qm1%2Funsafe");
   assert.equal(urls[1], "https://api.statbotics.io/v3/team_year/3461/2026");
   assert.equal(urls[2], "https://api.statbotics.io/v3/team_events?team=3461&year=2026&limit=1000&offset=0");
 });
 
 test("Statbotics logs and rethrows network errors", async () => {
   const failure = new TypeError("connection reset"), logs = [];
-  const client = new StatboticsApiClient({ fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
+  const client = new StatboticsApiClient({ baseUrl: "https://statbotics.example.test", fetch: async () => { throw failure; }, logger: (entry) => logs.push(entry) });
   await assert.rejects(client.getMatch("2026test_qm1"), (error) => error === failure);
   assert.equal(logs[0].result, "network-error");
+});
+
+test("requires an explicit valid Statbotics base URL before any fetch", () => {
+  let called = false;
+  const fetch = async () => { called = true; return new Response(); };
+  assert.throws(() => new StatboticsApiClient({ fetch }), /STATBOTICS_API_BASE_URL is required/);
+  assert.throws(() => new StatboticsApiClient({ baseUrl: "not a URL", fetch }), /valid absolute URL/);
+  assert.throws(() => new StatboticsApiClient({ baseUrl: "file:///tmp", fetch }), /http or https/);
+  assert.equal(called, false);
 });

@@ -27,6 +27,8 @@ head_sampling_rate = 0.1
 
 [vars]
 # Production Access identity values remain managed in the production dashboard.
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
 TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
 STATBOTICS_API_BASE_URL = "https://api-statbotics.popcornpenguins.com/"
 STATBOTICS_REFRESH_DELAY_MS = "300000"
@@ -208,6 +210,8 @@ binding = "KV_BINDING"
 id = "19ef5d5221654ab4bac0c8118c35ad8b"
 
 [previews.vars]
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
 # Preview is intentionally read-only until isolated Workflow execution is available.
 # Never bind Preview to Workflows owned by the production runtime Worker.
 FIELDVIEW_PREVIEW_MODE = "read-only"

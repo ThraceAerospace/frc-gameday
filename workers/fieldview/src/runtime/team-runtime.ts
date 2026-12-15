@@ -150,12 +150,12 @@ export class TeamRuntime extends DurableObjectBase {
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, teamKey = "") {
     super(state, env);
     this.storage = new SqliteRuntimeStore(state.storage, "team"); this.env = env; this.teamKey = teamKey;
-    this.api = new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
+    this.api = new TBAApiClient({ apiKey: env.TBA_API_KEY, baseUrl: env.TBA_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
     this.statboticsApi = new StatboticsApiClient({
-      ...(env.STATBOTICS_API_BASE_URL ? { baseUrl: env.STATBOTICS_API_BASE_URL } : {}),
+      baseUrl: env.STATBOTICS_API_BASE_URL,
       ...(env.fetcher ? { fetch: env.fetcher } : {}),
     });
-    this.frcColorsApi = new FRCColorsApiClient(env.fetcher ? { fetch: env.fetcher } : {});
+    this.frcColorsApi = new FRCColorsApiClient({ baseUrl: env.FRC_COLORS_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
     this.hydrationMode = state.blockConcurrencyWhile ? "platform-barrier" : "storage-backed";
     // Restore only this TeamRuntime's persisted identity and publications.
     // Provider refresh and cross-runtime work are dispatched explicitly by the coordinator.

@@ -24,6 +24,9 @@ function environment(onForward) {
   return {
     records,
     TBA_API_KEY: "api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     DISCOVERY_STORAGE: {

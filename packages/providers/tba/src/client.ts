@@ -50,7 +50,8 @@ type _getTeamsByYearKeysRoute = Assert<operations["getTeamsByYearKeys"] extends 
 
 export interface TBAApiClientOptions {
   apiKey: string;
-  baseUrl?: string;
+  /** Required provider base URL, supplied by TBA_API_BASE_URL. */
+  baseUrl: string;
   fetch?: typeof globalThis.fetch;
   logger?: (entry: ProviderRequestLog) => void;
 }
@@ -66,6 +67,18 @@ export interface ProviderRequestLog {
 }
 type ProviderLogger = (entry: ProviderRequestLog) => void;
 
+function requireProviderBaseUrl(value: string): string {
+  const candidate = typeof value === "string" ? value.trim() : "";
+  if (!candidate) throw new Error("TBA provider configuration error: TBA_API_BASE_URL is required");
+  let parsed: URL;
+  try { parsed = new URL(candidate); } catch {
+    throw new Error("TBA provider configuration error: TBA_API_BASE_URL must be a valid absolute URL");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("TBA provider configuration error: TBA_API_BASE_URL must use http or https");
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error("TBA provider configuration error: TBA_API_BASE_URL must not contain credentials, query, or fragment");
+  return candidate.replace(/\\/+$/, "");
+}
+
 function segment(value: string): string {
   if (!value.length || value.trim() !== value) throw new Error("TBA path parameters must be non-empty and have no surrounding whitespace");
   return encodeURIComponent(value);
@@ -79,7 +92,7 @@ export class TBAApiClient {
 
   constructor(options: TBAApiClientOptions) {
     this.apiKey = options.apiKey;
-    this.baseUrl = (options.baseUrl ?? "https://www.thebluealliance.com/api/v3").replace(/\/+$/, "");
+    this.baseUrl = requireProviderBaseUrl(options.baseUrl);
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
     this.logger = options.logger ?? ((entry) => {
       const write = entry.result === "network-error" || entry.result === "http-error" ? console.warn : console.info;

@@ -21,7 +21,10 @@ class MemoryStorage {
     finally { release(); }
   }
 }
-const env = (fetcher) => ({ TBA_API_KEY: "test-key", RUNTIME_ADMIN_TOKEN: "admin", TBA_WEBHOOK_SECRET: "unused", EVENT_RUNTIME: { idFromName: (key) => key, get: () => ({ fetch: async () => new Response() }) }, KV_BINDING: { async get(key) { return key === "current_season" ? "2026" : null; } }, fetcher });
+const env = (fetcher) => ({ TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "admin", TBA_WEBHOOK_SECRET: "unused", EVENT_RUNTIME: { idFromName: (key) => key, get: () => ({ fetch: async () => new Response() }) }, KV_BINDING: { async get(key) { return key === "current_season" ? "2026" : null; } }, fetcher });
 
 test("TeamRuntime does not register a Durable Object alarm handler", () => {
   assert.equal(TeamRuntime.prototype.alarm, undefined);
