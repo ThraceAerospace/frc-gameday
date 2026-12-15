@@ -1,6 +1,6 @@
-import type { StatboticsMatch } from "@/lib/statbotics/types";
+import type { StatboticsMatch } from "@fieldview/provider-statbotics/types";
 import type { FieldViewEventTeamComparisonAnalytics, FieldViewMatchFlags } from "@fieldview/domain";
-import type { TBAEliminationAlliance, TBAEvent, TBAEventRanking, TBAMatch } from "@/lib/tba/types";
+import type { TBAEliminationAlliance, TBAEvent, TBAEventRanking, TBAMatch } from "@fieldview/provider-tba/types";
 
 export type AnalyticsMatch = {
   match: TBAMatch;
