@@ -21,8 +21,8 @@ This document is a validation gate, not permission to merge to `main` or deploy 
 6. Workflows own durable multi-step orchestration. The polling coordinator owns lifecycle cadence, prioritization, bounded concurrency, overlap prevention, and refresh dispatch.
 7. Durable Object alarm polling, provider-refresh Queue paths, Redis, R2, and browser IndexedDB normalized-state persistence are not part of the architecture. The bounded season-ingestion Queue/DLQ and one-time SQL migration Queue/DLQ are the only approved Queue paths.
 8. Realtime is snapshot-first. The SharedWorker obtains the HTTP snapshot before subscribing to the single Multiplexer-owned `/stream`.
-9. State notifications carry the actual changed EventState snapshot or team-event patch/data, together with identity and ordering/revision metadata. Analytics notifications carry the committed analytics publication. Revision-only invalidations are invalid.
-10. Notifications, sequence gaps, disconnects, and reconnects never trigger hidden HTTP snapshot or analytics refetches. Reconnect restores subscriptions only.
+9. Event/team-state notifications carry the actual changed EventState snapshot or team-event patch/data, together with identity and ordering/revision metadata. Analytics publications are read through the canonical HTTP endpoint and do not use Multiplexer subscriptions. Revision-only invalidations are invalid.
+10. Notifications, sequence gaps, disconnects, and reconnects never trigger hidden HTTP reads. Reconnect restores event/team subscriptions only.
 11. TBA webhooks enter directly through the Worker. Remote display signaling is owned by RemoteSessionRuntime.
 12. One environment-neutral Worker and one Wrangler configuration serve production and branch Previews. Preview bindings must not reach production data or Workflow instances.
 
@@ -86,9 +86,9 @@ Validate:
 - The browser obtains the HTTP snapshot before the single shared `/stream` connection.
 - Event snapshot updates carry the changed EventState data.
 - Team-event updates carry the changed patch/data and owning scope.
-- Analytics notifications carry the committed analytics publication.
+- Analytics publications are read over HTTP; they are not Multiplexer notifications.
 - The SharedWorker applies ordered messages and rejects duplicates/out-of-order revisions.
-- No notification, acknowledgement, sequence gap, disconnect, or reconnect causes an HTTP snapshot or analytics refetch.
+- No event/team notification, acknowledgement, sequence gap, disconnect, or reconnect causes a hidden HTTP snapshot read. Analytics is refreshed only on page load or explicit user refresh.
 - Reconnect restores subscriptions only.
 
 ### Other runtime surfaces
