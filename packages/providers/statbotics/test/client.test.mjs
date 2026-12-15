@@ -47,3 +47,39 @@ test("requires an explicit valid Statbotics base URL before any fetch", () => {
   assert.throws(() => new StatboticsApiClient({ baseUrl: "file:///tmp", fetch }), /http or https/);
   assert.equal(called, false);
 });
+
+test("collection filter types follow the generated OpenAPI query contracts", async () => {
+  const urls = [];
+  const client = new StatboticsApiClient({
+    baseUrl: "https://statbotics.example.test",
+    fetch: async (url) => { urls.push(url); return Response.json([]); },
+  });
+
+  await client.getMatches({
+    year: 2026,
+    district: "ne",
+    week: 1,
+    metric: "epa",
+    ascending: false,
+    elim: true,
+  });
+  await client.getTeamEvents({
+    year: 2026,
+    country: "USA",
+    state: "CT",
+    district: "ne",
+    type: "regional",
+    week: 1,
+    metric: "epa",
+    ascending: false,
+  });
+
+  assert.equal(
+    urls[0],
+    "https://statbotics.example.test/v3/matches?year=2026&district=ne&week=1&metric=epa&ascending=false&elim=true&limit=1000&offset=0",
+  );
+  assert.equal(
+    urls[1],
+    "https://statbotics.example.test/v3/team_events?year=2026&country=USA&state=CT&district=ne&type=regional&week=1&metric=epa&ascending=false&limit=1000&offset=0",
+  );
+});
