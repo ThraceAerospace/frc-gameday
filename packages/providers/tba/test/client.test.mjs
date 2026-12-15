@@ -7,6 +7,7 @@ test("adds TBA authentication while preserving caller headers", async () => {
   let request;
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     fetch: async (input, init) => {
       request = { input, init };
       return new Response("{}", { status: 200 });
@@ -26,6 +27,7 @@ test("preserves conditional request headers", async () => {
   let requestHeaders;
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     fetch: async (_input, init) => {
       requestHeaders = new Headers(init.headers);
       return new Response(null, { status: 304 });
@@ -45,6 +47,7 @@ test("supports an injected base URL and fetch implementation", async () => {
   let requestedUrl;
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     baseUrl: "https://tba.example.test/api/v3///",
     fetch: async (input) => {
       requestedUrl = input;
@@ -60,6 +63,7 @@ test("rejects absolute and non-provider-relative endpoints", async () => {
   let fetchCalled = false;
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     fetch: async () => {
       fetchCalled = true;
       return new Response("{}", { status: 200 });
@@ -81,7 +85,7 @@ test("binds the default global fetch receiver", async () => {
   };
 
   try {
-    const client = new TBAApiClient({ apiKey: "test-api-key" });
+    const client = new TBAApiClient({ apiKey: "test-api-key", baseUrl: "https://www.thebluealliance.com/api/v3" });
     const response = await client.request("/events/2026");
     assert.equal(response.status, 200);
     assert.equal(receiver, globalThis);
@@ -97,6 +101,7 @@ test("returns provider HTTP errors unchanged for the cache adapter to interpret"
   });
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     fetch: async () => response,
   });
 
@@ -112,6 +117,7 @@ test("propagates network failures without converting them into provider response
   const failure = new TypeError("upstream connection failed");
   const client = new TBAApiClient({
     apiKey: "test-api-key",
+    baseUrl: "https://www.thebluealliance.com/api/v3",
     fetch: async () => { throw failure; },
   });
 
