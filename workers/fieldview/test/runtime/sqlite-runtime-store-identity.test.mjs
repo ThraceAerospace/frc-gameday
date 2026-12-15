@@ -116,8 +116,8 @@ test("numeric FRC Colors team routes cannot collide with TBA team-key routes", (
     "provider_resources",
   );
 
-  assert.equal(colors, "frc-colors|team|3461|none|team-profile");
-  assert.equal(tba, "tba|team|frc3461|none|team-profile");
+  assert.equal(colors, "frc-colors|team|3461|none|team-resource");
+  assert.equal(tba, "tba|team|frc3461|none|team-resource");
   assert.notEqual(colors, tba);
 });
 
