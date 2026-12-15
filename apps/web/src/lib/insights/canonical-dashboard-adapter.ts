@@ -12,7 +12,7 @@ import type {
   TeamInsightMatch,
   TeamSeasonComparison,
 } from "./types";
-import type { StatboticsMatch } from "@/lib/statbotics/types";
+import type { StatboticsMatch } from "@fieldview/provider-statbotics/types";
 
 function teamInsight(teamNumber: number, analytics: FieldViewTeamEventAnalytics): TeamInsight {
   const performance = analytics.performance;
