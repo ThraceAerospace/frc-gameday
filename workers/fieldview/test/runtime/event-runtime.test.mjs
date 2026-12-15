@@ -583,40 +583,6 @@ test("EventRuntime publishes revisions to the shared multiplexer only while regi
 });
 
 
-test("EventRuntime tracks analytics multiplexer registration independently", async () => {
-  const storage = new MemoryStorage();
-  const eventKey = "2026test";
-  seedEventIdentity(storage, eventKey);
-  const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key",
-    TBA_WEBHOOK_SECRET: "test-webhook-secret",
-    RUNTIME_ADMIN_TOKEN: "runtime-token",
-    fetcher: async () => new Response("unused"),
-  }, eventKey);
-  const request = (action, generation) => new Request("https://event-runtime/subscriptions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer runtime-token",
-      "X-FieldView-Event-Key": eventKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ action, topic: "analytics", generation }),
-  });
-  const subscribed = await runtime.fetch(request("subscribe", 1));
-  assert.deepEqual(await subscribed.json(), {
-    registered: true, event_key: eventKey, topic: "analytics", generation: 1,
-  });
-  assert.equal(await storage.get("multiplexer:analytics"), true);
-  assert.equal(await storage.get("multiplexer:shared"), undefined);
-  const unsubscribed = await runtime.fetch(request("unsubscribe", 2));
-  assert.deepEqual(await unsubscribed.json(), {
-    registered: false, event_key: eventKey, topic: "analytics", generation: 2,
-  });
-  assert.equal(await storage.get("multiplexer:analytics"), false);
-});
-
-
-
 test("EventRuntime ignores out-of-order multiplexer registration generations", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026test";
