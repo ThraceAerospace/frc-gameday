@@ -82,6 +82,6 @@ Backend code may consume these provider types. They must not leak directly into 
 
 The source of generated type definitions does not determine which host the application contacts at runtime. Runtime requests are configured separately by the Statbotics provider client and its `STATBOTICS_API_BASE_URL` override.
 
-The current runtime default has previously pointed to a community-operated mirror, while generated types are fetched from the official Statbotics OpenAPI endpoint. These are separate concerns. Official generated types do not make a community mirror an approved runtime provider.
+Runtime requests require an explicit `STATBOTICS_API_BASE_URL` deployment variable. There is no provider-client default or fallback host. Production and Preview set this variable independently in `workers/fieldview/wrangler.toml`; local Wrangler development sets it in `.dev.vars`. See [Provider API URL configuration](./architecture/PROVIDER-URL-CONFIGURATION.md).
 
-The project requirement remains to use the official Statbotics API or a FieldView-operated compatible fork. Do not infer runtime provider compliance from the generated schema source.
+The OpenAPI source used to generate TypeScript definitions is a separate build-time schema input. It does not select or imply the runtime Statbotics host. Do not infer runtime provider compliance from the generated schema source.
