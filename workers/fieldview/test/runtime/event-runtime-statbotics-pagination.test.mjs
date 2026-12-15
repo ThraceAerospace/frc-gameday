@@ -241,3 +241,51 @@ test("a later-page Statbotics 404 is treated as an incomplete collection, not un
   assert.equal(state.status, "failed");
   assert.equal(state.providerData, null);
 });
+
+test("a first-page Statbotics 404 marks the collection unavailable", async () => {
+  const storage = new MemoryStorage();
+  let calls = 0;
+  const fetcher = async () => {
+    calls += 1;
+    return new Response(null, { status: 404 });
+  };
+
+  await refresh(createRuntime(storage, fetcher));
+  assert.equal(calls, 1);
+  const state = await storage.get("endpoint:" + endpoint);
+  assert.equal(state.status, "unavailable");
+  assert.equal(state.lastHttpStatus, 404);
+});
+
+test("malformed Statbotics pages cannot be published", async () => {
+  for (const malformed of [
+    { key: `${eventKey}_not-an-array` },
+    [{ pred: { red_score: 1 } }],
+  ]) {
+    const storage = new MemoryStorage();
+    const response = await refresh(createRuntime(storage, async () => Response.json(malformed)));
+    assert.equal(response.status, 503);
+    const state = await storage.get("endpoint:" + endpoint);
+    assert.equal(state.status, "failed");
+    assert.equal(state.providerData, null);
+  }
+});
+
+test("aggregate cache freshness is omitted unless every page supplies max-age", async () => {
+  const storage = new MemoryStorage();
+  let calls = 0;
+  const fetcher = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return Response.json(Array.from({ length: 1000 }, (_, index) => ({
+        key: `${eventKey}_cache${index}`,
+      })), { headers: { "Cache-Control": "max-age=120" } });
+    }
+    return Response.json([{ key: `${eventKey}_cache-terminal` }]);
+  };
+
+  await refresh(createRuntime(storage, fetcher));
+  const state = await storage.get("endpoint:" + endpoint);
+  assert.equal(state.status, "available");
+  assert.equal(state.expiresAt, null);
+});
