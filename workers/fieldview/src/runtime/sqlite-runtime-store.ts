@@ -422,7 +422,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     if (row.provider === "tba" && row.resource_kind === "matches") {
       const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_matches WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
       if (revision == null) return providerData;
-      const matches = sql.exec<Record<string, unknown>>("SELECT match_key, comp_level, set_number, match_number, scheduled_time, actual_time, predicted_time, post_result_time, winning_alliance FROM event_matches WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY comp_level, set_number, match_number", year, eventKey, revision).toArray();
+      const matches = sql.exec<Record<string, unknown>>("SELECT match_key, comp_level, set_number, match_number, scheduled_time, actual_time, predicted_time, post_result_time, winning_alliance FROM event_matches WHERE season_year = ? AND event_key = ? AND normalized_revision = ? ORDER BY CASE comp_level WHEN 'qm' THEN 0 WHEN 'ef' THEN 1 WHEN 'qf' THEN 2 WHEN 'sf' THEN 3 WHEN 'f' THEN 4 ELSE 5 END, set_number, match_number", year, eventKey, revision).toArray();
       const raw = Array.isArray(providerData) ? providerData : [];
       const rawByKey = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item as Record<string, unknown>]));
       const allianceRows = sql.exec<Record<string, unknown>>("SELECT match_key, alliance_color, score FROM event_match_alliances WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
@@ -639,9 +639,11 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM team_event_matches WHERE season_year = ? AND team_key = ? AND event_key = ?", row.season_year, teamKey, eventKey).toArray()[0]?.revision;
       if (revision == null) return providerData;
       const rows = sql.exec<{ match_key: string }>("SELECT match_key FROM team_event_matches WHERE season_year = ? AND team_key = ? AND event_key = ? AND normalized_revision = ?", row.season_year, teamKey, eventKey, revision).toArray();
+      const allowed = new Set(rows.map((item) => item.match_key));
       const raw = Array.isArray(providerData) ? providerData : [];
-      const map = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item]));
-      return rows.map((item) => map.get(item.match_key) ?? { key: item.match_key });
+      const matches = raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string" && allowed.has((item as Record<string, unknown>).key as string));
+      if (matches.length) return matches;
+      return rows.map((item) => ({ key: item.match_key }));
     }
     return providerData;
   }
