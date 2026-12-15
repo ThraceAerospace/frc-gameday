@@ -1394,14 +1394,18 @@ export class EventRuntime extends DurableObjectBase {
 
   private async fetchStatboticsMatchesAggregate(): Promise<Response> {
     const pageSize = 1_000;
-    const maximumPages = 100;
     const records: unknown[] = [];
     const recordsByKey = new Map<string, string>();
+    const pageFingerprints = new Set<string>();
     const cacheAges: number[] = [];
     let everyPageHasCacheAge = true;
+    let offset = 0;
 
-    for (let pageIndex = 0; pageIndex < maximumPages; pageIndex += 1) {
-      const offset = pageIndex * pageSize;
+    // There is deliberately no configured maximum page count: provider
+    // collections may grow beyond any estimate made by this runtime. The
+    // offset safety check prevents numeric precision loss without imposing a
+    // practical record-count ceiling.
+    while (true) {
       // Page validators are deliberately not sent or retained: a page ETag is
       // not a validator for the complete event collection.
       const response = await this.statboticsApi.getMatches(
@@ -1422,6 +1426,12 @@ export class EventRuntime extends DurableObjectBase {
       if (!Array.isArray(page)) {
         throw new Error(`Invalid Statbotics matches page at offset ${offset}: expected an array`);
       }
+
+      const fingerprint = JSON.stringify(page);
+      if (page.length === pageSize && pageFingerprints.has(fingerprint)) {
+        throw new Error(`Repeated full Statbotics matches page at offset ${offset}; refusing an endless pagination loop`);
+      }
+      pageFingerprints.add(fingerprint);
 
       const cacheAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
       if (cacheAge === null) everyPageHasCacheAge = false;
@@ -1452,12 +1462,13 @@ export class EventRuntime extends DurableObjectBase {
         // provider ETag because no single page validator covers the aggregate.
         return Response.json(records, { headers });
       }
-    }
 
-    return new Response(null, {
-      status: 502,
-      statusText: `Statbotics matches collection exceeded the ${maximumPages}-page safety bound`,
-    });
+      const nextOffset = offset + pageSize;
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset) {
+        throw new Error(`Statbotics matches pagination offset is no longer a safe integer: ${offset}`);
+      }
+      offset = nextOffset;
+    }
   }
 
   private async pollEndpoint(endpoint: string): Promise<boolean> {
