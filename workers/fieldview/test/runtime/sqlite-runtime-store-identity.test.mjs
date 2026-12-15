@@ -58,3 +58,29 @@ test("TBA event resources remain distinct from similarly named Statbotics collec
   assert.equal(statbotics, "statbotics|event|2026test|2026|matches");
   assert.notEqual(tba, statbotics);
 });
+
+test("content filters distinguish resources while pagination parameters do not", () => {
+  const elimination = canonicalResourceIdentity(
+    "endpoint:matches?event=2026test&elim=true&limit=1000&offset=0",
+    "provider_resources",
+  );
+  const qualification = canonicalResourceIdentity(
+    "endpoint:matches?offset=1000&limit=500&elim=false&event=2026test",
+    "provider_resources",
+  );
+  const reorderedElimination = canonicalResourceIdentity(
+    "endpoint:matches?limit=250&event=2026test&offset=2000&elim=true",
+    "provider_resources",
+  );
+
+  assert.notEqual(elimination, qualification);
+  assert.equal(elimination, reorderedElimination);
+  assert.equal(
+    elimination,
+    "statbotics|event|2026test|2026|matches|filters=elim=true",
+  );
+  assert.equal(
+    qualification,
+    "statbotics|event|2026test|2026|matches|filters=elim=false",
+  );
+});
