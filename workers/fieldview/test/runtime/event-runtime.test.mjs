@@ -583,6 +583,31 @@ test("EventRuntime publishes revisions to the shared multiplexer only while regi
 });
 
 
+test("EventRuntime rejects analytics WebSocket registration", async () => {
+  const storage = new MemoryStorage();
+  const eventKey = "2026test";
+  seedEventIdentity(storage, eventKey);
+  const runtime = new EventRuntime({ storage }, {
+    TBA_API_KEY: "test-api-key",
+    TBA_WEBHOOK_SECRET: "test-webhook-secret",
+    RUNTIME_ADMIN_TOKEN: "runtime-token",
+    fetcher: async () => new Response("unused"),
+  }, eventKey);
+  const response = await runtime.fetch(new Request("https://event-runtime/subscriptions", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer runtime-token",
+      "X-FieldView-Event-Key": eventKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ action: "subscribe", topic: "analytics", generation: 1 }),
+  }));
+  assert.equal(response.status, 400);
+  assert.equal(await storage.get("multiplexer:analytics"), undefined);
+  assert.equal(await storage.get("multiplexer:shared"), undefined);
+});
+
+
 test("EventRuntime ignores out-of-order multiplexer registration generations", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026test";
