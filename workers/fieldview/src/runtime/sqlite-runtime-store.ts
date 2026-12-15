@@ -12,8 +12,9 @@ type ProviderResourceSqlRow = { resource_id: number; storage_key: string; provid
 type SqlTableCounts = { runtime_metadata: number; provider_resources: number; provider_representations: number; analytics_records: number };
 
 /**
- * Relational schema used by the per-object SQLite databases. EventState and
- * TeamState are intentionally absent: they remain read-time projections.
+ * Relational schema used by per-object SQLite databases. Endpoint-state
+ * envelopes are reconstructed from resource heads, provider archives, and
+ * typed domain projections rather than persisted as JSON blobs.
  */
 export const DURABLE_OBJECT_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
