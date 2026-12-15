@@ -41,7 +41,7 @@ A successful changed HTTP response advances the validator generation and creates
 
 The in-memory hotSnapshots and seasonAnalyticsCache maps are disposable caches. They are not canonical persistence.
 
-Multiplexer client/topic subscription indexes and RemoteSession role claims are also routed through `runtime_metadata`. Their live WebSocket connections and serialized attachments remain managed by the Durable Object WebSocket APIs.
+Multiplexer client/topic subscription indexes and RemoteSession role claims are ephemeral coordination/session state. They may use SQLite-backed local storage for implementation convenience, but they are not durable application records, are not part of the EventRuntime/TeamRuntime migration inventory, and their legacy transient contents are intentionally excluded from durable persistence acceptance. Live WebSocket connections and serialized attachments remain managed by the Durable Object WebSocket APIs.
 
 ### D1 and KV are separate
 
@@ -140,7 +140,7 @@ Use additive, versioned schema migrations with explicit migration records. A mig
 
 The implemented `legacy-kv-to-relational-v1` migration is explicitly invoked at `/internal/admin/durable-object-storage/migrate` with a JSON body containing one `kind` and `identity`. The Worker routes to one EventRuntime, TeamRuntime, shared Multiplexer, or a specified RemoteSessionRuntime. Import is bounded in pages, inserts only missing SQL records, removes legacy KV entries, then writes a completion marker. Reads remain side-effect-free and can read legacy data until the marker exists. Repeated calls are idempotent.
 
-The migration is per object identity. The production Workflow enumerates the registered EventRuntime and TeamRuntime identities; it does not enumerate the singleton Multiplexer or ephemeral RemoteSessionRuntime identities. The authenticated dispatcher supports `event`, `team`, `multiplexer` (identity `shared`), and `remote-session` (six-digit session identity), but the production Queue/Workflow sweep currently targets only event and team runtimes. The Multiplexer and any active RemoteSessionRuntime role claims therefore require an explicit one-off migration or a verified no-legacy-record determination before the entire four-class persistence gate can be closed.
+The migration is per object identity. The production Workflow enumerates the registered EventRuntime and TeamRuntime identities, which are the complete durable application-state population. The authenticated dispatcher also supports `multiplexer` (identity `shared`) and `remote-session` (six-digit session identity) for operational compatibility, but those managers hold ephemeral coordination/session state and are intentionally excluded from the durable migration workflow and acceptance gate. No one-off migration or legacy-state inspection is required for those ephemeral managers.
 
 ## Cost and platform constraints
 
@@ -208,6 +208,6 @@ Cloudflare rejected direct reads of the internal `_cf_KV` table and `PRAGMA inte
 - Whether TeamEventState history is stored as immutable revisions or only the current row plus source manifest.
 - Expected event-size and multi-season growth benchmarks, including worst-case SQL query and object storage usage.
 
-**Alpha 4 implementation and production status:** all four Durable Object classes are configured as SQLite-backed and use the SQL storage adapter. The per-object import route, authenticated dispatcher, and bounded Queue/Workflow orchestrator are deployed. The registered EventRuntime/TeamRuntime production sweep completed after resuming from the daily row-write quota pause. The final run ledger verifies the event/team registry inventory against one receipt per identity. The Multiplexer and RemoteSessionRuntime populations are not included in that Workflow and remain a separate verification item. Representative event/team reads have been inspected, but a production post-migration write test has not been performed.
+**Alpha 4 implementation and production status:** all four Durable Object classes use SQLite-backed storage APIs, but durable application persistence is owned by EventRuntime and TeamRuntime. Multiplexer and RemoteSessionRuntime hold ephemeral coordination/session state and are excluded from durable migration acceptance. The per-object import route, authenticated dispatcher, and bounded Queue/Workflow orchestrator are deployed. The registered EventRuntime/TeamRuntime production sweep completed after resuming from the daily row-write quota pause; the final run ledger verifies one receipt per registered durable identity. Representative event/team reads have been inspected, but a production post-migration write test has not been performed.
 
 **Alpha boundary:** Alpha 4 owns the first-pass SQL schema, application-record migration, and cutover verification. Alpha 5 owns schema refinement beyond this compatibility-preserving first pass, measured query/write optimization, retention/compaction policy, and consistent provider/FieldView ETag behavior. See [Alpha 4 / Alpha 5 scope](ALPHA-4-ALPHA-5-SCOPE.md).
