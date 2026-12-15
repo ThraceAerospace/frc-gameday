@@ -180,3 +180,43 @@ test("an unchanged complete Statbotics aggregate does not advance its content re
   assert.equal(second.revision, first.revision);
   assert.equal(second.validatorRevision, first.validatorRevision + 1);
 });
+
+test("the Statbotics page safety bound rejects a collection without publishing it", async () => {
+  const storage = new MemoryStorage();
+  const offsets = [];
+  const fullPage = Array.from({ length: 1000 }, (_, index) => ({
+    key: `${eventKey}_bounded${index}`,
+  }));
+  const fetcher = async (input) => {
+    const url = new URL(String(input));
+    offsets.push(Number(url.searchParams.get("offset")));
+    return Response.json(fullPage);
+  };
+
+  const response = await refresh(createRuntime(storage, fetcher));
+  assert.equal(response.status, 503);
+  assert.equal(offsets.length, 100, "the runtime stops at the configured 100-page bound");
+  assert.equal(offsets[0], 0);
+  assert.equal(offsets.at(-1), 99_000);
+  assert.equal(offsets.includes(100_000), false, "the runtime does not request page 101");
+  const state = await storage.get("endpoint:" + endpoint);
+  assert.equal(state.status, "failed");
+  assert.equal(state.providerData, null, "a bounded but incomplete aggregate is never published");
+});
+
+test("a later-page Statbotics 404 is treated as an incomplete collection, not unavailable", async () => {
+  const storage = new MemoryStorage();
+  let calls = 0;
+  const fetcher = async () => {
+    calls += 1;
+    return calls === 1
+      ? Response.json(Array.from({ length: 1000 }, (_, index) => ({ key: `${eventKey}_page${index}` })))
+      : new Response(null, { status: 404 });
+  };
+
+  const response = await refresh(createRuntime(storage, fetcher));
+  assert.equal(response.status, 503);
+  const state = await storage.get("endpoint:" + endpoint);
+  assert.equal(state.status, "failed");
+  assert.equal(state.providerData, null);
+});
