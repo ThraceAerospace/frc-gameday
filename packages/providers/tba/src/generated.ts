@@ -2544,7 +2544,8 @@ export interface components {
             red: components["schemas"]["Match_Score_Breakdown_2015_Alliance"];
             /** @enum {string} */
             coopertition: "None" | "Unknown" | "Set" | "Stack";
-            coopertition_points: number;
+            /** @description Coopertition points. Omitted when the alliances scored no coopertition, where `coopertition` is `None` or `Unknown`. */
+            coopertition_points?: number;
         };
         Match_Score_Breakdown_2015_Alliance: {
             auto?: string | null;
