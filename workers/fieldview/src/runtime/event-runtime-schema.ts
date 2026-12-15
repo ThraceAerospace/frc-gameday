@@ -7,7 +7,7 @@
  * these match observations. The runtime identity is a FIRST event code; every
  * occurrence/domain row is partitioned by season_year.
  */
-export const EVENT_RUNTIME_SCHEMA_VERSION = 6;
+export const EVENT_RUNTIME_SCHEMA_VERSION = 7;
 
 export const EVENT_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS event_provider_responses (
