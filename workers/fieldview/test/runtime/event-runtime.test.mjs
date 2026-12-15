@@ -290,7 +290,7 @@ test("EventRuntime returns incomplete read-time projections before provider acqu
   assert.equal(published.status, 200, "the normalized EventState is composed from newly acquired endpoint records");
   assert.equal(writes, writesAfterRefresh, "the subsequent client read adds no persistent writes");
   const evictedRuntime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("cache eviction must not trigger provider acquisition"); },
   }, eventKey);
   const afterEviction = await evictedRuntime.fetch(request());
@@ -1251,7 +1251,7 @@ test("EventRuntime baseline readiness is independent from deferred competition h
     });
   }
   const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("readiness must not acquire provider data"); },
   }, eventKey);
   const request = (body) => new Request("https://event-runtime/readiness", {
@@ -1288,7 +1288,7 @@ test("EventRuntime accepts exactly the minimal event bootstrap resource set", as
     lastAttemptAt: now, lastWebhookAt: null,
   });
   const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key", TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3", STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com", FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("bootstrap handoff must not fetch providers"); },
   });
   const request = (resources, bootstrapId) => new Request("https://event-runtime/bootstrap", {
