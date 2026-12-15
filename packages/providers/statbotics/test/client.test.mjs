@@ -15,6 +15,7 @@ test("named Statbotics collection operation builds filters and conditional reque
   assert.equal(result, response);
   assert.equal(captured.url, "https://statbotics.example.test/v3/matches?event=2026test&limit=1000&offset=0");
   assert.equal(new Headers(captured.init.headers).get("If-None-Match"), '"v0"');
+  assert.equal(new Headers(captured.init.headers).get("User-Agent"), "FieldView/Alpha4 (+https://github.com/ThraceAerospace/frc-gameday)");
   assert.equal(captured.init.cache, "no-store");
   assert.equal(logs[0].operation, "getMatches");
   assert.equal(logs[0].result, "not-modified");

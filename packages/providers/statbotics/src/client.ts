@@ -52,6 +52,7 @@ export class StatboticsApiClient {
   }
   private async execute(operation: string, resource: string, path: string, etag?: string | null): Promise<Response> {
     const headers = new Headers();
+    headers.set("User-Agent", "FieldView/Alpha4 (+https://github.com/ThraceAerospace/frc-gameday)");
     if (etag) headers.set("If-None-Match", etag);
     const started = Date.now();
     try {
