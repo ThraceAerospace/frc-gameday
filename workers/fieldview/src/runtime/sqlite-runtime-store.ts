@@ -592,6 +592,29 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       });
     }
 
+    if (row.provider === "statbotics" && row.resource_kind === "matches") {
+      const revision = sql.exec<{ revision: number | null }>("SELECT MAX(normalized_revision) AS revision FROM event_statbotics_matches WHERE season_year = ? AND event_key = ?", year, eventKey).toArray()[0]?.revision;
+      if (revision == null) return providerData;
+      const matches = sql.exec<Record<string, unknown>>("SELECT match_key, winning_alliance, red_score, blue_score FROM event_statbotics_matches WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const raw = Array.isArray(providerData) ? providerData : [];
+      const rawByKey = new Map(raw.filter((item) => item && typeof item === "object" && typeof (item as Record<string, unknown>).key === "string").map((item) => [(item as Record<string, unknown>).key as string, item as Record<string, unknown>]));
+      const epaRows = sql.exec<Record<string, unknown>>("SELECT match_key, team_number, pre_epa, pre_auto_epa, pre_teleop_epa, pre_endgame_epa, post_epa, post_auto_epa, post_teleop_epa, post_endgame_epa FROM event_match_statbotics_team_epa WHERE season_year = ? AND event_key = ? AND normalized_revision = ?", year, eventKey, revision).toArray();
+      const byMatch = new Map<string, Record<string, unknown>[]>();
+      for (const item of epaRows) { const key = String(item.match_key), values = byMatch.get(key) ?? []; values.push(item); byMatch.set(key, values); }
+      return matches.map((match) => {
+        const key = String(match.match_key), base = rawByKey.get(key) ?? {};
+        const pre: Record<string, unknown> = {}, post: Record<string, unknown> = {};
+        for (const item of byMatch.get(key) ?? []) {
+          const team = String(item.team_number);
+          pre[team] = { epa: item.pre_epa, auto_epa: item.pre_auto_epa, teleop_epa: item.pre_teleop_epa, endgame_epa: item.pre_endgame_epa };
+          post[team] = { epa: item.post_epa, auto_epa: item.post_auto_epa, teleop_epa: item.post_teleop_epa, endgame_epa: item.post_endgame_epa };
+        }
+        const result = base.result && typeof base.result === "object" ? base.result as Record<string, unknown> : {};
+        return { ...base, key, result: { ...result, winner: match.winning_alliance, red_score: match.red_score, blue_score: match.blue_score },
+          pre_epas: Object.keys(pre).length ? pre : base.pre_epas ?? {}, epas: Object.keys(post).length ? post : base.epas ?? {} };
+      });
+    }
+
     return providerData;
   }
 
