@@ -675,6 +675,134 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
       return;
     }
 
+    const number = (value: unknown): number | null => typeof value === "number" ? value : null;
+    const string = (value: unknown): string | null => typeof value === "string" ? value : null;
+    const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
+
+    if (provider === "tba" && resourceType === "teams/statuses" && data && typeof data === "object" && !Array.isArray(data)) {
+      for (const [teamKey, rawStatus] of Object.entries(data as Record<string, unknown>)) {
+        const status = object(rawStatus), qual = object(status.qual), ranking = object(qual.ranking);
+        const qualRecord = object(ranking.record), alliance = object(status.alliance), backup = object(alliance.backup);
+        const playoff = object(status.playoff), playoffRecord = object(playoff.record), currentRecord = object(playoff.current_level_record);
+        sql.exec("INSERT OR IGNORE INTO event_team_statuses(season_year, event_key, team_key, normalized_revision, alliance_status_str, playoff_status_str, overall_status_str, next_match_key, last_match_key, pit_location, qual_num_teams, qual_status, qual_rank, qual_matches_played, qual_average, qual_dq, qual_record_wins, qual_record_losses, qual_record_ties, alliance_name, alliance_number, alliance_pick, alliance_backup_in, alliance_backup_out, playoff_type, playoff_level, playoff_status, playoff_average, playoff_round_robin_rank, playoff_advanced_to_round_robin_finals, playoff_double_elim_round, playoff_record_wins, playoff_record_losses, playoff_record_ties, playoff_current_level_wins, playoff_current_level_losses, playoff_current_level_ties, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, teamKey, normalizedRevision,
+          string(status.alliance_status_str), string(status.playoff_status_str), string(status.overall_status_str),
+          string(status.next_match_key), string(status.last_match_key), string(status.pit_location),
+          number(qual.num_teams), string(qual.status), number(ranking.rank), number(ranking.matches_played),
+          number(ranking.qual_average), number(ranking.dq), number(qualRecord.wins), number(qualRecord.losses), number(qualRecord.ties),
+          string(alliance.name), number(alliance.number), number(alliance.pick), string(backup.in), string(backup.out),
+          string(playoff.playoff_type), string(playoff.level), string(playoff.status), number(playoff.playoff_average),
+          number(playoff.round_robin_rank), typeof playoff.advanced_to_round_robin_finals === "boolean" ? Number(playoff.advanced_to_round_robin_finals) : null,
+          string(playoff.double_elim_round), number(playoffRecord.wins), number(playoffRecord.losses), number(playoffRecord.ties),
+          number(currentRecord.wins), number(currentRecord.losses), number(currentRecord.ties),
+          provider, resourceType, endpoint, responseVersion, now);
+        if (Array.isArray(ranking.sort_orders)) ranking.sort_orders.forEach((value, index) => {
+          if (typeof value === "number") sql.exec("INSERT OR IGNORE INTO event_team_status_sort_orders(season_year, event_key, team_key, normalized_revision, sort_order, numeric_value) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, teamKey, normalizedRevision, index, value);
+        });
+        if (Array.isArray(qual.sort_order_info)) qual.sort_order_info.forEach((item, index) => {
+          const info = object(item);
+          sql.exec("INSERT OR IGNORE INTO event_team_status_sort_order_info(season_year, event_key, team_key, normalized_revision, sort_order, name, precision) VALUES (?, ?, ?, ?, ?, ?, ?)", seasonYear, eventKey, teamKey, normalizedRevision, index, string(info.name), number(info.precision));
+        });
+      }
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "oprs" && data && typeof data === "object") {
+      const values = object(data), oprs = object(values.oprs), dprs = object(values.dprs), ccwms = object(values.ccwms);
+      const teamKeys = new Set([...Object.keys(oprs), ...Object.keys(dprs), ...Object.keys(ccwms)]);
+      for (const teamKey of teamKeys) sql.exec("INSERT OR IGNORE INTO event_opr_metrics(season_year, event_key, team_key, normalized_revision, opr, dpr, ccwm, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        seasonYear, eventKey, teamKey, normalizedRevision, number(oprs[teamKey]), number(dprs[teamKey]), number(ccwms[teamKey]), provider, resourceType, endpoint, responseVersion, now);
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "alliances" && Array.isArray(data)) {
+      data.forEach((rawAlliance, allianceIndex) => {
+        const alliance = object(rawAlliance), backup = object(alliance.backup), status = object(alliance.status);
+        const record = object(status.record), currentRecord = object(status.current_level_record);
+        const allianceNumber = allianceIndex + 1;
+        sql.exec("INSERT OR IGNORE INTO event_playoff_alliances(season_year, event_key, alliance_number, alliance_order, normalized_revision, name, backup_in, backup_out, playoff_average, playoff_type, level, status, advanced_to_round_robin_finals, double_elim_round, round_robin_rank, record_wins, record_losses, record_ties, current_level_wins, current_level_losses, current_level_ties, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, allianceNumber, allianceIndex, normalizedRevision, string(alliance.name),
+          string(backup.in), string(backup.out), number(status.playoff_average), string(status.playoff_type), string(status.level), string(status.status),
+          typeof status.advanced_to_round_robin_finals === "boolean" ? Number(status.advanced_to_round_robin_finals) : null,
+          string(status.double_elim_round), number(status.round_robin_rank),
+          number(record.wins), number(record.losses), number(record.ties),
+          number(currentRecord.wins), number(currentRecord.losses), number(currentRecord.ties),
+          provider, resourceType, endpoint, responseVersion, now);
+        for (const [listKind, list] of [["pick", alliance.picks], ["decline", alliance.declines]] as const) {
+          if (Array.isArray(list)) list.forEach((teamKey, teamOrder) => {
+            if (typeof teamKey === "string") sql.exec("INSERT OR IGNORE INTO event_playoff_alliance_teams(season_year, event_key, alliance_number, normalized_revision, list_kind, team_order, team_key) VALUES (?, ?, ?, ?, ?, ?, ?)", seasonYear, eventKey, allianceNumber, normalizedRevision, listKind, teamOrder, teamKey);
+          });
+        }
+      });
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "rankings" && data && typeof data === "object") {
+      const rankings = object(data).rankings, sortInfo = object(data).sort_order_info, extraInfo = object(data).extra_stats_info;
+      if (Array.isArray(sortInfo)) sortInfo.forEach((item, index) => {
+        const info = object(item);
+        sql.exec("INSERT OR IGNORE INTO event_ranking_sort_order_info(season_year, event_key, normalized_revision, sort_order, name, precision) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, normalizedRevision, index, string(info.name) ?? "", number(info.precision) ?? 0);
+      });
+      if (Array.isArray(extraInfo)) extraInfo.forEach((item, index) => {
+        const info = object(item);
+        sql.exec("INSERT OR IGNORE INTO event_ranking_extra_stats_info(season_year, event_key, normalized_revision, stat_order, name, precision) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, normalizedRevision, index, string(info.name) ?? "", number(info.precision) ?? 0);
+      });
+      if (Array.isArray(rankings)) for (const rawRanking of rankings) {
+        const ranking = object(rawRanking), teamKey = string(ranking.team_key);
+        if (!teamKey) continue;
+        const record = object(ranking.record);
+        sql.exec("INSERT OR IGNORE INTO event_rankings(season_year, event_key, team_key, normalized_revision, rank, matches_played, qual_average, dq, record_wins, record_losses, record_ties, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, teamKey, normalizedRevision, number(ranking.rank) ?? 0, number(ranking.matches_played) ?? 0,
+          number(ranking.qual_average), number(ranking.dq) ?? 0, number(record.wins), number(record.losses), number(record.ties),
+          provider, resourceType, endpoint, responseVersion, now);
+        if (Array.isArray(ranking.sort_orders)) ranking.sort_orders.forEach((value, index) => { if (typeof value === "number") sql.exec("INSERT OR IGNORE INTO event_ranking_sort_orders(season_year, event_key, team_key, normalized_revision, sort_order, numeric_value) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, teamKey, normalizedRevision, index, value); });
+        if (Array.isArray(ranking.extra_stats)) ranking.extra_stats.forEach((value, index) => { if (typeof value === "number") sql.exec("INSERT OR IGNORE INTO event_ranking_extra_stats(season_year, event_key, team_key, normalized_revision, stat_order, numeric_value) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, teamKey, normalizedRevision, index, value); });
+      }
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "awards" && Array.isArray(data)) {
+      data.forEach((rawAward, awardIndex) => {
+        const award = object(rawAward);
+        sql.exec("INSERT OR IGNORE INTO event_awards(season_year, event_key, award_index, normalized_revision, name, award_type, award_year, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, awardIndex, normalizedRevision, string(award.name) ?? "", number(award.award_type) ?? 0, number(award.year) ?? seasonYear,
+          provider, resourceType, endpoint, responseVersion, now);
+        if (Array.isArray(award.recipient_list)) award.recipient_list.forEach((rawRecipient, recipientIndex) => {
+          const recipient = object(rawRecipient);
+          sql.exec("INSERT OR IGNORE INTO event_award_recipients(season_year, event_key, award_index, normalized_revision, recipient_index, team_key, awardee) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            seasonYear, eventKey, awardIndex, normalizedRevision, recipientIndex, string(recipient.team_key), string(recipient.awardee));
+        });
+      });
+      return;
+    }
+
+    if (provider === "tba" && (resourceType === "district_points" || resourceType === "advancement_points") && data && typeof data === "object") {
+      const values = object(data), points = object(values.points), tiebreakers = object(values.tiebreakers);
+      for (const [teamKey, rawPoints] of Object.entries(points)) {
+        const item = object(rawPoints);
+        sql.exec("INSERT OR IGNORE INTO event_team_points(season_year, event_key, points_kind, team_key, normalized_revision, total, alliance_points, elim_points, award_points, qual_points, rookie_bonus, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, resourceType, teamKey, normalizedRevision, number(item.total) ?? 0, number(item.alliance_points) ?? 0, number(item.elim_points) ?? 0, number(item.award_points) ?? 0, number(item.qual_points) ?? 0, number(item.rookie_bonus), provider, resourceType, endpoint, responseVersion, now);
+        const tie = object(tiebreakers[teamKey]);
+        if (Array.isArray(tie.highest_match_scores)) tie.highest_match_scores.forEach((value, index) => { if (typeof value === "number") sql.exec("INSERT OR IGNORE INTO event_team_point_tiebreakers(season_year, event_key, points_kind, team_key, normalized_revision, tiebreaker_key, ordinal, numeric_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", seasonYear, eventKey, resourceType, teamKey, normalizedRevision, "highest_match_scores", index, value); });
+        if (typeof tie.qual_wins === "number") sql.exec("INSERT OR IGNORE INTO event_team_point_tiebreakers(season_year, event_key, points_kind, team_key, normalized_revision, tiebreaker_key, ordinal, numeric_value) VALUES (?, ?, ?, ?, ?, ?, 0, ?)", seasonYear, eventKey, resourceType, teamKey, normalizedRevision, "qual_wins", tie.qual_wins);
+      }
+      return;
+    }
+
+    if (provider === "tba" && resourceType === "media" && Array.isArray(data)) {
+      data.forEach((rawMedia, mediaIndex) => {
+        const media = object(rawMedia);
+        sql.exec("INSERT OR IGNORE INTO event_media(season_year, event_key, media_index, normalized_revision, media_type, foreign_key, preferred, direct_url, source_provider, source_resource_type, source_resource_key, source_response_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          seasonYear, eventKey, mediaIndex, normalizedRevision, string(media.type) ?? "unknown", string(media.foreign_key) ?? "",
+          typeof media.preferred === "boolean" ? Number(media.preferred) : null, string(media.direct_url),
+          provider, resourceType, endpoint, responseVersion, now);
+        if (Array.isArray(media.team_keys)) media.team_keys.forEach((teamKey, teamOrder) => {
+          if (typeof teamKey === "string") sql.exec("INSERT OR IGNORE INTO event_media_team_keys(season_year, event_key, media_index, normalized_revision, team_order, team_key) VALUES (?, ?, ?, ?, ?, ?)", seasonYear, eventKey, mediaIndex, normalizedRevision, teamOrder, teamKey);
+        });
+      });
+      return;
+    }
+
     if (provider === "statbotics" && resourceType === "matches" && Array.isArray(data)) {
       for (const item of data) {
         if (!item || typeof item !== "object") continue;
