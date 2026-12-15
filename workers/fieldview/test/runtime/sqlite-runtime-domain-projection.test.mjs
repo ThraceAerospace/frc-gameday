@@ -299,6 +299,12 @@ test("v4 endpoint-state payloads backfill provider archives and normalized rows 
   assert.equal(columns.includes("payload_json"), false);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM provider_representations").get().count, 2);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_provider_responses").get().count, 2);
+  const migratedRepresentations = database.prepare("SELECT storage_key, representation_id FROM provider_representations ORDER BY storage_key").all();
+  assert.deepEqual(migratedRepresentations.map((row) => row.storage_key), [
+    "source:/event/2026rikin/matches:v7",
+    "source:/event/2026rikin/teams/statuses:v8",
+  ]);
+  assert.equal(migratedRepresentations.every((row) => /^\d+\|v\d+$/.test(row.representation_id)), true);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_matches").get().count, 1);
   assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_team_statuses").get().count, 1);
   const restoredStatuses = await store.get(statusKey);
