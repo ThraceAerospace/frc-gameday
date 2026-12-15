@@ -17,7 +17,7 @@ function requireProviderBaseUrl(value: string): string {
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
     throw new Error(`Statbotics provider configuration error: STATBOTICS_API_BASE_URL must not contain credentials, query, or fragment`);
   }
-  return candidate.replace(/\\/+$/, "");
+  return candidate.replace(/\/+$/, "");
 }
 
 /** Stateless Statbotics v3 HTTP transport. Cache policy belongs to the runtime adapter. */
