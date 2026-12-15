@@ -73,3 +73,12 @@ test("propagates network failures without fabricating an empty color result", as
     (error) => error === failure,
   );
 });
+
+test("requires an explicit valid base URL and never calls fetch on configuration failure", () => {
+  let called = false;
+  const fetch = async () => { called = true; return new Response(); };
+  assert.throws(() => new FRCColorsApiClient({ fetch }), /FRC_COLORS_API_BASE_URL is required/);
+  assert.throws(() => new FRCColorsApiClient({ baseUrl: "not a URL", fetch }), /valid absolute URL/);
+  assert.throws(() => new FRCColorsApiClient({ baseUrl: "file:///tmp", fetch }), /http or https/);
+  assert.equal(called, false);
+});
