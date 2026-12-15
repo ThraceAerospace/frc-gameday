@@ -1,24 +1,33 @@
 # Alpha 4 Statbotics event collection follow-up
 
-**Branch:** `feat/alpha4-statbotics-event-collections`  
-**Status:** implementation plan; no runtime behavior changed
+**Branch:** `alpha-4`  
+**Status:** implementation in progress; no production deployment or data migration
 
 ## Current acquisition shape
 
 - EventRuntime owns the event-wide Statbotics `/matches?event=...` resource and currently requests it with `limit=1000&offset=0`.
 - TeamRuntime owns per-team/year Statbotics `/team_events?team=...&year=...` resources.
 - The provider client already exposes `getMatches(filters, limit, offset)` and `getTeamEvents(filters, limit, offset)`, so callers can request pages explicitly.
-- The EventRuntime resource model currently treats the first `/matches` page as the event-wide match resource. It does not aggregate subsequent pages.
+- EventRuntime now fetches `/matches?event=...` sequentially in pages of 1000, with a 100-page safety bound, and publishes only the completed aggregate.
 - The event-wide `/team_events?event=...` operation is not currently part of EventRuntime's endpoint set.
 
-## Work to complete
+## Implemented on Alpha 4
+
+- EventRuntime aggregates all event-wide Statbotics match pages before storing one logical endpoint representation.
+- Page requests are sequential; pagination stops at the first page shorter than 1000 records.
+- Identical duplicate match keys are deduplicated. Conflicting duplicate keys and malformed records reject the aggregate.
+- A failed later page rejects the entire refresh and leaves the last-good aggregate intact. A first-page 404 remains unavailable; a later-page failure is retryable.
+- Page ETags are neither sent nor stored as an aggregate validator. The synthetic aggregate has no provider ETag; cache freshness uses the minimum `max-age` only when every page supplies one.
+- Provider tests cover event-wide versus team-scoped `team_events` request shapes; EventRuntime tests cover sequential pages, duplicate handling, page ETag separation, and failure-safe publication.
+
+## Remaining work
 
 1. Add provider-level tests for event-filtered `/team_events` and multi-page collection requests, including offsets and the 1000-record page ceiling.
-2. Implement bounded, sequential pagination for event-wide Statbotics collections. Do not issue unbounded parallel page requests.
+2. Extend tests for unchanged aggregate content, empty terminal pages, the page safety bound, and first-page versus later-page 404 handling.
 3. Aggregate pages into one logical EventRuntime representation before publishing it. Do not persist separate pages under the existing canonical resource identity: the SQL identity mapper intentionally omits pagination parameters, so page-specific writes would collide.
-4. Preserve existing last-good data on a failed page; never publish a truncated collection as complete.
+4. Review the aggregate freshness policy and confirm whether cache headers on every page are consistently available from the Statbotics mirror.
 5. Define validator behavior for multi-page resources. A single page ETag must not be treated as a validator for the entire aggregate. Until a safe aggregate validator strategy exists, conditional requests should remain page-scoped or the collection should use an explicit freshness policy.
-6. Add EventRuntime tests for exactly 1000 records, a second page, empty terminal page, provider failure mid-pagination, duplicate keys across page boundaries, and unchanged aggregate content.
+6. Add any missing regression coverage for exactly-full final pages, unchanged aggregate content, and the 100-page bound.
 7. Evaluate whether event-wide `/team_events` can replace or reduce per-team calls without changing TeamRuntime's ownership of longitudinal team-season state. Keep EventRuntime as owner of event-scoped source observations; TeamRuntime should consume references or derived compact data rather than duplicating canonical event records.
 
 ## Acceptance criteria
