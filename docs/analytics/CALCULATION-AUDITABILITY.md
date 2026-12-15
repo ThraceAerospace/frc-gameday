@@ -69,8 +69,8 @@ A migration can temporarily break a view or expose an existing calculation defec
 
 ## Current migration implementation
 
-- The original pure calculation implementation has been moved, without changing its calculation bodies, from `apps/web/src/lib/insights/calculations.ts` into `packages/analytics/src/calculations.ts`.
-- The web calculation module is now a compatibility re-export. This removes the implementation from the app layer while the orchestration and provider acquisition paths are migrated.
+- The calculation implementation is owned by `packages/analytics/src/calculations.ts`; no web-side calculation compatibility module remains.
+- The web dashboard consumes canonical EventRuntime analytics publications and TeamRuntime season-analytics results. `canonical-dashboard-adapter.ts` performs presentation mapping only; it does not calculate analytics or acquire provider data.
 - `packages/analytics/src/definitions.ts` contains reviewable versioned definitions for the existing score residual, EPA, team contribution, qualification, penalty, playoff, season comparison, and match-review calculations.
 - `packages/analytics/src/audit.ts` creates a deterministic SHA-256 digest over a normalized input manifest and records the exact definition versions used.
 - Match review flags are calculated in the analytics package and attached to the server-produced event analytics response. The dashboard renders supplied flag evidence instead of recomputing those thresholds in the browser.
@@ -80,7 +80,7 @@ A migration can temporarily break a view or expose an existing calculation defec
 - `FieldViewTeamState.analytics` now contains the team's latest event EPA and components, event-relative EPA percentile, mean eligible alliance EPA contribution share, match appearances, and team-specific match review findings. OPR/DPR/CCWM remain available through the canonical event-team association.
 - Match, event, and team results share an audit manifest with TBA match/team and Statbotics match source revisions, fetch times, record/inclusion/exclusion counts, availability status, calculation ID, engine version, definition versions, warnings, and a deterministic SHA-256 input-manifest digest.
 - The match flag definitions preserve the documented threshold behavior, including upper-middle median/MAD selection for even-sized samples and nearest-rank quantiles. These conventions are independently hand-checked in [MANUAL-MATH-AUDIT.md](MANUAL-MATH-AUDIT.md) and protected by regression fixtures.
-- `FieldViewEventState` is now the primary event-state normalizer and Worker return type. `FieldViewEventSnapshot` and its normalizer remain deprecated compatibility aliases. `FieldViewTeamState` is assembled per team/event and includes only that team's canonical match participation.
+- `FieldViewEventState` is the canonical event-state normalizer and Worker return type. `FieldViewTeamState` is assembled per team/event and includes only that team's canonical match participation.
 
 ### Remaining ownership work
 
