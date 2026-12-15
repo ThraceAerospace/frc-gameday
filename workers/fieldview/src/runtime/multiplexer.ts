@@ -26,7 +26,7 @@ function sameSubscription(a: Subscription, b: Subscription): boolean {
 
 /**
  * One shared browser WebSocket multiplexer. It owns connection and subscription
- * routing only; EventRuntime and the analytics publisher own canonical data.
+ * routing only; EventRuntime owns canonical event-state data.
  */
 export class Multiplexer extends DurableObjectBase {
   private readonly state: DurableObjectStateLike;
