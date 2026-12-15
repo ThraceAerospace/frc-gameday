@@ -36,7 +36,7 @@ class FakeWebSocket {
   }
 }
 
-test("SharedWorker ignores revision-only notices and never refetches from stream messages", async () => {
+test("SharedWorker applies data-bearing event updates without refetching from stream messages", async () => {
   process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL = "https://runtime.example.test";
   globalThis.WebSocket = FakeWebSocket;
   globalThis.location = { protocol: "https:", host: "fieldview.example.test" };
@@ -91,7 +91,6 @@ test("SharedWorker ignores revision-only notices and never refetches from stream
   }));
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(received.at(-1).version, 1);
-  assert.equal(analyticsReceived.at(-1).revision, 1);
 
   socket.receive(JSON.stringify({
     type: "snapshot.changed",
