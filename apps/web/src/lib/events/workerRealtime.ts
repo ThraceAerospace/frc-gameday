@@ -125,7 +125,7 @@ class WorkerEventWebSocket {
       this.reconnectDelay = 1_000;
       this.sentSubscriptions.clear();
       this.setStatus("connected");
-      for (const eventKey of this.activeEventKeys()) this.sendSubscription("event-state", eventKey, true);
+      for (const eventKey of this.activeEventKeys()) this.sendSubscription(eventKey, true);
       if (this.runtimeBaseUrl) {
         if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
         this.heartbeatTimer = setInterval(() => {
