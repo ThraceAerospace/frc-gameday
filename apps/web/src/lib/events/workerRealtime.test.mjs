@@ -36,7 +36,7 @@ class FakeWebSocket {
   }
 }
 
-test("SharedWorker recovers revision-only notices with read-only HTTP snapshot reads", async () => {
+test("SharedWorker ignores revision-only notices and never refetches from stream messages", async () => {
   process.env.NEXT_PUBLIC_FIELDVIEW_RUNTIME_URL = "https://runtime.example.test";
   globalThis.WebSocket = FakeWebSocket;
   globalThis.location = { protocol: "https:", host: "fieldview.example.test" };
@@ -198,8 +198,8 @@ test("SharedWorker recovers revision-only notices with read-only HTTP snapshot r
     version: 4,
   }));
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(fetchedVersions, [1, 4], "revision-only notices trigger one canonical HTTP snapshot read");
-  assert.equal(received.at(-1).version, 4);
+  assert.deepEqual(fetchedVersions, [1], "revision-only notices never trigger an HTTP snapshot read");
+  assert.equal(received.at(-1).version, 3, "the last valid data-bearing update remains applied");
   assert.deepEqual(analyticsRevisions, [1], "WSS analytics notifications are data-bearing and never trigger HTTP reads");
 
   socket.close();
@@ -218,7 +218,7 @@ test("SharedWorker recovers revision-only notices with read-only HTTP snapshot r
     type: "subscribed", topic: "analytics", event_key: "2026test",
   }));
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(fetchedVersions, [1, 4], "reconnect does not trigger an additional snapshot read");
+  assert.deepEqual(fetchedVersions, [1], "reconnect does not trigger an additional snapshot read");
   assert.deepEqual(analyticsRevisions, [1], "reconnect does not trigger a WSS-driven analytics refetch");
 
   unsubscribeFirst();
