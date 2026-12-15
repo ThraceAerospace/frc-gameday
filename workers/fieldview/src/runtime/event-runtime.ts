@@ -1392,6 +1392,74 @@ export class EventRuntime extends DurableObjectBase {
     return false;
   }
 
+  private async fetchStatboticsMatchesAggregate(): Promise<Response> {
+    const pageSize = 1_000;
+    const maximumPages = 100;
+    const records: unknown[] = [];
+    const recordsByKey = new Map<string, string>();
+    const cacheAges: number[] = [];
+    let everyPageHasCacheAge = true;
+
+    for (let pageIndex = 0; pageIndex < maximumPages; pageIndex += 1) {
+      const offset = pageIndex * pageSize;
+      // Page validators are deliberately not sent or retained: a page ETag is
+      // not a validator for the complete event collection.
+      const response = await this.statboticsApi.getMatches(
+        { event: this.eventKey },
+        pageSize,
+        offset,
+      );
+
+      if (!response.ok) {
+        if (pageIndex === 0) return response;
+        return new Response(null, {
+          status: 502,
+          statusText: `Incomplete Statbotics matches collection at offset ${offset} (HTTP ${response.status})`,
+        });
+      }
+
+      const page: unknown = await response.json();
+      if (!Array.isArray(page)) {
+        throw new Error(`Invalid Statbotics matches page at offset ${offset}: expected an array`);
+      }
+
+      const cacheAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
+      if (cacheAge === null) everyPageHasCacheAge = false;
+      else cacheAges.push(cacheAge);
+
+      for (const record of page) {
+        if (!isRecord(record) || typeof record.key !== "string" || !record.key) {
+          throw new Error(`Invalid Statbotics match record at offset ${offset}: missing match key`);
+        }
+        const serialized = JSON.stringify(record);
+        const previous = recordsByKey.get(record.key);
+        if (previous !== undefined) {
+          if (previous !== serialized) {
+            throw new Error(`Conflicting duplicate Statbotics match key: ${record.key}`);
+          }
+          continue;
+        }
+        recordsByKey.set(record.key, serialized);
+        records.push(record);
+      }
+
+      if (page.length < pageSize) {
+        const headers = new Headers();
+        if (everyPageHasCacheAge && cacheAges.length > 0) {
+          headers.set("Cache-Control", `max-age=${Math.min(...cacheAges)}`);
+        }
+        // This synthetic response represents the entire collection. It has no
+        // provider ETag because no single page validator covers the aggregate.
+        return Response.json(records, { headers });
+      }
+    }
+
+    return new Response(null, {
+      status: 502,
+      statusText: `Statbotics matches collection exceeded the ${maximumPages}-page safety bound`,
+    });
+  }
+
   private async pollEndpoint(endpoint: string): Promise<boolean> {
     const isStatboticsEndpoint = endpoint === StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
     const stored = await this.storage.get<EndpointState<unknown>>(endpointStorageKey(endpoint));
@@ -1405,7 +1473,7 @@ export class EventRuntime extends DurableObjectBase {
 
     try {
       const response = isStatboticsEndpoint
-        ? await this.statboticsApi.getMatches({ event: this.eventKey }, 1000, 0, requestSnapshot.ifNoneMatch)
+        ? await this.fetchStatboticsMatchesAggregate()
         : await getTBAEventResource(this.api, endpoint, this.eventKey, requestSnapshot.ifNoneMatch);
       const maxAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
       const expiresAt = maxAge === null ? null : Date.now() + maxAge * 1000;
