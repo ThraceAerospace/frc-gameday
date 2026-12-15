@@ -135,3 +135,49 @@ test("Statbotics singular team-event identity is distinct from team-season colle
   assert.equal(season, "statbotics|team|frc3461|2026|team_events");
   assert.notEqual(singular, season);
 });
+
+test("standalone Statbotics year filters remain part of resource identity", () => {
+  const year2026 = canonicalResourceIdentity(
+    "endpoint:matches?year=2026",
+    "provider_resources",
+  );
+  const year2027 = canonicalResourceIdentity(
+    "endpoint:matches?year=2027",
+    "provider_resources",
+  );
+  const unfiltered = canonicalResourceIdentity(
+    "endpoint:matches",
+    "provider_resources",
+  );
+  const district = canonicalResourceIdentity(
+    "endpoint:matches?year=2026&district=ne",
+    "provider_resources",
+  );
+
+  assert.equal(year2026, "statbotics|runtime|global|none|matches|filters=year=2026");
+  assert.equal(year2027, "statbotics|runtime|global|none|matches|filters=year=2027");
+  assert.notEqual(year2026, year2027);
+  assert.notEqual(year2026, unfiltered);
+  assert.equal(
+    district,
+    "statbotics|runtime|global|none|matches|filters=district=ne&year=2026",
+  );
+});
+
+test("Statbotics year is omitted from filters only when encoded in event or team scope", () => {
+  const eventWithYear = canonicalResourceIdentity(
+    "endpoint:matches?event=2026test&year=2026",
+    "provider_resources",
+  );
+  const eventWithoutYear = canonicalResourceIdentity(
+    "endpoint:matches?event=2026test",
+    "provider_resources",
+  );
+  const eventDifferentYear = canonicalResourceIdentity(
+    "endpoint:matches?event=2026test&year=2025",
+    "provider_resources",
+  );
+
+  assert.equal(eventWithYear, eventWithoutYear);
+  assert.notEqual(eventWithYear, eventDifferentYear);
+});
