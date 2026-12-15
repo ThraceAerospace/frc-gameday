@@ -58,8 +58,12 @@ export interface RuntimeEnvironment {
   /** Worker Preview mode; "read-only" disables all admin mutations and Workflow dispatch. */
   FIELDVIEW_PREVIEW_MODE?: string;
   TBA_API_KEY: string;
-  /** Official Statbotics API when available; currently the configured testing mirror is retained while official service is unavailable. */
-  STATBOTICS_API_BASE_URL?: string;
+  /** Required TBA provider base URL. Missing configuration is a startup/configuration error. */
+  TBA_API_BASE_URL: string;
+  /** Required Statbotics provider base URL. */
+  STATBOTICS_API_BASE_URL: string;
+  /** Required FRC Colors provider base URL. */
+  FRC_COLORS_API_BASE_URL: string;
   /** Delay for the one-shot authoritative TBA REST refetch after a webhook (default 65000 ms). */
   TBA_AUTHORITATIVE_REFETCH_DELAY_MS?: string | number;
   /** Debounced one-shot Statbotics refresh after accepted TBA representation changes. */
