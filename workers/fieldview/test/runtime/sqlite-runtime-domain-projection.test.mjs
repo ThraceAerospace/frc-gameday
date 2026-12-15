@@ -150,6 +150,10 @@ test("EventRuntime writes typed event, match, alliance, score, video and Statbot
   assert.equal(persistedMatches.data[0].alliances.red.surrogate_team_keys[0], "frc456");
   assert.equal(persistedMatches.data[0].score_breakdown.red.endGameBonusAchieved, true);
   assert.deepEqual(persistedMatches.providerData, [match]);
+  const persistedStatbotics = await store.get("endpoint:/matches?event=2026rikin");
+  assert.equal(persistedStatbotics.data[0].result.winner, "red");
+  assert.equal(persistedStatbotics.data[0].pre_epas["123"].epa, 10.5);
+  assert.equal(persistedStatbotics.data[0].epas["123"].epa, 12.25);
   const listed = await store.list({ prefix: "endpoint:" });
   assert.equal(listed.has("endpoint:/event/2026rikin/matches"), true);
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
