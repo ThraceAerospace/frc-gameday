@@ -26,7 +26,7 @@
 2. Extend tests for unchanged aggregate content, empty terminal pages, the page safety bound, and first-page versus later-page 404 handling.
 3. Aggregate pages into one logical EventRuntime representation before publishing it. Do not persist separate pages under the existing canonical resource identity: the SQL identity mapper intentionally omits pagination parameters, so page-specific writes would collide.
 4. Review the aggregate freshness policy and confirm whether cache headers on every page are consistently available from the Statbotics mirror.
-5. Define validator behavior for multi-page resources. A single page ETag must not be treated as a validator for the entire aggregate. Until a safe aggregate validator strategy exists, conditional requests should remain page-scoped or the collection should use an explicit freshness policy.
+5. Review the aggregate freshness policy against live Statbotics mirror behavior. The current implementation sends no page conditional validators, never promotes a page ETag to the aggregate, and uses the minimum page `max-age` only when every page supplies one; otherwise the aggregate has no expiry hint.
 6. Add any missing regression coverage for exactly-full final pages, unchanged aggregate content, and the 100-page bound.
 7. Evaluate whether event-wide `/team_events` can replace or reduce per-team calls without changing TeamRuntime's ownership of longitudinal team-season state. Keep EventRuntime as owner of event-scoped source observations; TeamRuntime should consume references or derived compact data rather than duplicating canonical event records.
 
