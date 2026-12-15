@@ -38,8 +38,8 @@ export async function acquireRuntimeBootstrap(
   year: number,
   bootstrapId: string,
 ): Promise<RuntimeBootstrapBundle> {
-  const tba = new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
-  const colors = new FRCColorsApiClient(env.fetcher ? { fetch: env.fetcher } : {});
+  const tba = new TBAApiClient({ apiKey: env.TBA_API_KEY, baseUrl: env.TBA_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
+  const colors = new FRCColorsApiClient({ baseUrl: env.FRC_COLORS_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) });
   const resources = kind === "event" ? eventResources(key, tba) : teamResources(key, year, tba, colors);
 
   const states: EndpointState<unknown>[] = [];
