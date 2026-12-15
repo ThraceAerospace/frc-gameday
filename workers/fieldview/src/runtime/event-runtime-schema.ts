@@ -7,7 +7,7 @@
  * these match observations. The runtime identity is a FIRST event code; every
  * occurrence/domain row is partitioned by season_year.
  */
-export const EVENT_RUNTIME_SCHEMA_VERSION = 3;
+export const EVENT_RUNTIME_SCHEMA_VERSION = 4;
 
 export const EVENT_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS event_provider_responses (
@@ -162,4 +162,104 @@ CREATE TABLE IF NOT EXISTS event_state_current (
   FOREIGN KEY (season_year, event_key, state_revision)
     REFERENCES event_state_revisions(season_year, event_key, state_revision)
 );
+CREATE TABLE IF NOT EXISTS event_match_alliances (
+  season_year INTEGER NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL,
+  alliance_color TEXT NOT NULL CHECK (alliance_color IN ('red', 'blue')),
+  score INTEGER,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision, alliance_color),
+  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
+    REFERENCES event_matches(season_year, event_key, match_key, normalized_revision)
+);
+
+CREATE TABLE IF NOT EXISTS event_match_alliance_teams (
+  season_year INTEGER NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL,
+  alliance_color TEXT NOT NULL CHECK (alliance_color IN ('red', 'blue')),
+  team_key TEXT NOT NULL,
+  team_order INTEGER NOT NULL,
+  is_surrogate INTEGER NOT NULL DEFAULT 0,
+  is_dq INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision, alliance_color, team_key),
+  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
+    REFERENCES event_matches(season_year, event_key, match_key, normalized_revision)
+);
+CREATE INDEX IF NOT EXISTS event_match_alliance_teams_team_idx
+  ON event_match_alliance_teams(season_year, team_key, event_key, match_key);
+
+CREATE TABLE IF NOT EXISTS event_match_score_breakdowns (
+  season_year INTEGER NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL,
+  alliance_color TEXT NOT NULL CHECK (alliance_color IN ('red', 'blue')),
+  metric_key TEXT NOT NULL,
+  numeric_value REAL,
+  text_value TEXT,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision, alliance_color, metric_key),
+  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
+    REFERENCES event_matches(season_year, event_key, match_key, normalized_revision)
+);
+
+CREATE TABLE IF NOT EXISTS event_match_videos (
+  season_year INTEGER NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL,
+  video_type TEXT NOT NULL,
+  video_key TEXT NOT NULL,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision, video_type, video_key),
+  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
+    REFERENCES event_matches(season_year, event_key, match_key, normalized_revision)
+);
+
+CREATE TABLE IF NOT EXISTS event_statbotics_matches (
+  season_year INTEGER NOT NULL CHECK (season_year BETWEEN 1992 AND 2200),
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  comp_level TEXT,
+  set_number INTEGER,
+  match_number INTEGER,
+  match_time INTEGER,
+  predicted_time INTEGER,
+  status TEXT,
+  winning_alliance TEXT,
+  red_score REAL,
+  blue_score REAL,
+  normalized_revision INTEGER NOT NULL CHECK (normalized_revision > 0),
+  source_provider TEXT NOT NULL,
+  source_resource_type TEXT NOT NULL,
+  source_resource_key TEXT NOT NULL,
+  source_response_version INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision),
+  FOREIGN KEY (season_year, source_provider, source_resource_type, source_resource_key, source_response_version)
+    REFERENCES event_provider_responses(season_year, provider, resource_type, resource_key, response_version)
+);
+CREATE INDEX IF NOT EXISTS event_statbotics_matches_lookup_idx
+  ON event_statbotics_matches(season_year, event_key, comp_level, set_number, match_number, normalized_revision DESC);
+
+CREATE TABLE IF NOT EXISTS event_match_statbotics_team_epa (
+  season_year INTEGER NOT NULL,
+  event_key TEXT NOT NULL,
+  match_key TEXT NOT NULL,
+  normalized_revision INTEGER NOT NULL,
+  team_number INTEGER NOT NULL,
+  pre_epa REAL,
+  pre_auto_epa REAL,
+  pre_teleop_epa REAL,
+  pre_endgame_epa REAL,
+  post_epa REAL,
+  post_auto_epa REAL,
+  post_teleop_epa REAL,
+  post_endgame_epa REAL,
+  PRIMARY KEY (season_year, event_key, match_key, normalized_revision, team_number),
+  FOREIGN KEY (season_year, event_key, match_key, normalized_revision)
+    REFERENCES event_statbotics_matches(season_year, event_key, match_key, normalized_revision)
+);
+
 `;
