@@ -47,7 +47,6 @@ test("supports an injected base URL and fetch implementation", async () => {
   let requestedUrl;
   const client = new TBAApiClient({
     apiKey: "test-api-key",
-    baseUrl: "https://www.thebluealliance.com/api/v3",
     baseUrl: "https://tba.example.test/api/v3///",
     fetch: async (input) => {
       requestedUrl = input;
