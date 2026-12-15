@@ -9,6 +9,9 @@ test("EventRuntime baseline bootstrap acquires only event metadata and its roste
   const eventKey = "2027test";
   const bundle = await acquireRuntimeBootstrap({
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input) => {
       calls.push(String(input));
       return Response.json({ key: eventKey });
@@ -28,6 +31,9 @@ test("TeamRuntime baseline bootstrap acquires team, season events, and optional 
   const colorsEndpoint = FRC_COLORS_ENDPOINTS.team(3461);
   const bundle = await acquireRuntimeBootstrap({
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input) => {
       const url = String(input);
       calls.push(url);
