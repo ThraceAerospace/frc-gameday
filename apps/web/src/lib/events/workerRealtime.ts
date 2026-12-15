@@ -2,10 +2,7 @@
 
 import type {
   FieldViewEventState,
-  FieldViewEventAnalytics,
   FieldViewTeamEventState,
-  FieldViewMatchAnalysis,
-  FieldViewMatchFlags,
 } from "@fieldview/domain";
 export type EventWebSocketStatus = "connecting" | "connected" | "disconnected";
 type StatusHandler = (status: EventWebSocketStatus) => void;
@@ -21,30 +18,6 @@ export type CanonicalSnapshot = {
   complete?: boolean;
   etag?: string;
 };
-export type CanonicalAnalyticsPublicationPayload = {
-  sourceRevision: number;
-  calculatedAt: number;
-  analyticsRevision?: number;
-  matches: Array<{
-    key: string;
-    analysis?: FieldViewMatchAnalysis;
-    flags?: FieldViewMatchFlags;
-  }>;
-  eventAnalytics?: FieldViewEventAnalytics;
-};
-
-export type CanonicalAnalyticsPublication = {
-  event_key: string;
-  revision: number;
-  status: string;
-  due_at: number | null;
-  pending_invalidation?: Record<string, unknown> | null;
-  calculated_at: number | null;
-  source_revision: number | null;
-  publication: CanonicalAnalyticsPublicationPayload | null;
-  etag?: string;
-};
-type AnalyticsHandler = (value: CanonicalAnalyticsPublication) => void;
 type SnapshotHandler = (value: CanonicalSnapshot) => void; 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,8 +31,6 @@ class WorkerEventWebSocket {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectDelay = 1_000;
   private readonly snapshotHandlers = new Map<string, Set<SnapshotHandler>>();
-  private readonly analyticsHandlers = new Map<string, Set<AnalyticsHandler>>();
-  private readonly analyticsPublications = new Map<string, CanonicalAnalyticsPublication>();
   private readonly statusHandlers = new Set<StatusHandler>();
   private readonly snapshots = new Map<string, CanonicalSnapshot>();
   private readonly snapshotRecoveryInFlight = new Set<string>();
@@ -95,7 +66,7 @@ class WorkerEventWebSocket {
       void this.fetchCanonicalSnapshot(eventKey).finally(() => {
         if ((this.snapshotHandlers.get(eventKey)?.size ?? 0) === 0) return;
         this.ensureConnected();
-        this.sendSubscription("event-state", eventKey, true);
+        this.sendSubscription(eventKey, true);
       });
     }
 
@@ -105,50 +76,12 @@ class WorkerEventWebSocket {
       current.delete(handler);
       if (current.size === 0) this.snapshotHandlers.delete(eventKey);
       if ((this.snapshotHandlers.get(eventKey)?.size ?? 0) === 0) {
-        this.sendSubscription("event-state", eventKey, false);
+        this.sendSubscription(eventKey, false);
       }
       this.stopIfIdle();
     };
   }
 
-  subscribeCanonicalAnalytics(eventKey: string, handler: AnalyticsHandler): () => void {
-    if (!eventKey || !this.runtimeBaseUrl) return () => {};
-    let handlers = this.analyticsHandlers.get(eventKey);
-    if (!handlers) { handlers = new Set(); this.analyticsHandlers.set(eventKey, handlers); }
-    const first = handlers.size === 0;
-    handlers.add(handler);
-    const cached = this.analyticsPublications.get(eventKey);
-    if (cached) queueMicrotask(() => { if (handlers?.has(handler)) handler(cached); });
-    this.disposed = false;
-    if (first) {
-      void this.fetchCanonicalAnalytics(eventKey).finally(() => {
-        if ((this.analyticsHandlers.get(eventKey)?.size ?? 0) === 0) return;
-        this.ensureConnected();
-        this.sendSubscription("analytics", eventKey, true);
-      });
-    }
-    return () => {
-      const current = this.analyticsHandlers.get(eventKey);
-      if (!current) return;
-      current.delete(handler);
-      if (current.size === 0) {
-        this.analyticsHandlers.delete(eventKey);
-        this.analyticsPublications.delete(eventKey);
-        this.sendSubscription("analytics", eventKey, false);
-      }
-      this.stopIfIdle();
-    };
-  }
-
-  refreshCanonicalAnalytics(eventKey: string): void {
-    if (eventKey && (this.analyticsHandlers.get(eventKey)?.size ?? 0) > 0) {
-      void this.fetchCanonicalAnalytics(eventKey);
-    }
-  }
-
-  getCanonicalAnalytics(eventKey: string): CanonicalAnalyticsPublication | undefined {
-    return this.analyticsPublications.get(eventKey);
-  }
   getCanonicalSnapshot(eventKey: string): CanonicalSnapshot | undefined {
     return this.snapshots.get(eventKey);
   }
@@ -193,7 +126,6 @@ class WorkerEventWebSocket {
       this.sentSubscriptions.clear();
       this.setStatus("connected");
       for (const eventKey of this.activeEventKeys()) this.sendSubscription("event-state", eventKey, true);
-      for (const eventKey of this.analyticsHandlers.keys()) this.sendSubscription("analytics", eventKey, true);
       if (this.runtimeBaseUrl) {
         if (this.heartbeatTimer !== null) clearInterval(this.heartbeatTimer);
         this.heartbeatTimer = setInterval(() => {
@@ -223,7 +155,7 @@ class WorkerEventWebSocket {
       this.heartbeatTimer = null;
       this.setStatus("disconnected");
       if (this.disposed ||
-          (this.leases === 0 && this.snapshotHandlers.size === 0 && this.analyticsHandlers.size === 0) ||
+          (this.leases === 0 && this.snapshotHandlers.size === 0) ||
           this.reconnectTimer !== null) return;
       const delay = this.reconnectDelay;
       this.reconnectTimer = setTimeout(() => {
@@ -237,40 +169,6 @@ class WorkerEventWebSocket {
 
   private handleRuntimeMessage(message: Record<string, unknown>) {
     if (message.type === "pong" || message.type === "connected") return;
-    if (message.type === "subscribed" && message.topic === "analytics" &&
-        typeof message.event_key === "string") {
-      return;
-    }
-    if (message.type === "analytics.changed" && typeof message.event_key === "string") {
-      const eventKey = message.event_key;
-      const version = Number.isSafeInteger(message.version) && (message.version as number) >= 0
-        ? message.version as number : undefined;
-      const data = isRecord(message.data) ? message.data : null;
-      const revision = data && Number.isSafeInteger(data.revision) && (data.revision as number) >= 0
-        ? data.revision as number : null;
-      if (message.protocol === 1 && message.schema_version === 1 &&
-          message.resource === "event-analytics" && message.change === "snapshot" &&
-          data && data.event_key === eventKey && revision !== null &&
-          version !== undefined && revision === version &&
-          (data.status === "pending" || data.status === "stale" ||
-            data.status === "partial" || data.status === "succeeded" ||
-            data.status === "failed")) {
-        const current = this.analyticsPublications.get(eventKey);
-        const etag = typeof message.etag === "string" ? message.etag : undefined;
-        const isNewer = !current || revision > current.revision;
-        const sameRevisionChanged = Boolean(
-          current && revision === current.revision && etag && etag !== current.etag,
-        );
-        if (isNewer || sameRevisionChanged) {
-          const publication = data as unknown as CanonicalAnalyticsPublication;
-          const value = { ...publication, ...(etag ? { etag } : {}) };
-          this.analyticsPublications.set(eventKey, value);
-          for (const handler of this.analyticsHandlers.get(eventKey) ?? []) handler(value);
-        }
-        return;
-      }
-      return;
-    }
     if (message.type === "subscribed" && message.topic === "event-state" &&
         typeof message.event_key === "string") {
       return;
@@ -334,30 +232,6 @@ class WorkerEventWebSocket {
     }
   }
 
-  private async fetchCanonicalAnalytics(eventKey: string) {
-    if (!this.runtimeBaseUrl) return;
-    try {
-      const url = new URL("/events/" + encodeURIComponent(eventKey) + "/analytics", this.runtimeBaseUrl);
-      const current = this.analyticsPublications.get(eventKey);
-      const headers = new Headers();
-      if (current?.etag) headers.set("If-None-Match", current.etag);
-      const response = await fetch(url, { cache: "no-store", headers });
-      if (response.status === 304) return;
-      if (!response.ok) throw new Error("Analytics request failed: HTTP " + response.status);
-      const value = await response.json() as CanonicalAnalyticsPublication;
-      if (value.event_key !== eventKey || !Number.isSafeInteger(value.revision) || value.revision < 0) {
-        throw new Error("Analytics response omitted a valid event identity or revision");
-      }
-      const next = { ...value, etag: response.headers.get("ETag") ?? undefined };
-      const latest = this.analyticsPublications.get(eventKey);
-      if (latest && next.revision < latest.revision) return;
-      this.analyticsPublications.set(eventKey, next);
-      for (const handler of this.analyticsHandlers.get(eventKey) ?? []) handler(next);
-    } catch (error) {
-      console.warn("[SharedEventWorker] Canonical analytics recovery failed", eventKey, error);
-    }
-  }
-
   private async fetchCanonicalSnapshot(eventKey: string) {
     if (!this.runtimeBaseUrl || this.snapshotRecoveryInFlight.has(eventKey)) return;
     this.snapshotRecoveryInFlight.add(eventKey);
@@ -398,8 +272,8 @@ class WorkerEventWebSocket {
     }
   }
 
-  private sendSubscription(topic: "event-state" | "analytics", eventKey: string, subscribe: boolean) {
-    const key = topic + ":" + eventKey;
+  private sendSubscription(eventKey: string, subscribe: boolean) {
+    const key = "event-state:" + eventKey;
     if (subscribe) {
       if (this.sentSubscriptions.has(key)) return;
       this.sentSubscriptions.add(key);
@@ -410,7 +284,7 @@ class WorkerEventWebSocket {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     this.socket.send(JSON.stringify({
       type: subscribe ? "subscribe" : "unsubscribe",
-      topic,
+      topic: "event-state",
       event_key: eventKey,
     }));
   }
@@ -422,7 +296,7 @@ class WorkerEventWebSocket {
   }
 
   private stopIfIdle() {
-    if (this.leases > 0 || this.snapshotHandlers.size > 0 || this.analyticsHandlers.size > 0) return;
+    if (this.leases > 0 || this.snapshotHandlers.size > 0) return;
     this.stop();
   }
 
