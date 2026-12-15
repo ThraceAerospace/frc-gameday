@@ -464,35 +464,30 @@ export class EventRuntime extends DurableObjectBase {
     if (request.method === "POST" && url.pathname === "/subscriptions") {
       const body: unknown = await request.json().catch(() => null);
       if (!isRecord(body) || (body.action !== "subscribe" && body.action !== "unsubscribe") ||
-          (body.topic !== undefined && body.topic !== "event-state" && body.topic !== "analytics") ||
+          (body.topic !== undefined && body.topic !== "event-state") ||
           (body.generation !== undefined &&
             (!Number.isSafeInteger(body.generation) || (body.generation as number) < 1))) {
-        return Response.json({ error: "Expected a valid topic, subscribe or unsubscribe action, and an optional positive generation" }, { status: 400 });
+        return Response.json({ error: "Expected an event-state topic, subscribe or unsubscribe action, and an optional positive generation" }, { status: 400 });
       }
-      const topic = body.topic === "analytics" ? "analytics" : "event-state";
-      const generationKey = topic === "analytics"
-        ? "multiplexer:analytics-registration-generation"
-        : "multiplexer:registration-generation";
-      const registeredKey = topic === "analytics" ? "multiplexer:analytics" : "multiplexer:shared";
       if (typeof body.generation === "number") {
-        const currentGeneration = await this.storage.get<number>(generationKey) ?? 0;
+        const currentGeneration = await this.storage.get<number>("multiplexer:registration-generation") ?? 0;
         if (body.generation <= currentGeneration) {
           return Response.json({
-            registered: await this.storage.get<boolean>(registeredKey) === true,
+            registered: await this.storage.get<boolean>("multiplexer:shared") === true,
             event_key: this.eventKey,
-            topic,
+            topic: "event-state",
             generation: currentGeneration,
             stale: true,
           });
         }
-        await this.storage.put(generationKey, body.generation);
+        await this.storage.put("multiplexer:registration-generation", body.generation);
       }
       const registered = body.action === "subscribe";
-      await this.storage.put(registeredKey, registered);
+      await this.storage.put("multiplexer:shared", registered);
       return Response.json({
         registered,
         event_key: this.eventKey,
-        topic,
+        topic: "event-state",
         ...(typeof body.generation === "number" ? { generation: body.generation } : {}),
       });
     }
@@ -1390,69 +1385,10 @@ export class EventRuntime extends DurableObjectBase {
       return nextRevision;
     });
     if (publishedVersion !== null) {
-      const analyticsRevision = await this.storage.get<number>(ANALYTICS_REVISION_KEY) ?? 0;
       await this.publishSnapshotRevision(publishedVersion);
-      await this.publishAnalyticsRevision(analyticsRevision);
       return true;
     }
     return false;
-  }
-
-  private async publishAnalyticsRevision(version: number): Promise<void> {
-    if (!this.env.MULTIPLEXER || !this.env.RUNTIME_ADMIN_TOKEN ||
-        await this.storage.get<boolean>("multiplexer:analytics") !== true) return;
-    const [publication, storedStatus, endpointStates] = await Promise.all([
-      this.storage.get<AnalyticsPublication>(ANALYTICS_PUBLICATION_KEY),
-      this.storage.get<string>("analytics:status"),
-      this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX }),
-    ]);
-    const currentSourceRevision = [...eventResourceEndpoints(this.eventKey),
-      StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)]
-      .reduce((total, endpoint) => total +
-        (endpointStates.get(endpointStorageKey(endpoint))?.revision ?? 0), 0);
-    const status = publication && publication.sourceRevision !== currentSourceRevision
-      ? "stale" : storedStatus ?? (publication ? "succeeded" : "pending");
-    const comparisonInputUpdatedAt = await this.storage.get<number>(EVENT_COMPARISON_INPUT_UPDATED_AT_KEY);
-    const storedEventAnalytics = publication?.eventAnalytics as ReturnType<typeof normalizeFieldViewEventState>["analytics"] | undefined;
-    const currentEventAnalytics = storedEventAnalytics?.team_comparison?.input_updated_at === comparisonInputUpdatedAt
-      ? storedEventAnalytics
-      : storedEventAnalytics ? { ...storedEventAnalytics, team_comparison: undefined } : storedEventAnalytics;
-    const currentPublication = publication
-      ? { ...publication, ...(currentEventAnalytics === undefined ? {} : { eventAnalytics: currentEventAnalytics }) }
-      : null;
-    const dueAt = await this.storage.get<number>(ANALYTICS_DUE_KEY) ?? null;
-    const pendingInvalidation = await this.storage.get<AnalyticsInvalidation>(ANALYTICS_INVALIDATION_KEY) ?? null;
-    const etag = 'W/"fv-analytics-v1-' + version + '-' + currentSourceRevision + '-' +
-      status + '-' + (dueAt ?? "none") + '-' + (pendingInvalidation?.requested_at ?? "none") + '"';
-    const data = {
-      event_key: this.eventKey,
-      revision: version,
-      status,
-      due_at: dueAt,
-      calculated_at: publication?.calculatedAt ?? null,
-      source_revision: publication?.sourceRevision ?? null,
-      pending_invalidation: pendingInvalidation,
-      publication: currentPublication,
-    };
-    const multiplexer = this.env.MULTIPLEXER.get(this.env.MULTIPLEXER.idFromName("shared"));
-    await multiplexer.fetch(new Request("https://fieldview-multiplexer/internal/notify", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        protocol: 1,
-        schema_version: 1,
-        topic: "analytics",
-        resource: "event-analytics",
-        change: "snapshot",
-        event_key: this.eventKey,
-        version,
-        data,
-        etag,
-      }),
-    })).catch(() => undefined);
   }
 
   private async pollEndpoint(endpoint: string): Promise<boolean> {
@@ -1695,14 +1631,6 @@ export class EventRuntime extends DurableObjectBase {
       body: JSON.stringify(notice),
     })).catch(() => undefined);
 
-    // Surface pending/stale analytics metadata immediately, even before the
-    // next calculation publishes a higher analytics revision.
-    const analyticsStatus = await this.storage.get<string>("analytics:status");
-    if (analyticsStatus === "pending" || analyticsStatus === "stale") {
-      await this.publishAnalyticsRevision(
-        await this.storage.get<number>(ANALYTICS_REVISION_KEY) ?? 0,
-      );
-    }
   }
 
 
