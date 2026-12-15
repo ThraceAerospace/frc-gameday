@@ -225,10 +225,10 @@ test("TeamRuntime writes typed team metadata, season events and event-match refe
   database.close();
 });
 
-test("v3 EventRuntime and TeamRuntime databases migrate to typed v6 tables idempotently", () => {
-  for (const [schemaKind, runtimeSchema, legacyColumns] of [
-    ["event", EVENT_RUNTIME_SQL_SCHEMA, [["event_metadata", "record_json"], ["event_matches", "record_json"]]],
-    ["team", TEAM_RUNTIME_SQL_SCHEMA, [["team_season_metadata", "record_json"], ["team_season_events", "record_json"]]],
+test("v3 EventRuntime and TeamRuntime databases migrate to typed SQL schemas idempotently", () => {
+  for (const [schemaKind, runtimeSchema, legacyColumns, expectedVersion] of [
+    ["event", EVENT_RUNTIME_SQL_SCHEMA, [["event_metadata", "record_json"], ["event_matches", "record_json"]], 7],
+    ["team", TEAM_RUNTIME_SQL_SCHEMA, [["team_season_metadata", "record_json"], ["team_season_events", "record_json"]], 6],
   ]) {
     const database = new DatabaseSync(":memory:");
     database.exec(DURABLE_OBJECT_SQL_SCHEMA);
@@ -243,7 +243,7 @@ test("v3 EventRuntime and TeamRuntime databases migrate to typed v6 tables idemp
       const columns = database.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
       assert.equal(columns.includes(column), false, `${schemaKind}.${table} should no longer contain ${column}`);
     }
-    assert.equal(database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version, 6);
+    assert.equal(database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get().version, expectedVersion);
     database.close();
   }
 });
@@ -292,6 +292,98 @@ test("v4 endpoint-state payloads backfill provider archives and normalized rows 
   assert.equal(restored.data[0].key, "2026rikin_qm1");
   assert.equal(restored.data[0].alliances.red.score, 100);
   assert.deepEqual(restored.providerData, [match]);
+  assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
+  database.close();
+});
+
+test("event schema v7 normalizes statuses, OPRs, alliances, rankings, awards, points and media", async () => {
+  const { storage, database } = createSqliteStorage();
+  const store = new SqliteRuntimeStore(storage, "event");
+  store.initialize();
+  const endpoint = (path, data, revision = 1) => endpointState(path, data, revision, revision);
+
+  const status = {
+    qual: {
+      num_teams: 20, status: "ranked",
+      ranking: { team_key: "frc123", rank: 2, matches_played: 8, qual_average: 75.5, dq: 0, record: { wins: 6, losses: 1, ties: 1 }, sort_orders: [1.25, 75.5] },
+      sort_order_info: [{ name: "Ranking Score", precision: 2 }, { name: "Auto Points", precision: 1 }],
+    },
+    alliance: { name: "Alliance 1", number: 1, pick: 0, backup: { in: "frc456", out: "frc789" } },
+    playoff: { playoff_type: "double_elimination", level: "sf", status: "playing", playoff_average: 80, round_robin_rank: 1, advanced_to_round_robin_finals: true, double_elim_round: "upper", record: { wins: 2, losses: 0, ties: 0 }, current_level_record: { wins: 1, losses: 0, ties: 0 } },
+    alliance_status_str: "Captain", playoff_status_str: "Playing", overall_status_str: "Qualified",
+    next_match_key: "2026rikin_qf1m1", last_match_key: "2026rikin_qm8", pit_location: "A12",
+  };
+  const statusState = endpoint("/event/2026rikin/teams/statuses", { frc123: status });
+  const oprState = endpoint("/event/2026rikin/oprs", { oprs: { frc123: 55.5 }, dprs: { frc123: 40.2 }, ccwms: { frc123: 15.3 } });
+  const alliancesState = endpoint("/event/2026rikin/alliances", [{
+    name: "Alliance 1", backup: { in: "frc456", out: "frc789" }, picks: ["frc123", "frc456"], declines: ["frc999"],
+    status: { playoff_average: 82.5, playoff_type: "double_elimination", level: "sf", status: "playing",
+      advanced_to_round_robin_finals: true, double_elim_round: "upper", round_robin_rank: 1,
+      record: { wins: 2, losses: 0, ties: 0 }, current_level_record: { wins: 1, losses: 0, ties: 0 } },
+  }]);
+  const rankingsState = endpoint("/event/2026rikin/rankings", {
+    rankings: [{ team_key: "frc123", rank: 2, matches_played: 8, qual_average: 75.5, dq: 0,
+      record: { wins: 6, losses: 1, ties: 1 }, sort_orders: [1.25], extra_stats: [22] }],
+    sort_order_info: [{ name: "Ranking Score", precision: 2 }],
+    extra_stats_info: [{ name: "Auto Points", precision: 1 }],
+  });
+  const awardsState = endpoint("/event/2026rikin/awards", [{
+    name: "Excellence in Engineering", award_type: 1, event_key: "2026rikin", year: 2026,
+    recipient_list: [{ team_key: "frc123", awardee: null }, { team_key: null, awardee: "Jane Doe" }],
+  }]);
+  const pointsState = endpoint("/event/2026rikin/advancement_points", {
+    points: { frc123: { total: 10, alliance_points: 4, elim_points: 3, award_points: 2, qual_points: 1, rookie_bonus: 0.5 } },
+    tiebreakers: { frc123: { highest_match_scores: [100, 98], qual_wins: 6 } },
+  });
+  const mediaState = endpoint("/event/2026rikin/media", [{
+    type: "youtube", foreign_key: "video123", preferred: true, direct_url: "https://youtu.be/video123", team_keys: ["frc123"],
+  }]);
+
+  await store.put("endpoint:/event/2026rikin/teams/statuses", statusState);
+  await store.put("endpoint:/event/2026rikin/oprs", oprState);
+  await store.put("endpoint:/event/2026rikin/alliances", alliancesState);
+  await store.put("endpoint:/event/2026rikin/rankings", rankingsState);
+  await store.put("endpoint:/event/2026rikin/awards", awardsState);
+  await store.put("endpoint:/event/2026rikin/advancement_points", pointsState);
+  await store.put("endpoint:/event/2026rikin/media", mediaState);
+
+  const statuses = await store.get("endpoint:/event/2026rikin/teams/statuses");
+  assert.equal(statuses.data.frc123.qual.ranking.rank, 2);
+  assert.equal(statuses.data.frc123.alliance.backup.in, "frc456");
+  assert.equal(statuses.data.frc123.playoff.record.wins, 2);
+  assert.equal(statuses.data.frc123.overall_status_str, "Qualified");
+
+  const oprs = await store.get("endpoint:/event/2026rikin/oprs");
+  assert.equal(oprs.data.oprs.frc123, 55.5);
+  assert.equal(oprs.data.dprs.frc123, 40.2);
+  assert.equal(oprs.data.ccwms.frc123, 15.3);
+
+  const alliances = await store.get("endpoint:/event/2026rikin/alliances");
+  assert.deepEqual(alliances.data[0].picks, ["frc123", "frc456"]);
+  assert.deepEqual(alliances.data[0].declines, ["frc999"]);
+  assert.equal(alliances.data[0].status.current_level_record.wins, 1);
+
+  const rankings = await store.get("endpoint:/event/2026rikin/rankings");
+  assert.equal(rankings.data.rankings[0].rank, 2);
+  assert.deepEqual(rankings.data.rankings[0].sort_orders, [1.25]);
+  assert.equal(rankings.data.sort_order_info[0].name, "Ranking Score");
+
+  const awards = await store.get("endpoint:/event/2026rikin/awards");
+  assert.equal(awards.data[0].recipient_list[1].awardee, "Jane Doe");
+  assert.equal(awards.data[0].recipient_list[0].team_key, "frc123");
+
+  const points = await store.get("endpoint:/event/2026rikin/advancement_points");
+  assert.equal(points.data.points.frc123.total, 10);
+  assert.deepEqual(points.data.tiebreakers.frc123.highest_match_scores, [100, 98]);
+  assert.equal(points.data.tiebreakers.frc123.qual_wins, 6);
+
+  const media = await store.get("endpoint:/event/2026rikin/media");
+  assert.equal(media.data[0].foreign_key, "video123");
+  assert.deepEqual(media.data[0].team_keys, ["frc123"]);
+
+  for (const table of ["event_team_statuses", "event_opr_metrics", "event_playoff_alliances", "event_rankings", "event_awards", "event_team_points", "event_media"]) {
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM " + table).get().count, 1, table);
+  }
   assert.equal(database.prepare("PRAGMA foreign_key_check").all().length, 0);
   database.close();
 });
