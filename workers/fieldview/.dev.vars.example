@@ -4,7 +4,9 @@
 TBA_API_KEY=
 TBA_WEBHOOK_SECRET=
 RUNTIME_ADMIN_TOKEN=
-STATBOTICS_API_BASE_URL=https://api-statbotics.iterativerefinement.com/
+TBA_API_BASE_URL=https://www.thebluealliance.com/api/v3
+STATBOTICS_API_BASE_URL=https://api-statbotics.popcornpenguins.com/
+FRC_COLORS_API_BASE_URL=https://api.frc-colors.com/v1
 
 # Optional local administrator bypass for local Wrangler only.
 LOCAL_ADMIN_AUTH=
