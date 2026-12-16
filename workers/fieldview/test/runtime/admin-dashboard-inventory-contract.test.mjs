@@ -82,3 +82,10 @@ test("every dashboard mutation action is accepted by its owning admin route", ()
     assert.ok(runtimeSource.includes(action), `coverage runtime action ${action}`);
   }
 });
+
+test("unsupported dashboard operations are surfaced as errors, never as accepted work", () => {
+  assert.match(dashboardSource, /if \(!response\.ok\) throw new Error\(body\.error \?\? "Operation failed"\)/);
+  assert.match(runtimeSource, /Unsupported event operation/);
+  assert.match(runtimeSource, /Unsupported team operation/);
+  assert.match(runtimeSource, /Unsupported system operation/);
+});
