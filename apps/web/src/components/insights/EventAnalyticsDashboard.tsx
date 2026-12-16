@@ -1607,10 +1607,9 @@ function ReviewQueue({data}:{data:EventAnalyticsResponse}) {
   const [active,setActive]=useState<"all"|MatchReviewFlag>("all");
   const records=sortMatchesByTime(
     [...data.matches]
-      .map((record)=>({record,summary:buildMatchFlagSummary(data,record)}))
-      .filter(({summary})=>summary.reviewFlags.length>0)
-      .map(({record})=>record),
-  ).map((record)=>({record,summary:buildMatchFlagSummary(data,record)}));
+      .map((record)=>({...record.match,record,summary:buildMatchFlagSummary(data,record)}))
+      .filter(({summary})=>summary.reviewFlags.length>0),
+  ).map(({record,summary})=>({record,summary}));
   const visible=active==="all"?records:records.filter(({summary})=>summary.reviewFlags.includes(active));
   const counts=new Map(tabs.map((tab)=>[tab.id,tab.id==="all"?records.length:records.filter(({summary})=>summary.reviewFlags.some((flag)=>flag===tab.id)).length]));
   const flagReasons=(record:EventAnalyticsResponse["matches"][number],summary:MatchFlagSummary)=>{
