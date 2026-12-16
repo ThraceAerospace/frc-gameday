@@ -50,3 +50,12 @@ test("rebuilt admin dashboard does not expose retired alarm-task compatibility c
   assert.match(dashboardSource, /Season workflows/);
   assert.match(dashboardSource, /Realtime multiplexer/);
 });
+
+test("System tab does not duplicate season discovery controls from Workflows", () => {
+  const systemStart = dashboardSource.indexOf('{tab === "system"');
+  const systemEnd = dashboardSource.indexOf("<footer", systemStart);
+  assert.ok(systemStart >= 0 && systemEnd > systemStart);
+  const systemPanel = dashboardSource.slice(systemStart, systemEnd);
+  assert.doesNotMatch(systemPanel, /Season discovery|discover-year/);
+  assert.match(dashboardSource, /Season discovery/);
+});
