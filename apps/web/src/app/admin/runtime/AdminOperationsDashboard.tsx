@@ -295,18 +295,24 @@ export default function AdminOperationsDashboard() {
 
   // Keep the selected runtime view current after direct commands and asynchronous jobs.
   // This is a single-object read, not a fan-out across the runtime inventory.
+  const selectedKind = selected?.kind;
+  const selectedKey = selected?.key;
+  const selectedYear = selected?.year;
+
+  // Keep the selected runtime view current after direct commands and asynchronous jobs.
+  // This is a single-object read, not a fan-out across the runtime inventory.
   useEffect(() => {
-    if (!authenticated || !selected) return;
+    if (!authenticated || !selectedKind || !selectedKey || !selectedYear) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const params = new URLSearchParams({ kind: selected.kind, key: selected.key, year: String(selected.year) });
+        const params = new URLSearchParams({ kind: selectedKind, key: selectedKey, year: String(selectedYear) });
         const response = await fetch("/internal/admin/proxy?" + params, { headers: requestHeaders, cache: "no-store" });
         const body = await response.json();
-        if (active && response.ok) setEntity({ key: selected.key, status: response.status, state: body as EntityState });
+        if (active && response.ok) setEntity({ key: selectedKey, status: response.status, state: body as EntityState });
       } catch {
         // Keep the last good runtime state visible during a transient read failure.
       } finally {
@@ -315,7 +321,7 @@ export default function AdminOperationsDashboard() {
     };
     const timer = window.setInterval(() => void poll(), 5_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [authenticated, selected?.kind, selected?.key, selected?.year, requestHeaders]);
+  }, [authenticated, selectedKind, selectedKey, selectedYear, requestHeaders]);
 
   useEffect(() => {
     if (!authenticated || selected?.kind !== "team") { setTeamSeedJob(null); return; }
