@@ -106,6 +106,67 @@ function storageKeyColumn(table: RuntimeTable): string {
   return table === "provider_resources" || table === "provider_representations" ? "storage_key" : "record_key";
 }
 
+export function canonicalResourceIdentity(key: string, table: RuntimeTable): string {
+  const endpoint = table === "provider_representations"
+    ? key.slice("source:".length).replace(/:v\d+$/, "")
+    : key.slice("endpoint:".length);
+  const path = endpoint.split("?", 1)[0] ?? endpoint;
+  const parts = path.split("/").filter(Boolean);
+  const route = parts[0]?.toLowerCase() ?? "unknown";
+  const query = new URLSearchParams(endpoint.split("?", 2)[1] ?? "");
+  const isStatbotics = ["match", "matches", "team_year", "team_event", "team_events"].includes(route);
+  const colorsTeam = route === "team" && /^\d+$/.test(parts[1] ?? "");
+  const provider = isStatbotics ? "statbotics" : colorsTeam ? "frc-colors" : "tba";
+  let scopeKind = "runtime", scopeKey = "global", season = "none", resourceKind = route;
+  if (route === "event" && parts[1]) {
+    scopeKind = "event"; scopeKey = parts[1]; season = parts[1].slice(0, 4);
+    resourceKind = parts.slice(2).join("/") || "event";
+  } else if (route === "team" && parts[1]) {
+    scopeKind = "team"; scopeKey = parts[1].toLowerCase();
+    season = parts.slice(2).find((part) => /^\d{4}$/.test(part)) ?? "none";
+    resourceKind = parts.length === 1 ? "team-profile" : parts.slice(2).filter((part) => !/^\d{4}$/.test(part)).join("/") || "team-resource";
+  } else if (isStatbotics && query.get("event")) {
+    scopeKind = "event"; scopeKey = query.get("event")!; season = query.get("year") ?? scopeKey.slice(0, 4);
+    resourceKind = route + (query.get("team") ? ":team=" + query.get("team") : "");
+  } else if (isStatbotics && query.get("team")) {
+    scopeKind = "team"; scopeKey = "frc" + query.get("team"); season = query.get("year") ?? "none";
+    resourceKind = route;
+  } else if (route === "team_year" && parts[1]) {
+    scopeKind = "team"; scopeKey = "frc" + parts[1]; season = parts[2] ?? "none"; resourceKind = "team-year";
+  } else if (route === "team_event" && parts[1]) {
+    scopeKind = "team"; scopeKey = "frc" + parts[1];
+    season = parts[2]?.slice(0, 4) ?? "none"; resourceKind = "team-event";
+  } else if (route === "team_events" && query.get("team")) {
+    scopeKind = "team"; scopeKey = "frc" + query.get("team"); season = query.get("year") ?? "none"; resourceKind = "team-events";
+  } else if (isStatbotics && route === "match" && parts[1]) {
+    scopeKind = "event"; scopeKey = parts[1].split("_")[0] ?? "unknown"; season = scopeKey.slice(0, 4); resourceKind = "match";
+  }
+  const representedScopeFilters = new Set(["limit", "offset"]);
+  // Omit scope parameters only when this identity actually encodes them.
+  // A standalone year filter (for example /matches?year=2026) is content-
+  // affecting and must not collapse into the unfiltered collection identity.
+  if (isStatbotics && query.has("event") && scopeKind === "event") {
+    representedScopeFilters.add("event");
+  }
+  if (isStatbotics && query.has("team") && (scopeKind === "team" || scopeKind === "event")) {
+    representedScopeFilters.add("team");
+  }
+  if (isStatbotics && query.has("year") && (scopeKind === "team" || scopeKind === "event")) {
+    representedScopeFilters.add("year");
+  }
+  const identityFilters = [...query.entries()]
+    .filter(([key]) => !representedScopeFilters.has(key))
+    .sort(([leftKey, leftValue], [rightKey, rightValue]) =>
+      leftKey.localeCompare(rightKey) || leftValue.localeCompare(rightValue))
+    .map(([key, value]) => encodeURIComponent(key) + "=" + encodeURIComponent(value))
+    .join("&");
+  const identity = [provider, scopeKind, scopeKey, season, resourceKind].join("|");
+  // Pagination changes transport slices, not the logical provider resource.
+  // Other filters (for example Statbotics elim=true/false) change its contents
+  // and therefore must participate in the canonical identity.
+  return identityFilters ? identity + "|filters=" + identityFilters : identity;
+}
+
 function identityFields(key: string, table: RuntimeTable, value: unknown) {
   const item = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const resource = key.startsWith("endpoint:") ? key.slice("endpoint:".length)
@@ -125,7 +186,10 @@ function identityFields(key: string, table: RuntimeTable, value: unknown) {
         : query.get("event") ? query.get("event")
           : query.get("team") ? "frc" + query.get("team")
             : first === "team_year" || first === "team_event" ? "frc" + parts[1] : null;
-    const scopeYear = query.get("year") ?? parts.find((part) => /^\d{4}$/.test(part)) ?? season;
+    const pathSeasonSegments = first === "team" || first === "team_year" || first === "team_event"
+      ? parts.slice(2)
+      : parts;
+    const scopeYear = query.get("year") ?? pathSeasonSegments.find((part) => /^\d{4}$/.test(part)) ?? season;
     return {
       provider: isStatbotics ? "statbotics" : isColorsTeam ? "frc-colors" : "tba",
       resource_kind: isStatbotics ? first : isColorsTeam ? "team-colors" : parts.slice(2).join("/") || first,

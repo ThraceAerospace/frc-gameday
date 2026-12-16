@@ -1,3 +1,5 @@
+import type { operations } from "./generated.js";
+
 /**
  * Stateless, named Statbotics v3 provider operations. Durable response state
  * and interpretation belong to the calling runtime.
@@ -13,9 +15,19 @@ interface ProviderRequestLog {
   duration_ms: number; conditional: boolean;
   result: "modified" | "not-modified" | "http-error" | "network-error"; error?: string;
 }
-export interface StatboticsFilters {
-  team?: number; year?: number; event?: string; elim?: boolean;
-}
+
+type NonNullableQuery<T> = {
+  [K in keyof T]?: Exclude<T[K], null | undefined>;
+};
+type StatboticsMatchesQuery =
+  NonNullable<operations["read_matches_v3_matches_get"]["parameters"]["query"]>;
+type StatboticsTeamEventsQuery =
+  NonNullable<operations["read_team_events_v3_team_events_get"]["parameters"]["query"]>;
+
+/** Filters are derived from the committed Statbotics OpenAPI operations. */
+export type StatboticsFilters = NonNullableQuery<Omit<StatboticsMatchesQuery, "limit" | "offset">>;
+export type StatboticsTeamEventFilters = NonNullableQuery<Omit<StatboticsTeamEventsQuery, "limit" | "offset">>;
+
 function requireProviderBaseUrl(value: string): string {
   const candidate = typeof value === "string" ? value.trim() : "";
   if (!candidate) throw new Error("Statbotics provider configuration error: STATBOTICS_API_BASE_URL is required");
@@ -31,7 +43,7 @@ function segment(value: string): string {
   if (!value.length || value.trim() !== value) throw new Error("Statbotics path parameters must be non-empty and have no surrounding whitespace");
   return encodeURIComponent(value);
 }
-function collectionPath(path: "/matches" | "/team_events", filters: StatboticsFilters, limit: number, offset: number): string {
+function collectionPath<T extends object>(path: "/matches" | "/team_events", filters: T, limit: number, offset: number): string {
   if (!Number.isSafeInteger(limit) || limit < 1 || !Number.isSafeInteger(offset) || offset < 0) throw new Error("Invalid Statbotics pagination");
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) if (value !== undefined) query.set(key, String(value));
@@ -72,14 +84,14 @@ export class StatboticsApiClient {
   static teamYearPath(team: number, year: number) { return "/team_year/" + team + "/" + year; }
   static teamEventPath(team: number, event: string) { return "/team_event/" + team + "/" + segment(event); }
   static matchesPath(filters: StatboticsFilters = {}, limit = 1000, offset = 0) { return collectionPath("/matches", filters, limit, offset); }
-  static teamEventsPath(filters: Omit<StatboticsFilters, "elim"> = {}, limit = 1000, offset = 0) { return collectionPath("/team_events", filters, limit, offset); }
+  static teamEventsPath(filters: StatboticsTeamEventFilters = {}, limit = 1000, offset = 0) { return collectionPath("/team_events", filters, limit, offset); }
   getMatch(key: string, etag?: string | null) { return this.execute("getMatch", key, StatboticsApiClient.matchPath(key), etag); }
   getTeamYear(team: number, year: number, etag?: string | null) { return this.execute("getTeamYear", team + "/" + year, StatboticsApiClient.teamYearPath(team, year), etag); }
   getTeamEvent(team: number, event: string, etag?: string | null) { return this.execute("getTeamEvent", team + "/" + event, StatboticsApiClient.teamEventPath(team, event), etag); }
   getMatches(filters: StatboticsFilters = {}, limit = 1000, offset = 0, etag?: string | null) {
     return this.execute("getMatches", JSON.stringify(filters), StatboticsApiClient.matchesPath(filters, limit, offset), etag);
   }
-  getTeamEvents(filters: Omit<StatboticsFilters, "elim"> = {}, limit = 1000, offset = 0, etag?: string | null) {
+  getTeamEvents(filters: StatboticsTeamEventFilters = {}, limit = 1000, offset = 0, etag?: string | null) {
     return this.execute("getTeamEvents", JSON.stringify(filters), StatboticsApiClient.teamEventsPath(filters, limit, offset), etag);
   }
 }
