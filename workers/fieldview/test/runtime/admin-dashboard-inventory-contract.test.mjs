@@ -76,7 +76,7 @@ test("every dashboard mutation action is accepted by its owning admin route", ()
   assert.ok(dashboardSource.includes('dispatch("event", "season-analytics-refresh-teams"'));
   assert.match(runtimeSource, /body\.kind==="event"&&body\.action==="season-analytics-refresh-teams"/);
   assert.ok(dashboardSource.includes('dispatch("system", "discover-year"'));
-  assert.match(runtimeSource, /url\.pathname === "\/internal\/admin\/discover-year" && request\.method === "POST"/);
+  assert.match(jobsSource, /url\.pathname === "\/internal\/admin\/discover-year" && request\.method === "POST"/);
   for (const action of ["coverage-audit-start", "coverage-audit-continue", "coverage-audit-pause"]) {
     assert.ok(dashboardSource.includes(action), `coverage UI action ${action}`);
     assert.ok(runtimeSource.includes(action), `coverage runtime action ${action}`);
