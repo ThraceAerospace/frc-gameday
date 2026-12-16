@@ -293,8 +293,6 @@ export default function AdminOperationsDashboard() {
     finally { setBusy(false); }
   }, [requestHeaders, refresh, openEntity, selected, year]);
 
-  // Keep the selected runtime view current after direct commands and asynchronous jobs.
-  // This is a single-object read, not a fan-out across the runtime inventory.
   const selectedKind = selected?.kind;
   const selectedKey = selected?.key;
   const selectedYear = selected?.year;
