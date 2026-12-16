@@ -59,3 +59,26 @@ test("System tab does not duplicate season discovery controls from Workflows", (
   assert.doesNotMatch(systemPanel, /Season discovery|discover-year/);
   assert.match(dashboardSource, /Season discovery/);
 });
+
+test("every dashboard mutation action is accepted by its owning admin route", () => {
+  const eventActions = ["refresh", "recalculate", "statbotics-refresh", "resource-refresh", "seed-event-teams"];
+  for (const action of eventActions) {
+    assert.ok(dashboardSource.includes(`dispatch("event", "${action}"`), `event UI action ${action}`);
+    assert.ok(runtimeSource.includes(`"${action}"`), `event runtime action ${action}`);
+  }
+
+  const teamActions = ["refresh", "seed", "season-analytics-refresh"];
+  for (const action of teamActions) {
+    assert.ok(dashboardSource.includes(`dispatch("team", "${action}"`), `team UI action ${action}`);
+    assert.ok(runtimeSource.includes(`"${action}"`), `team runtime action ${action}`);
+  }
+
+  assert.ok(dashboardSource.includes('dispatch("event", "season-analytics-refresh-teams"'));
+  assert.match(runtimeSource, /body\.kind==="event"&&body\.action==="season-analytics-refresh-teams"/);
+  assert.ok(dashboardSource.includes('dispatch("system", "discover-year"'));
+  assert.match(runtimeSource, /url\.pathname === "\/internal\/admin\/discover-year" && request\.method === "POST"/);
+  for (const action of ["coverage-audit-start", "coverage-audit-continue", "coverage-audit-pause"]) {
+    assert.ok(dashboardSource.includes(action), `coverage UI action ${action}`);
+    assert.ok(runtimeSource.includes(action), `coverage runtime action ${action}`);
+  }
+});
