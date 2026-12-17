@@ -4,8 +4,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { logIncompleteStateServed } from "./incompleteStateTelemetry.ts";
 
-const eventPagePath = fileURLToPath(new URL("../../app/event/[event]/page.tsx", import.meta.url));
-const teamPagePath = fileURLToPath(new URL("../../app/team/[team]/page.tsx", import.meta.url));
+const eventPagePath = fileURLToPath(new URL("../../app/events/[event]/page.tsx", import.meta.url));
+const teamPagePath = fileURLToPath(new URL("../../app/teams/[team]/page.tsx", import.meta.url));
 
 test("incomplete-state telemetry is structured, timestamped, and log-only", () => {
   const records = [];

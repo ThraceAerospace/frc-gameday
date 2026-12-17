@@ -253,7 +253,7 @@ export default async function TeamPage({
                           {event.week != null && <p className="mt-1 text-xs font-medium text-[var(--fv-muted)]">Week {event.week + 1}</p>}
                           {event.district?.display_name && <p className="mt-2 text-xs font-medium text-[var(--fv-muted)]">{event.district.display_name}</p>}
                           <div className="mt-4 flex flex-wrap gap-2">
-                            <Link href={`/event/${event.key}`} className="rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-xs font-semibold text-[var(--fv-text)] hover:border-[var(--fv-brand-border)] hover:text-[var(--fv-brand-strong)]">Event page</Link>
+                            <Link href={`/events/${event.key}`} className="rounded-lg border border-[var(--fv-border)] bg-[var(--fv-surface-raised)] px-3 py-2 text-xs font-semibold text-[var(--fv-text)] hover:border-[var(--fv-brand-border)] hover:text-[var(--fv-brand-strong)]">Event page</Link>
                             <Link href={`/gameday?event=${event.key}`} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-xs font-semibold text-white hover:bg-[var(--fv-brand-strong)]">Gameday</Link>
                           </div>
                           <div className="mt-4 space-y-3 border-t border-[var(--fv-border)] pt-3">
@@ -290,7 +290,7 @@ export default async function TeamPage({
                                   {teamAlliance.picks.map((memberKey) => (
                                     <Link
                                       key={memberKey}
-                                      href={`/team/${memberKey}?year=${year}`}
+                                      href={`/teams/${memberKey}?year=${year}`}
                                       aria-current={memberKey === teamKey ? "page" : undefined}
                                       className={`rounded-full border px-2 py-0.5 font-mono text-xs ${memberKey === teamKey ? "border-slate-400 bg-slate-200 font-bold text-[var(--fv-text)]" : "border-[var(--fv-border)] bg-[var(--fv-surface-raised)] font-medium text-[var(--fv-text)] hover:border-slate-400 hover:bg-[var(--fv-surface)]"}`}
                                     >
