@@ -1392,6 +1392,84 @@ export class EventRuntime extends DurableObjectBase {
     return false;
   }
 
+  private async fetchStatboticsMatchesAggregate(): Promise<Response> {
+    const pageSize = 1_000;
+    const records: unknown[] = [];
+    const recordsByKey = new Map<string, string>();
+    let minimumCacheAge: number | null = null;
+    let everyPageHasCacheAge = true;
+    let offset = 0;
+
+    // There is deliberately no configured maximum page count: provider
+    // collections may grow beyond any estimate made by this runtime. The
+    // offset safety check prevents numeric precision loss without imposing a
+    // practical record-count ceiling.
+    while (true) {
+      // Page validators are deliberately not sent or retained: a page ETag is
+      // not a validator for the complete event collection.
+      const response = await this.statboticsApi.getMatches(
+        { event: this.eventKey },
+        pageSize,
+        offset,
+      );
+
+      if (!response.ok) {
+        if (offset === 0) return response;
+        return new Response(null, {
+          status: 502,
+          statusText: `Incomplete Statbotics matches collection at offset ${offset} (HTTP ${response.status})`,
+        });
+      }
+
+      const page: unknown = await response.json();
+      if (!Array.isArray(page)) {
+        throw new Error(`Invalid Statbotics matches page at offset ${offset}: expected an array`);
+      }
+
+      const cacheAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
+      if (cacheAge === null) everyPageHasCacheAge = false;
+      else minimumCacheAge = minimumCacheAge === null ? cacheAge : Math.min(minimumCacheAge, cacheAge);
+
+      let newRecordsOnPage = 0;
+      for (const record of page) {
+        if (!isRecord(record) || typeof record.key !== "string" || !record.key) {
+          throw new Error(`Invalid Statbotics match record at offset ${offset}: missing match key`);
+        }
+        const serialized = JSON.stringify(record);
+        const previous = recordsByKey.get(record.key);
+        if (previous !== undefined) {
+          if (previous !== serialized) {
+            throw new Error(`Conflicting duplicate Statbotics match key: ${record.key}`);
+          }
+          continue;
+        }
+        recordsByKey.set(record.key, serialized);
+        records.push(record);
+        newRecordsOnPage += 1;
+      }
+
+      if (page.length < pageSize) {
+        const headers = new Headers();
+        if (everyPageHasCacheAge && minimumCacheAge !== null) {
+          headers.set("Cache-Control", `max-age=${minimumCacheAge}`);
+        }
+        // This synthetic response represents the entire collection. It has no
+        // provider ETag because no single page validator covers the aggregate.
+        return Response.json(records, { headers });
+      }
+
+      if (newRecordsOnPage === 0) {
+        throw new Error(`Statbotics matches pagination made no progress at offset ${offset}; refusing an endless pagination loop`);
+      }
+
+      const nextOffset = offset + pageSize;
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset) {
+        throw new Error(`Statbotics matches pagination offset is no longer a safe integer: ${offset}`);
+      }
+      offset = nextOffset;
+    }
+  }
+
   private async pollEndpoint(endpoint: string): Promise<boolean> {
     const isStatboticsEndpoint = endpoint === StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
     const stored = await this.storage.get<EndpointState<unknown>>(endpointStorageKey(endpoint));
@@ -1405,7 +1483,7 @@ export class EventRuntime extends DurableObjectBase {
 
     try {
       const response = isStatboticsEndpoint
-        ? await this.statboticsApi.getMatches({ event: this.eventKey }, 1000, 0, requestSnapshot.ifNoneMatch)
+        ? await this.fetchStatboticsMatchesAggregate()
         : await getTBAEventResource(this.api, endpoint, this.eventKey, requestSnapshot.ifNoneMatch);
       const maxAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
       const expiresAt = maxAge === null ? null : Date.now() + maxAge * 1000;

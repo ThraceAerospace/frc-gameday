@@ -1,6 +1,6 @@
 # Durable Object SQLite persistence investigation
 
-**Status:** Alpha 4 SQL implementation deployed; registered EventRuntime/TeamRuntime migration completed; four-class legacy-state and read/write verification remain open
+**Status:** Schema-v7 typed SQL projections are implemented on alpha-4 but are not yet production-deployed; production migration and read/write verification remain pending
 **Decision:** use the existing SQLite-backed Durable Object classes and migrate their application records from the compatibility KV API into SQL
 **Scope:** EventRuntime, TeamRuntime, Multiplexer, and RemoteSessionRuntime Durable Object databases
 
@@ -75,13 +75,13 @@ Keep validator_revision distinct from content_revision: a new provider validator
 
 ### Normalized state and projections
 
-The current implementation stores the runtime-owned endpoint state payload in `provider_resources.payload_json`, with queryable provider/scope/season/status/revision columns alongside it. Exact immutable provider responses live separately in `provider_representations`. Existing normalization code assembles `FieldViewEventState` and `FieldViewTeamState` at read time. Neither snapshot is stored in SQLite.
+Schema v6 removes the endpoint-state JSON envelope from `provider_resources`. That table is now a relational resource-head table with a SQL-assigned integer primary key; `storage_key` is only the runtime lookup alias, not a generated identity. `provider_representations.resource_id` and `team_metadata.source_resource_id` are integer foreign keys. The old canonical endpoint-key identity generator is no longer used for SQL primary or foreign keys.
 
-This first migration preserves the established endpoint-state contract and keeps provider payload history distinct from locally reconciled endpoint state. Typed per-entity tables for matches, alliances, team metrics, and team metadata remain a follow-up schema refinement; adding them requires a projection-equivalence and write-budget review. EventRuntime and TeamRuntime continue to own separate scopes, and TeamRuntime does not copy EventRuntime-owned canonical event objects.
+EventRuntime writes and reads typed event metadata, event matches, alliance scores and team participation, score-breakdown metrics, videos, event rosters, Statbotics match rows and per-team pre/post-match EPA, team status/rankings, OPR/DPR/CCWM, playoff alliances and picks/declines, awards and recipients, district/advancement points and tiebreakers, and common media fields/team associations. TeamRuntime writes and reads global team metadata, season-event membership, and event-match references. Endpoint-state envelopes are reconstructed from scalar resource-head columns, provider-validator metadata, and typed domain projections. Immutable provider response tables retain raw JSON only as source archives; normalized rows are the canonical query model for supported projections. Repeated 304s or repeated writes of the same content revision do not rewrite domain rows.
 
-### Analytics and provenance
+The v5 migration backfills provider archives and typed projections from existing endpoint-state records before dropping `provider_resources.payload_json`. The v6 migration rebuilds the resource-head and provider-representation tables around SQL-assigned integer identities, remaps their foreign keys, and uses a synchronous SQLite transaction so the rebuild is atomic. Legacy KV import now passes through the same relational writer instead of inserting a second JSON-based endpoint store. The v7 migration backfills the new event-domain tables from immutable provider representations and is safe to rerun because normalized rows are revision-keyed and inserted idempotently.
 
-The current migration uses a dedicated `analytics_records` table for the existing analytics publication, invalidation, and TeamEventState records. It has typed scope, season, publication-kind, and revision columns plus the contract payload. It does not yet split every metric and input into normalized rows. TeamEventState remains a purpose-specific persisted output; EventState and TeamState remain ephemeral projections. External TeamRuntime revisions continue to be validated by application code because a foreign key cannot cross Durable Object databases.
+The TBA event-predictions endpoint remains an opaque provider archive because the generated OpenAPI schema does not define its payload shape; variant-specific media details likewise remain in the immutable provider archive while common media fields and team associations are relational. Analytics publication snapshots also remain explicit publication payloads. These are bounded opaque/output records, not endpoint-state envelopes or substitutes for the typed projections above. EventRuntime and TeamRuntime continue to own separate scopes, and TeamRuntime stores references to event matches rather than copying EventRuntime-owned canonical event objects.
 
 ## Representative projection queries
 

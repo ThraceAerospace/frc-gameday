@@ -8,7 +8,7 @@
  * presentation/identity is season-specific; the team number identifies the
  * runtime only, not a seasonless domain row.
  */
-export const TEAM_RUNTIME_SCHEMA_VERSION = 3;
+export const TEAM_RUNTIME_SCHEMA_VERSION = 6;
 
 export const TEAM_RUNTIME_SQL_SCHEMA = `
 CREATE TABLE IF NOT EXISTS team_provider_responses (
@@ -160,4 +160,20 @@ CREATE TABLE IF NOT EXISTS team_state_current (
   FOREIGN KEY (season_year, team_key, state_revision)
     REFERENCES team_state_revisions(season_year, team_key, state_revision)
 );
+CREATE TABLE IF NOT EXISTS team_metadata (
+  team_key TEXT PRIMARY KEY,
+  team_number INTEGER NOT NULL,
+  nickname TEXT,
+  name TEXT,
+  city TEXT,
+  state_prov TEXT,
+  country TEXT,
+  website TEXT,
+  rookie_year INTEGER,
+  source_resource_id TEXT NOT NULL REFERENCES provider_resources(resource_id),
+  normalized_revision INTEGER NOT NULL CHECK (normalized_revision > 0),
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS team_metadata_number_idx ON team_metadata(team_number);
+
 `;

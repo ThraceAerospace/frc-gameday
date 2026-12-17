@@ -1,8 +1,13 @@
 import type { FieldViewAnalyticsDefinition } from "../../domain/src/analytics.ts";
 
-export type AnalyticsOperation<TContext = any, TResult = any> = {
+export type AnalyticsOperation<TContext = unknown, TResult = unknown> = {
   operation_key: string;
   execute(context: TContext, inputs: Readonly<Record<string, unknown>>): TResult | Promise<TResult>;
+};
+
+type RegisteredAnalyticsOperation = {
+  operation_key: string;
+  execute(context: unknown, inputs: Readonly<Record<string, unknown>>): unknown | Promise<unknown>;
 };
 
 export type AnalyticsExecutionInput<TContext> = {
@@ -32,21 +37,24 @@ export class AnalyticsExecutionError extends Error {
 
 /** Explicit allowlist. Definitions select a registered key; they cannot supply executable code. */
 export class AnalyticsOperationRegistry {
-  private readonly operations = new Map<string, AnalyticsOperation<any, any>>();
+  private readonly operations = new Map<string, RegisteredAnalyticsOperation>();
 
-  constructor(operations: readonly AnalyticsOperation[] = []) {
+  constructor(operations: readonly AnalyticsOperation<never, unknown>[] = []) {
     for (const operation of operations) this.register(operation);
   }
 
-  register(operation: AnalyticsOperation<any, any>): void {
+  register<TContext, TResult>(operation: AnalyticsOperation<TContext, TResult>): void {
     if (!operation.operation_key.trim()) throw new Error("Analytics operation key must not be empty");
     if (this.operations.has(operation.operation_key)) {
       throw new AnalyticsExecutionError("duplicate-operation", "Analytics operation already registered: " + operation.operation_key);
     }
-    this.operations.set(operation.operation_key, operation);
+    this.operations.set(operation.operation_key, {
+      operation_key: operation.operation_key,
+      execute: (context, inputs) => operation.execute(context as TContext, inputs),
+    });
   }
 
-  get(operationKey: string): AnalyticsOperation<any, any> | undefined {
+  get(operationKey: string): RegisteredAnalyticsOperation | undefined {
     return this.operations.get(operationKey);
   }
 
@@ -86,7 +94,7 @@ export class AnalyticsEngine {
     this.definitions = indexed;
   }
 
-  async execute<TContext = any, TResult = any>(
+  async execute<TContext = unknown, TResult = unknown>(
     input: AnalyticsExecutionInput<TContext>,
   ): Promise<AnalyticsExecutionResult<TResult>> {
     const definition = this.definitions.get(input.definition_key);

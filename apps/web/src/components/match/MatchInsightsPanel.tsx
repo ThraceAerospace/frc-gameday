@@ -109,7 +109,7 @@ export default function MatchInsightsPanel({ match }: Props) {
                   const after=teamData?.epa?.epa;
                   const delta=number(before)&&number(after)?after-before:null;
                   return <tr key={key}>
-                    <th className={`px-3 py-3 text-left font-mono ${color==="red"?"text-red-200":"text-blue-200"}`}><Link href={`/team/${id}`} className="hover:underline">{id}</Link></th>
+                    <th className={`px-3 py-3 text-left font-mono ${color==="red"?"text-red-200":"text-blue-200"}`}><Link href={`/teams/${id}`} className="hover:underline">{id}</Link></th>
                     <td className="px-3 py-3 text-right font-mono tabular-nums">{metric(before)}</td>
                     <td className="px-3 py-3 text-right font-mono tabular-nums">{metric(after)}</td>
                     <td className={`px-3 py-3 text-right font-mono tabular-nums ${delta===null?"text-neutral-500":delta>=0?"text-emerald-300":"text-rose-300"}`}>{signed(delta)}</td>

@@ -49,7 +49,7 @@ function required<T>(value: T | null | undefined, name: string): T {
 
 /** Default allowlist for every operation referenced by the versioned catalog. */
 export function createFieldViewAnalyticsOperationRegistry(): AnalyticsOperationRegistry {
-  return new AnalyticsOperationRegistry([
+  const operations: AnalyticsOperation<FieldViewAnalyticsOperationContext, unknown>[] = [
     { operation_key: "buildAllianceResults", execute: (context: FieldViewAnalyticsOperationContext) =>
       buildAllianceResults(required(context.records, "records"), context.playoffType) },
     { operation_key: "buildTeamRows", execute: (context: FieldViewAnalyticsOperationContext) =>
@@ -84,7 +84,8 @@ export function createFieldViewAnalyticsOperationRegistry(): AnalyticsOperationR
         context.matchFlagContext ?? buildMatchFlagContext(data),
       );
     } },
-  ]);
+  ];
+  return new AnalyticsOperationRegistry(operations);
 }
 
 /** Ready-to-use engine bound to the reviewed, versioned catalog and explicit operation allowlist. */

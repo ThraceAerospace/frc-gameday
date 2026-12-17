@@ -293,20 +293,24 @@ export default function AdminOperationsDashboard() {
     finally { setBusy(false); }
   }, [requestHeaders, refresh, openEntity, selected, year]);
 
+  const selectedKind = selected?.kind;
+  const selectedKey = selected?.key;
+  const selectedYear = selected?.year;
+
   // Keep the selected runtime view current after direct commands and asynchronous jobs.
   // This is a single-object read, not a fan-out across the runtime inventory.
   useEffect(() => {
-    if (!authenticated || !selected) return;
+    if (!authenticated || !selectedKind || !selectedKey || !selectedYear) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const params = new URLSearchParams({ kind: selected.kind, key: selected.key, year: String(selected.year) });
+        const params = new URLSearchParams({ kind: selectedKind, key: selectedKey, year: String(selectedYear) });
         const response = await fetch("/internal/admin/proxy?" + params, { headers: requestHeaders, cache: "no-store" });
         const body = await response.json();
-        if (active && response.ok) setEntity({ key: selected.key, status: response.status, state: body as EntityState });
+        if (active && response.ok) setEntity({ key: selectedKey, status: response.status, state: body as EntityState });
       } catch {
         // Keep the last good runtime state visible during a transient read failure.
       } finally {
@@ -315,7 +319,7 @@ export default function AdminOperationsDashboard() {
     };
     const timer = window.setInterval(() => void poll(), 5_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [authenticated, selected?.kind, selected?.key, selected?.year, requestHeaders]);
+  }, [authenticated, selectedKind, selectedKey, selectedYear, requestHeaders]);
 
   useEffect(() => {
     if (!authenticated || selected?.kind !== "team") { setTeamSeedJob(null); return; }
@@ -532,23 +536,7 @@ export default function AdminOperationsDashboard() {
         <p className="mt-2 text-sm">{overview?.multiplexer?.connected_sockets ?? "Unavailable"} sockets · {overview?.multiplexer?.clients ?? 0} clients</p>
         <div className="mt-3 space-y-1 text-xs text-[var(--fv-muted)]">{overview?.multiplexer?.subscriptions?.map((item) => <p key={item.topic}>{item.topic}: {item.clients} clients</p>)}</div>
       </Panel>
-      <Panel>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="font-bold">Season discovery</h2><p className="mt-1 text-sm text-[var(--fv-muted)]">Refresh the TBA season pointer and publish the selected season&apos;s event and team directories. This does not seed every runtime or run provider readiness.</p></div>
-          <button disabled={busy || !Number.isInteger(year) || year < 1992 || year > 2200} onClick={() => void dispatch("system", "discover-year", undefined, undefined, year)} className="rounded-lg bg-[var(--fv-brand)] px-3 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy ? "Dispatching…" : "Discover / refresh season"}</button>
-        </div>
 
-        <div className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
-          <div><p className="text-xs text-[var(--fv-muted)]">Canonical season</p>{overview?.current_season?.year ?? "Unavailable"}</div>
-          <div><p className="text-xs text-[var(--fv-muted)]">Directory status</p><strong className={statusTone(overview?.current_season?.status)}>{overview?.current_season?.status ?? "Unavailable"}</strong></div>
-          <div><p className="text-xs text-[var(--fv-muted)]">Discovered events</p>{overview?.current_season?.event_count ?? "—"}</div>
-        </div>
-        {discoveryJob && discoveryJob.status !== "not_started" && <div className="mt-3 rounded-lg border border-[var(--fv-border)] p-3 text-xs">
-          <div className="flex items-center justify-between gap-2"><strong>Discovery job · {discoveryJob.year}</strong><span className={statusTone(discoveryJob.status === "completed" ? "succeeded" : discoveryJob.status === "failed" ? "failed" : "running")}>{discoveryJob.status.replaceAll("_", " ")}</span></div>
-          <p className="mt-1 text-[var(--fv-muted)]">Stage: {discoveryJob.stage} · {discoveryJob.events ?? 0} events · {discoveryJob.teams ?? 0} teams · {discoveryJob.steps ?? 0} steps</p>
-          {discoveryJob.error && <p className="mt-1 text-rose-600">{discoveryJob.error}</p>}
-        </div>}
-      </Panel>
     </div>}
 
     <footer className="mt-8 text-xs text-[var(--fv-muted)]">Overview counts use the published current-season discovery manifests. Runtime inspection is read-only; provider refreshes, analytics rebuilds, and workflows require explicit operator actions.</footer>
