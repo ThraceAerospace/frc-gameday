@@ -216,6 +216,15 @@ export class TeamRuntime extends DurableObjectBase {
     await this.activation;
     const url = new URL(request.url);
     const admin = Boolean(this.env.RUNTIME_ADMIN_TOKEN) && request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
+    if (admin && request.method === "POST" && url.pathname === "/admin/migrate-schema") {
+      if (!(await this.restoreIdentity())) {
+        return Response.json({ error: "TeamRuntime is not registered" }, { status: 404 });
+      }
+      const version = this.storage.ensureSchema();
+      return Response.json({ kind: "team", key: this.teamKey, schema_version: version }, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const publicRead = request.method === "GET" && url.pathname === "/snapshot";
     const publicEventStateRead = request.method === "GET" && url.pathname === "/event-state";
     const publicSeasonAnalyticsRead = request.method === "GET" && url.pathname === "/season-analytics";
