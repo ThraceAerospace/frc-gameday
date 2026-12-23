@@ -407,11 +407,96 @@ function mapEventAnalytics(analytics: FieldViewEventAnalytics, snapshot: FieldVi
   };
 }
 
+function mapBaselineEventData(
+  snapshot: FieldViewEventState,
+  publication: CanonicalAnalyticsPublication | undefined,
+): EventAnalyticsResponse {
+  const publishedMatches = publication?.publication?.matches ?? [];
+  const matches = (snapshot.matches ?? []).map((match) =>
+    mapMatch(match, publishedMatches.find((item) => item.key === match.key)),
+  );
+  const teams = (snapshot.teams ?? []).flatMap((team) => {
+    if (typeof team.team_number !== "number") return [];
+    const eventTeam = snapshot.event_teams?.find((item) => item.team_key === team.key);
+    return [{
+      teamKey: team.key,
+      teamNumber: team.team_number,
+      name: team.nickname || team.name || `Team ${team.team_number}`,
+      opr: eventTeam?.opr ?? null,
+      dpr: eventTeam?.dpr ?? null,
+      ccwm: eventTeam?.ccwm ?? null,
+      epa: null,
+      autoEpa: null,
+      teleopEpa: null,
+      endgameEpa: null,
+      matchesSeen: 0,
+      epaPercentile: null,
+      epaContributionPercent: null,
+      epaContributionSamples: 0,
+    }];
+  });
+  const processedMatchCount = matches.filter(({ match }) =>
+    match.analysis !== undefined || match.flags !== undefined,
+  ).length;
+  const totalMatchCount = snapshot.matches?.length ?? 0;
+  const unavailableMatchCount = matches.filter((item) => item.statboticsStatus === "unavailable").length;
+
+  return {
+    event: snapshot.event as unknown as EventAnalyticsResponse["event"],
+    rankings: (snapshot.rankings ?? null) as unknown as EventAnalyticsResponse["rankings"],
+    teams,
+    teamColors: Object.fromEntries((snapshot.teams ?? []).flatMap((team) =>
+      typeof team.team_number === "number" && team.frc_colors
+        ? [[String(team.team_number), {
+            primaryHex: team.frc_colors.primary_hex,
+            secondaryHex: team.frc_colors.secondary_hex,
+          }]]
+        : [],
+    )),
+    matches,
+    allianceResults: [],
+    findings: [],
+    teamInsights: [],
+    teamComparison: null,
+    matchCount: totalMatchCount,
+    loadedMatchCount: matches.length,
+    offset: 0,
+    limit: matches.length,
+    hasMore: false,
+    residualStats: { mean: null, standardDeviation: null, sampleSize: 0 },
+    predictionStats: {
+      allianceCount: 0,
+      meanAbsoluteError: null,
+      rootMeanSquareError: null,
+      meanResidual: null,
+      within25Count: 0,
+      winPredictionCount: 0,
+      winPredictionAccuracy: null,
+    },
+    collection: {
+      state: processedMatchCount >= totalMatchCount
+        ? unavailableMatchCount > 0 ? "partial" : "complete"
+        : processedMatchCount > 0 ? "partial" : "queued",
+      processedMatchCount,
+      totalMatchCount,
+      unavailableMatchCount,
+      statboticsFetchError: null,
+      updatedAt: publication?.calculated_at ?? 0,
+    },
+  };
+}
+
 export function toEventAnalyticsDashboardData(
   snapshot: FieldViewEventState,
   teamStates: FieldViewTeamEventState[],
   publication: CanonicalAnalyticsPublication | undefined,
 ): EventAnalyticsResponse | null {
-  if (!snapshot.event || !publication?.publication?.eventAnalytics) return null;
-  return mapEventAnalytics(publication.publication.eventAnalytics, snapshot, teamStates, publication.publication);
+  if (!snapshot.event) return null;
+  if (publication?.publication?.eventAnalytics) {
+    return mapEventAnalytics(publication.publication.eventAnalytics, snapshot, teamStates, publication.publication);
+  }
+  // A missing analytics publication is not a missing event. Render the
+  // canonical TBA roster, schedule, rankings, and any match-level enrichment
+  // already persisted on the snapshot while the analytics workflow catches up.
+  return mapBaselineEventData(snapshot, publication);
 }
