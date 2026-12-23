@@ -382,6 +382,15 @@ export class EventRuntime extends DurableObjectBase {
     const url = new URL(request.url);
     const adminAuthorized = Boolean(this.env.RUNTIME_ADMIN_TOKEN) &&
       request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
+    if (adminAuthorized && request.method === "POST" && url.pathname === "/admin/migrate-schema") {
+      if (!(await this.restoreEventKey(request))) {
+        return Response.json({ error: "EventRuntime is not registered" }, { status: 404 });
+      }
+      const version = this.storage.ensureSchema();
+      return Response.json({ kind: "event", key: this.eventKey, schema_version: version }, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const publicRead = request.method === "GET" &&
       (url.pathname === "/snapshot" || url.pathname === "/analytics" || url.pathname === "/statbotics-match");
     const publicSubscriptionRead = request.method === "POST" && url.pathname === "/subscriptions";
