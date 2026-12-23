@@ -129,19 +129,19 @@ export default async function EventPage({
             </div>
             <nav aria-label="Event information" className="flex min-w-0 gap-5 overflow-x-auto border-t border-[var(--fv-border)] px-5 sm:gap-6 sm:px-8">
               <TabLink
-                href={`/event/${event.key}?tab=matches`}
+                href={`/events/${event.key}?tab=matches`}
                 selected={activeTab === "matches"}
                 label="Matches"
                 count={sortedMatches.length}
               />
               <TabLink
-                href={`/event/${event.key}?tab=teams`}
+                href={`/events/${event.key}?tab=teams`}
                 selected={activeTab === "teams"}
                 label="Teams"
                 count={sortedTeams.length}
               />
               <TabLink
-                href={`/event/${event.key}?tab=analytics`}
+                href={`/events/${event.key}?tab=analytics`}
                 selected={activeTab === "analytics"}
                 label="Analytics"
               />
