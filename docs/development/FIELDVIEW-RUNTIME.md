@@ -23,7 +23,7 @@ This document describes the runtime lifecycle defined by ADR-0020.
 | D1 repositories | Discovery catalog and operational/system records |
 | KV | Read-heavy season metadata (`current_season`, `max_season`, raw `tba_status`) and manually maintained season bounds |
 
-Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The season-ingestion pipeline uses the only active bounded Queue/DLQ. The one-time legacy KV-to-SQL migration completed for all registered EventRuntime and TeamRuntime objects; its migration Workflow, Queue consumer, admin route, and SQL-store KV fallback have been removed from the Alpha 4 source/config. The production Worker deployment remains a separate step.
+Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The season-ingestion pipeline uses the only active bounded Queue/DLQ. The one-time legacy KV-to-SQL migration completed for all registered EventRuntime and TeamRuntime objects; its migration Workflow, Queue consumer, admin route, and SQL-store KV fallback have been removed from the Alpha 4 source/config. The production Worker deployment remains a separate step. Fleet-wide SQL schema migrations remain an explicit administrative capability: the authenticated `POST /internal/admin/runtime-schema-migrations` operation accepts `kind: "team"` or `kind: "event"` and processes a bounded page of registered objects. Repeat with the returned `next_cursor` until it is null. Each object runs its own versioned SQL migration ledger through `schema_migrations`; requests are idempotent and failed objects can be retried by repeating the page. Team and event fleets are deliberately migrated separately.
 
 ## Provider acquisition lifecycle
 
