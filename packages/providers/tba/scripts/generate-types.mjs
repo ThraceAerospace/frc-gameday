@@ -24,14 +24,14 @@ const temporarySpec = join(temporaryDirectory, "api-v3.json");
 try {
   writeFileSync(temporarySpec, JSON.stringify(document));
   execFileSync(
-    process.platform === "win32" ? "npx.cmd" : "npx",
-    [
-      "openapi-typescript",
-      temporarySpec,
-      "-o",
-      output,
-    ],
-    { stdio: "inherit" },
+    "npx",
+    ["openapi-typescript", temporarySpec, "-o", output],
+    {
+      stdio: "inherit",
+      // Windows exposes npm executables as .cmd shims; cmd.exe is required
+      // to launch those shims. Linux executes npx directly without a shell.
+      shell: process.platform === "win32",
+    },
   );
 
   const operationPaths = {};

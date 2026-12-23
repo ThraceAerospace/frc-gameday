@@ -42,9 +42,14 @@ async function main() {
     const schemaFile = join(directory, "openapi.json");
     writeFileSync(schemaFile, JSON.stringify(spec));
     execFileSync(
-      process.platform === "win32" ? "npx.cmd" : "npx",
+      "npx",
       ["openapi-typescript", schemaFile, "-o", output],
-      { stdio: "inherit" },
+      {
+        stdio: "inherit",
+        // Windows exposes npm executables as .cmd shims; cmd.exe is required
+        // to launch those shims. Linux executes npx directly without a shell.
+        shell: process.platform === "win32",
+      },
     );
   } finally {
     rmSync(directory, { recursive: true, force: true });
