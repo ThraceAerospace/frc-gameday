@@ -6,7 +6,7 @@ Season discovery and runtime initialization are Workflow responsibilities. Event
 
 ## Discovery
 
-The season status resolver obtains TBA's canonical current-season value and persists the validated pointer. Discovery Workflows acquire the season event directory and paginated team directory, validate provider responses, and publish canonical discovery records through the D1 discovery repository.
+The season status resolver fetches TBA `/status` directly and copies `current_season` and `max_season` into separate four-digit string keys in KV. It also stores the complete response as `tba_status` and the refresh timestamp as `tba_status_checked_at`. TBA status metadata is KV-only and is never persisted in D1. The manually maintained `min_season` and `min_available_season` keys are not overwritten by status refreshes. Discovery Workflows acquire the season event directory and paginated team directory, validate provider responses, and publish canonical discovery records through the D1 discovery repository.
 
 Event and team directories are discovery data. They are not EventState/TeamState snapshots and do not imply that every listed entity has a registered runtime.
 
@@ -27,7 +27,7 @@ This bootstrap is an intentional first-creation exception retained to solve unre
 
 After initialization, the owning EventRuntime or TeamRuntime performs every provider request for its scope. The Worker-level polling coordinator selects resources due for refresh according to event/team lifecycle policy and dispatches explicit refresh commands with bounded concurrency and provider request spacing. The target runtime performs acquisition, conditional requests, reconciliation, persistence, and publication.
 
-Workflows may orchestrate durable multi-step operations and record their outcomes, but they do not proxy ongoing provider requests. No Queue consumer, per-runtime polling queue, or Durable Object alarm is used.
+Workflows orchestrate durable multi-step operations and record their outcomes, but do not proxy ongoing provider requests. The season-ingestion workflow dispatches bounded entity batches through its dedicated Queue consumer and DLQ. That Queue is not a per-runtime polling queue; ongoing provider refresh remains explicit runtime dispatch. Durable Object alarm polling is not used.
 
 ## Read contract
 

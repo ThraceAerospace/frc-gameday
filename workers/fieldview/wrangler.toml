@@ -15,7 +15,7 @@ binding = "ASSETS"
 run_worker_first = ["/admin", "/admin/*", "/internal/admin/*"]
 
 [triggers]
-crons = ["*/5 * * * *", "2 4 * * *", "0 16 * * *"]
+crons = ["*/5 * * * *", "2 4 * * *", "17 4 * * *", "0 16 * * *"]
 
 [observability]
 enabled = true
@@ -27,6 +27,8 @@ head_sampling_rate = 0.1
 
 [vars]
 # Production Access identity values remain managed in the production dashboard.
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
 TBA_AUTHORITATIVE_REFETCH_DELAY_MS = "65000"
 STATBOTICS_API_BASE_URL = "https://api-statbotics.popcornpenguins.com/"
 STATBOTICS_REFRESH_DELAY_MS = "300000"
@@ -42,7 +44,7 @@ database_name = "fieldview-d1-prod"
 database_id = "bd7852b3-7814-4c3f-9ce8-f1c244524843"
 migrations_dir = "migrations"
 
-# Production KV namespace for lightweight, non-authoritative projections.
+# Production KV namespace for read-heavy TBA season metadata and lightweight projections.
 [[kv_namespaces]]
 binding = "KV_BINDING"
 id = "c067dfcaa3a345b0b43f035a992b4b30"
@@ -173,12 +175,14 @@ database_name = "fieldview-d1-test"
 database_id = "6862b62b-73a0-43a5-8b2f-5ccd1e8bfc7e"
 migrations_dir = "migrations"
 
-# Separate test KV namespace: Preview projections and mutations cannot affect Production.
+# Separate test KV namespace: Preview season metadata, projections, and mutations cannot affect Production.
 [[previews.kv_namespaces]]
 binding = "KV_BINDING"
 id = "19ef5d5221654ab4bac0c8118c35ad8b"
 
 [previews.vars]
+TBA_API_BASE_URL = "https://www.thebluealliance.com/api/v3"
+FRC_COLORS_API_BASE_URL = "https://api.frc-colors.com/v1"
 # Preview is intentionally read-only until isolated Workflow execution is available.
 # Never bind Preview to Workflows owned by the production runtime Worker.
 FIELDVIEW_PREVIEW_MODE = "read-only"

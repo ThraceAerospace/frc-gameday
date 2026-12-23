@@ -11,6 +11,7 @@ import { dispatchRuntime } from "./runtime-dispatch.ts";
 import { normalizeFieldViewEvent } from "../../../../packages/domain/src/normalization/event.ts";
 import { dispatchRuntimeRefresh, dispatchRuntimeRefreshBatch, type RuntimeRefreshTarget } from "./runtime-refresh.ts";
 import { AnalyticsExecutionRepository } from "../jobs/analytics-executions.ts";
+import { migrateRuntimeSchemaBatch } from "./runtime-schema-migrations.ts";
 
 export { EventRuntime, Multiplexer, RemoteSessionRuntime, TeamRuntime };
 
@@ -249,7 +250,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
   const kind=q.get("kind"),key=q.get("key"),inventory=q.get("inventory");
   const coverage=q.get("coverageAudit"),ingest=q.get("seasonIngest"),eventSeed=q.get("eventSeed"),teamSeed=q.get("teamSeed"),seasonAnalytics=q.get("seasonAnalytics"),discovery=q.get("discoveryJob"),runs=q.get("workflowRuns"),weekly=q.get("weeklyProjectionRun"),runId=q.get("runId");
   const needsYear=Boolean(teamSeed||seasonAnalytics||(kind&&key)||inventory);let year=q.get("year");
-  if(!year&&needsYear){const raw=await env.KV_BINDING?.get("system/canonical-season.json");if(raw){const current=JSON.parse(raw) as {year?:unknown};if(Number.isInteger(current.year))year=String(current.year);}if(!year)return Response.json({error:"Canonical TBA season is unavailable; run the season status resolver"},{status:503});}
+  if(!year&&needsYear){const current=await env.KV_BINDING?.get("current_season");if(current&&/^\d{4}$/.test(current))year=current;if(!year)return Response.json({error:"TBA current_season is unavailable; run the season status resolver"},{status:503});}
   const target=weekly?"/internal/admin/events-this-week/refresh?id="+encodeURIComponent(weekly)
    :runs?"/internal/admin/workflow-runs?"+new URLSearchParams({type:runs,...(runId?{id:runId}:{}),...(q.get("limit")?{limit:q.get("limit")!}:{})})
    :teamSeed?"/internal/admin/team-seed?"+new URLSearchParams({team_key:teamSeed,year:year!})
@@ -266,7 +267,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
  if(request.method==="POST"){
   const body:unknown=await request.json().catch(()=>null);if(!isRecord(body))return Response.json({error:"Invalid operation payload"},{status:400});
   const type=body.workflowType;
-  const target=body.kind==="event"&&body.action==="season-analytics-refresh-teams"?"/internal/admin/team-season-analytics":type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
+  const target=type==="runtime-schema-migration"?"/internal/admin/runtime-schema-migrations":body.kind==="event"&&body.action==="season-analytics-refresh-teams"?"/internal/admin/team-season-analytics":type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
   const headers=new Headers(request.headers);headers.set("Content-Type","application/json");
   return runtimeFetch(new Request(new URL(target,url.origin),{method:"POST",headers,body:JSON.stringify(body)}),env,context);
  }
@@ -556,17 +557,18 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
     }
 
     if (url.pathname === "/season/current" && request.method === "GET") {
-      const raw = await env.KV_BINDING?.get("system/canonical-season.json");
-      if (!raw) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
-      let current: { year?: unknown; checkedAt?: unknown; source?: unknown; resolved_at?: unknown };
-      try { current = JSON.parse(raw); }
-      catch { return Response.json({ error: "Canonical season record is invalid JSON" }, { status: 500 }); }
-      const checkedAt = Number(current.checkedAt ?? current.resolved_at);
-      if (!Number.isInteger(current.year) || Number(current.year) < 1992 ||
-          Number(current.year) > 2200 || !Number.isFinite(checkedAt)) {
-        return Response.json({ error: "Canonical season record is invalid" }, { status: 500 });
+      const [rawYear, rawCheckedAt] = await Promise.all([
+        env.KV_BINDING?.get("current_season"),
+        env.KV_BINDING?.get("tba_status_checked_at"),
+      ]);
+      if (!rawYear || !rawCheckedAt) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      const year = Number(rawYear);
+      const checkedAt = Number(rawCheckedAt);
+      if (!/^\d{4}$/.test(rawYear) || !Number.isInteger(year) || year < 1992 || year > 2200 ||
+          !Number.isFinite(checkedAt) || checkedAt <= 0) {
+        return Response.json({ error: "TBA current_season KV metadata is invalid" }, { status: 500 });
       }
-      return Response.json({ year: current.year, checkedAt, source: current.source ?? null }, {
+      return Response.json({ year, checkedAt, source: "tba" }, {
         headers: { "Cache-Control": "public, max-age=60, stale-while-revalidate=300" },
       });
     }
@@ -822,6 +824,26 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       }));
     }
 
+    if (url.pathname === "/internal/admin/runtime-schema-migrations" && request.method === "POST") {
+      if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
+      const body: unknown = await request.json().catch(() => null);
+      if (!isRecord(body) || (body.kind !== "team" && body.kind !== "event") ||
+          (body.cursor !== undefined && body.cursor !== null && typeof body.cursor !== "string") ||
+          (body.limit !== undefined && (!Number.isSafeInteger(body.limit) || (body.limit as number) < 1 || (body.limit as number) > 100))) {
+        return Response.json({ error: "Expected kind (team or event), optional cursor, and optional limit (1-100)" }, { status: 400 });
+      }
+      try {
+        const result = await migrateRuntimeSchemaBatch(
+          env, body.kind, typeof body.cursor === "string" ? body.cursor : null,
+          typeof body.limit === "number" ? body.limit : 50,
+        );
+        return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+      } catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+      }
+    }
+
     if (url.pathname === "/internal/admin/inventory" && request.method === "GET") {
       if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
       if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -941,10 +963,10 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
     if (url.pathname === "/internal/admin/overview" && request.method === "GET") {
       if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
       if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      const canonicalRaw = await env.KV_BINDING?.get("system/canonical-season.json");
-      let canonical: { year?: unknown; checkedAt?: unknown; source?: unknown; resolved_at?: unknown } | null = null;
-      try { canonical = canonicalRaw ? JSON.parse(canonicalRaw) : null; } catch { canonical = null; }
-      const year = canonical && Number.isInteger(canonical.year) ? Number(canonical.year) : null;
+      const currentSeasonRaw = await env.KV_BINDING?.get("current_season");
+      const year = currentSeasonRaw && /^\d{4}$/.test(currentSeasonRaw) &&
+        Number.isInteger(Number(currentSeasonRaw)) && Number(currentSeasonRaw) >= 1992 && Number(currentSeasonRaw) <= 2200
+        ? Number(currentSeasonRaw) : null;
       const eventObject = year === null ? null : await createDiscoveryServiceClient(env).get<{ events?: unknown[]; updatedAt?: number; checkedAt?: number }>(`discovery/events/${year}.json`);
       const teamObject = year === null ? null : await createDiscoveryServiceClient(env).get<{ teamCount?: number; updatedAt?: number }>(`discovery/teams/${year}.json`);
       const events = eventObject;

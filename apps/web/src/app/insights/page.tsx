@@ -23,7 +23,7 @@ export default async function InsightsPage() {
       <div className="mx-auto max-w-6xl px-5 py-8 lg:px-8">
         <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--fv-brand)]">Data Explorer</p>
         <h1 className="mt-1 text-3xl font-black tracking-tight text-slate-950">FIRST Insights</h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">A season-wide overview of event distribution and team participation. This is the starting point for FieldView's deeper statistical comparisons across events and teams.</p>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">A season-wide overview of event distribution and team participation. This is the starting point for FieldView&apos;s deeper statistical comparisons across events and teams.</p>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <Metric label="Season" value={year ?? "Unavailable"} detail="TBA current_season" />

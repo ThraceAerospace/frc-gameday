@@ -152,6 +152,13 @@ async function readJson<T>(store: DiscoveryServiceClient, key: string): Promise<
   return store.get<T>(key);
 }
 
+async function readCurrentSeasonFromKv(env: RuntimeEnvironment): Promise<CurrentSeason | null> {
+  const raw = await env.KV_BINDING?.get("current_season");
+  if (!raw || !/^\d{4}$/.test(raw)) return null;
+  const year = Number(raw);
+  return Number.isInteger(year) && year >= 1992 && year <= 2200 ? { year } : null;
+}
+
 async function isRuntimeRegistered(
   store: DiscoveryServiceClient,
   kind: "event" | "team",
@@ -222,9 +229,9 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
 
     const seasonForIngest = pollTeams
       ? await step.do("load-current-season-for-season-ingest", async () => {
-          const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
+          const current = await readCurrentSeasonFromKv(this.env);
           if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
-            throw new Error("The authoritative TBA current-season discovery record is unavailable");
+            throw new Error("The TBA current_season KV value is missing or invalid");
           }
           return current;
         })
@@ -274,7 +281,7 @@ export class PollingCoordinatorWorkflow extends WorkflowEntrypoint<PollingEnviro
     }
 
     const discovery = await step.do("load-current-season-and-week-projection", async () => {
-      const current = await readJson<CurrentSeason>(store(), "discovery/current-season.json");
+      const current = await readCurrentSeasonFromKv(this.env);
       if (!current || !Number.isInteger(current.year) || current.year < 1992 || current.year > 2200) {
         throw new Error("The authoritative TBA current-season discovery record is unavailable");
       }

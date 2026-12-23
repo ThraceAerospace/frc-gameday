@@ -15,6 +15,16 @@ export async function dispatchRuntime(
   if (!env.RUNTIME_ADMIN_TOKEN) return Response.json({ error: "Runtime authorization is unavailable" }, { status: 503 });
   if (kind === "team" && !/^frc\d+$/.test(key)) return Response.json({ error: "Invalid team key" }, { status: 400 });
   if (kind === "event" && !/^[a-zA-Z0-9_-]+$/.test(key)) return Response.json({ error: "Invalid event key" }, { status: 400 });
+  if (action === "schema-migrate") {
+    const namespace = kind === "team" ? env.TEAM_RUNTIME : env.EVENT_RUNTIME;
+    if (!namespace) return Response.json({ error: kind === "team" ? "TeamRuntime is unavailable" : "EventRuntime is unavailable" }, { status: 503 });
+    const headers = new Headers({
+      Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN,
+      ...(kind === "team" ? { "X-FieldView-Team-Key": key } : { "X-FieldView-Event-Key": key }),
+    });
+    const stub = namespace.get(namespace.idFromName(key));
+    return stub.fetch(new Request("https://runtime/admin/migrate-schema", { method: "POST", headers }));
+  }
   const season = year ?? (kind === "team" ? await readCurrentSeason(env) : Number(key.slice(0, 4)));
   if (season === null) return Response.json({ error: "TBA current season is unavailable" }, { status: 503 });
   if (!Number.isInteger(season) || season < 1992 || season > 2200) {
@@ -122,24 +132,8 @@ async function registerRuntimeMarker(env: RuntimeEnvironment, kind: RuntimeKind,
 }
 
 async function readCurrentSeason(env: RuntimeEnvironment): Promise<number | null> {
-  const canonical = await env.KV_BINDING?.get("system/canonical-season.json");
-  if (canonical) {
-    try {
-      const value = JSON.parse(canonical) as { year?: unknown };
-      if (Number.isInteger(value.year) && Number(value.year) >= 1992 && Number(value.year) <= 2200) {
-        return Number(value.year);
-      }
-    } catch { /* Fall back to the persisted discovery record if KV is malformed. */ }
-  }
-  const store = env.DISCOVERY_STORAGE ?? (env.DB ? new D1RecordStore(env.DB) : null);
-  if (!store) return null;
-  const raw = await store.get<string>("discovery/current-season.json");
-  if (typeof raw !== "string") return null;
-  try {
-    const current = JSON.parse(raw) as { year?: unknown };
-    return current && Number.isInteger(current.year) &&
-      Number(current.year) >= 1992 && Number(current.year) <= 2200
-      ? Number(current.year)
-      : null;
-  } catch { return null; }
+  const raw = await env.KV_BINDING?.get("current_season");
+  if (!raw || !/^\d{4}$/.test(raw)) return null;
+  const year = Number(raw);
+  return Number.isInteger(year) && year >= 1992 && year <= 2200 ? year : null;
 }

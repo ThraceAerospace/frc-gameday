@@ -21,9 +21,9 @@ This document describes the runtime lifecycle defined by ADR-0020.
 | Polling coordinator | Lifecycle cadence, target selection, prioritization, bounded concurrency, overlap prevention, and dispatch of refresh commands |
 | Workflows | Durable discovery, first-registration bootstrap, season ingestion, analytics, and administrative orchestration |
 | D1 repositories | Discovery catalog and operational/system records |
-| KV | Small disposable projections and canonical pointers only |
+| KV | Read-heavy season metadata (`current_season`, `max_season`, raw `tba_status`) and manually maintained season bounds |
 
-Durable Object alarm polling, Cloudflare Queue refresh paths, Redis, and R2 are not part of this runtime.
+Durable Object alarm polling, provider-refresh Queue paths, Redis, and R2 are not part of this runtime. The season-ingestion pipeline uses the only active bounded Queue/DLQ. The one-time legacy KV-to-SQL migration completed for all registered EventRuntime and TeamRuntime objects; its migration Workflow, Queue consumer, admin route, and SQL-store KV fallback have been removed from the Alpha 4 source/config. The production Worker deployment remains a separate step. Fleet-wide SQL schema migrations remain an explicit administrative capability: the authenticated `POST /internal/admin/runtime-schema-migrations` operation accepts `kind: "team"` or `kind: "event"` and processes a bounded page of registered objects. Repeat with the returned `next_cursor` until it is null. Each object runs its own versioned SQL migration ledger through `schema_migrations`; requests are idempotent and failed objects can be retried by repeating the page. Team and event fleets are deliberately migrated separately.
 
 ## Provider acquisition lifecycle
 
@@ -69,7 +69,7 @@ The polling coordinator is a Worker/Jobs responsibility. It evaluates lifecycle 
 
 Workflows own durable multi-step orchestration. First-registration bootstrap is the only permitted Workflow-owned provider acquisition and must not become recurring behavior.
 
-EventRuntime and TeamRuntime do not register Durable Object alarm handlers and do not schedule alarms. There is no Queue producer/consumer in the refresh path.
+EventRuntime and TeamRuntime do not register Durable Object alarm handlers and do not schedule alarms. There is no Queue producer/consumer in the provider refresh path; the dedicated season-ingestion Queue is independent.
 
 ## HTTP and realtime lifecycle
 
@@ -80,7 +80,7 @@ EventRuntime and TeamRuntime do not register Durable Object alarm handlers and d
 5. The SharedWorker applies valid, ordered messages to its in-memory cache and fans them out to clients.
 6. Reconnect restores subscriptions only.
 
-Revision-only invalidations are not valid state updates. A notification, acknowledgement, sequence gap, disconnect, or reconnect must never trigger an HTTP snapshot or analytics refetch. A new client/page read or explicit user refresh may perform a new HTTP request. Normalized snapshots are not persisted in browser IndexedDB.
+Revision-only invalidations are not valid state updates. Event/team notifications, acknowledgements, sequence gaps, disconnects, and reconnects must never trigger hidden HTTP snapshot reads. Analytics publications are read through HTTP and refreshed only on page load or explicit user refresh; they do not subscribe to the Multiplexer stream. A new client/page read or explicit user refresh may perform a new HTTP request. Normalized snapshots are not persisted in browser IndexedDB.
 
 ## Webhooks
 

@@ -145,18 +145,15 @@ test("multiplexer protects internal delivery and rejects malformed browser subsc
 });
 
 
-test("analytics topic subscriptions receive independent publication revisions", async () => {
-  const storage = new MemoryStorage();
+test("multiplexer rejects analytics subscriptions and notifications", async () => {
   const sockets = [];
   const pair = [new FakeSocket(), new FakeSocket()];
   const mux = new Multiplexer({
-    storage,
+    storage: new MemoryStorage(),
     acceptWebSocket(socket) { sockets.push(socket); },
     getWebSockets() { return sockets; },
   }, {
-    DISCOVERY_STORAGE: { async get(key) { return key.startsWith("registry/runtime-events/") ? "{}" : undefined; } },
     RUNTIME_ADMIN_TOKEN: "service-secret",
-    EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => Response.json({}) }) },
     webSocketPairFactory: () => pair,
     webSocketResponseFactory: () => new Response(null, { status: 200 }),
   });
@@ -164,18 +161,15 @@ test("analytics topic subscriptions receive independent publication revisions", 
   await mux.webSocketMessage(pair[1], JSON.stringify({
     type: "subscribe", topic: "analytics", event_key: "2026test",
   }));
+  assert.equal(pair[1].closed, true);
+  assert.equal(pair[1].closeCode, 1008);
+
   const notify = await mux.fetch(new Request("https://mux/internal/notify", {
     method: "POST",
     headers: { Authorization: "Bearer service-secret", "Content-Type": "application/json" },
     body: JSON.stringify({ topic: "analytics", event_key: "2026test", version: 3 }),
   }));
-  assert.deepEqual(await notify.json(), { delivered: 1 });
-  assert.deepEqual(JSON.parse(pair[1].sent.at(-1)), {
-    type: "analytics.changed", protocol: 1, schema_version: 1,
-    topic: "analytics", resource: "event-analytics", change: "snapshot",
-    event_key: "2026test", version: 3,
-  });
-  assert.equal(await storage.get("topic:analytics:2026test") instanceof Array, true);
+  assert.equal(notify.status, 400);
 });
 
 

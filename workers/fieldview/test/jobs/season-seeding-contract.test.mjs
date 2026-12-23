@@ -39,8 +39,10 @@ test("baseline event seeding acquires only TBA Event and event-team roster resou
     acquisition.indexOf("function eventResources"),
     acquisition.indexOf("function teamResources"),
   );
-  assert.match(eventResources, /TBA_ENDPOINTS\.event\(eventKey\)/);
-  assert.match(eventResources, /TBA_ENDPOINTS\.eventTeams\(eventKey\)/);
+  assert.match(eventResources, /TBAApiClient\.eventPath\(eventKey\)/);
+  assert.match(eventResources, /tba\.getEvent\(eventKey\)/);
+  assert.match(eventResources, /TBAApiClient\.eventTeamsPath\(eventKey\)/);
+  assert.match(eventResources, /tba\.getEventTeams\(eventKey\)/);
   assert.doesNotMatch(eventResources, /STATBOTICS|eventMatches|eventRankings/);
 });
 
@@ -56,9 +58,9 @@ test("season ingestion covers every runtime-owned resource endpoint", () => {
   const eventStart = eventRuntime.indexOf("export function eventResourceEndpoints");
   const eventEnd = eventRuntime.indexOf("/**", eventStart);
   const eventInventory = eventRuntime.slice(eventStart, eventEnd);
-  assert.equal((eventInventory.match(/TBA_ENDPOINTS\./g) ?? []).length, 12);
+  assert.equal((eventInventory.match(/TBAApiClient\.\w+Path\(/g) ?? []).length, 12);
   assert.match(queue, /eventResourceEndpoints\(key\)/);
-  assert.match(queue, /STATBOTICS_ENDPOINTS\.matches/);
+  assert.match(queue, /StatboticsApiClient\.matchesPath/);
   const teamStart = teamRuntime.indexOf("export function teamResourceEndpoints");
   const teamEnd = teamRuntime.indexOf("function maxAge", teamStart);
   const teamInventory = teamRuntime.slice(teamStart, teamEnd);
@@ -159,14 +161,14 @@ test("historical season discovery is independent of the canonical season year", 
   const start = discovery.indexOf('if (payload.operation === "discover-season")');
   const end = discovery.indexOf('if (payload.operation === "register-event-batch")', start);
   const eventDiscovery = discovery.slice(start, end);
-  assert.match(eventDiscovery, /canonical\.maxTeamPage/);
+  assert.match(eventDiscovery, /readTbaMaxTeamPage\(this\.env\)/);
+  assert.match(eventDiscovery, /max_team_page/);
   assert.doesNotMatch(eventDiscovery, /canonical\.year\s*!==\s*season/);
-  assert.match(eventDiscovery, /Canonical season status has an invalid TBA team-page bound/);
 
   const teamStart = discovery.indexOf('if (payload.operation === "discover-team-directory")');
   const teamEnd = discovery.indexOf('throw new Error("Unsupported season discovery operation:', teamStart);
   const teamDiscovery = discovery.slice(teamStart, teamEnd);
   assert.doesNotMatch(teamDiscovery, /canonical\.year\s*!==\s*season/);
   assert.match(teamDiscovery, /store\.catalog\("discover-team-page", \{ year: season, generation, page \}\)/);
-  assert.match(teamDiscovery, /const expectedPages = Number\(canonical\.maxTeamPage\) \+ 1/);
+  assert.match(teamDiscovery, /const expectedPages = maxTeamPage \+ 1/);
 });

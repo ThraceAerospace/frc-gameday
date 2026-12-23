@@ -1,5 +1,5 @@
 import type { WorkflowStep } from "cloudflare:workers";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
+import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
 import { eventResourceEndpoints } from "../runtime/event-runtime.ts";
 import { teamResourceEndpoints } from "../runtime/team-runtime.ts";
 import type { RuntimeEnvironment } from "../runtime/cloudflare.ts";
@@ -126,7 +126,7 @@ async function hydrateEntity(
   const endpoints = message.phase === "event"
     ? [
         ...eventResourceEndpoints(key),
-        STATBOTICS_ENDPOINTS.matches({ event: key }, 1000, 0),
+        StatboticsApiClient.matchesPath({ event: key }, 1000, 0),
       ]
     : teamResourceEndpoints(key, message.year).map((resource) => resource.endpoint);
 

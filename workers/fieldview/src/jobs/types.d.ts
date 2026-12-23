@@ -37,6 +37,7 @@ interface Fetcher {
 
 interface WorkflowInstance {
   status(): Promise<{ status: string }>;
+  sendEvent(event: { type: string; payload: unknown }): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   terminate(): Promise<void>;

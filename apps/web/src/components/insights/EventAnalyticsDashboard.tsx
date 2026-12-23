@@ -5,14 +5,12 @@ import { ChevronDownIcon, ChevronUpIcon } from "@heroicons/react/20/solid";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EventAnalyticsResponse, ReviewFinding, TeamAnalyticsRow, TeamInsight } from "@/lib/insights/types";
 import type { FieldViewEventState, FieldViewTeamEventAnalytics, FieldViewTeamEventState } from "@fieldview/domain";
-import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
+import type { CanonicalAnalyticsPublication } from "@/lib/insights/analytics-publication";
 import { toEventAnalyticsDashboardData } from "@/lib/insights/canonical-dashboard-adapter";
+import { sortMatchesByTime } from "@fieldview/domain";
 import { formatTeamNumber, matchCode, matchShortName } from "@/lib/tba/formatters";
-import type { StatboticsTeamEvent, StatboticsTeamYear } from "@/lib/statbotics/types";
-
-type TeamSeasonHistory = { team: { nickname?: string | null; name?: string | null }; season: StatboticsTeamYear | null; events: { event: { key: string; name: string; short_name?: string | null; start_date: string; week?: number | null }; statbotics: StatboticsTeamEvent | null; status: "ready" | "unavailable" }[] };
 type TeamMatchRow = { matchKey:string; matchLabel:string; compLevel:string; event:{key:string;name:string;shortName?:string|null;startDate:string}; partners:string[]; opponents:string[]; alliance:"red"|"blue"; predicted:number|null; actual:number|null; residual:number|null; opponentPredicted:number|null; opponentActual:number|null; opponentResidual:number|null; alliancePreEPATotal:number|null; opponentPreEPATotal:number|null; alliancePreComponents:Record<string,number>; actualComponents:Record<string,number>; redWinProbability:number|null; teamWinProbability:number|null; rpOutcomes:{key:string;predicted:number|null;achieved:boolean|null}[]; won:boolean|null; preEPA:number|null; postEPA:number|null; deltaEPA:number|null; preComponents:Record<string,number>; postComponents:Record<string,number>; allianceDeltaSpread:number|null; sharedAllianceUpdate:boolean; statboticsAvailable:boolean } ;
-type TeamMatchAnalysis = { team:number; year:number; eventCount:number; matchCount:number; anomalySummary:{matchesWithAnomalies:number;matchesEvaluated:number;frequency:number|null;allianceUnderperformance:number;allianceOverperformance:number;opponentAnomalies:number;highConfidenceMisses:number;baseline:string}; anomalies:{matchKey:string;matchLabel:string;event:{key:string;name:string;startDate:string};compLevel:string;partners:string[];opponents:string[];alliance:string;residual:number|null;opponentResidual:number|null;teamWinProbability:number|null;won:boolean|null;kinds:string[];reasons:string[];highConfidenceMiss:boolean}[]; summary:{matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null;rp:{key:string;sampleSize:number;accuracy:number|null;brier:number|null}[]}; eventSummaries:{event:{key:string;name:string;shortName?:string|null;startDate:string};matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null}[]; phaseSummaries:{phase:string;matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null;rp:{key:string;sampleSize:number;accuracy:number|null;brier:number|null}[]}[];eliminationShift:{eliminationMatchCount:number;eligibleEventCount:number;negativeEventCount:number;positiveEventCount:number;directionalEventCount:number;meanShift:number|null;medianShift:number|null;signTestPValue:number|null;minimumQualificationMatchesPerEvent:number;minimumEliminationMatchesPerEvent:number;interpretation:"insufficient-history"|"no-elimination-matches"|"single-event-shift"|"recurring-negative-shift"|"no-established-negative-shift";events:{event:{key:string;name:string;shortName?:string|null;startDate:string};qualificationMatches:number;eliminationMatches:number;qualificationMeanResidual:number|null;eliminationMeanResidual:number|null;shift:number;shiftStandardError:number;qualificationMatchKeys:string[];eliminationMatchKeys:string[]}[]};residualPattern:{eligibleEventCount:number;negativeEventCount:number;positiveEventCount:number;meanTeamResidual:number|null;signTestPValue:number|null;positiveSignTestPValue:number|null;interpretation:"insufficient-history"|"single-event-below-baseline"|"single-event-above-baseline"|"recurring-below-baseline"|"recurring-above-baseline"|"no-established-pattern";events:{event:{key:string;name:string;shortName?:string|null;startDate:string};teamMatches:number;baselineAllianceSamples:number;teamMeanResidual:number;baselineMeanResidual:number;baselineStandardDeviation:number;belowOneSigma:number;aboveOneSigma:number;belowBaseline:boolean;matchKeys:string[]}[];diagnostics?:{event:{key:string;name:string;shortName?:string|null;startDate:string};matches:number;scoredMatches:number;teamResidualSamples:number;opponentResidualSamples:number;baselineAllianceSamples:number;eligible:boolean}[]};matches:TeamMatchRow[];collection:{state:string;statboticsMatches:number;totalMatches:number;updatedAt:number}};
+type TeamAnalysisViewModel = { team:number; year:number; eventCount:number; matchCount:number; anomalySummary:{matchesWithAnomalies:number;matchesEvaluated:number;frequency:number|null;allianceUnderperformance:number;allianceOverperformance:number;opponentAnomalies:number;highConfidenceMisses:number;baseline:string}; anomalies:{matchKey:string;matchLabel:string;event:{key:string;name:string;startDate:string};compLevel:string;partners:string[];opponents:string[];alliance:string;residual:number|null;opponentResidual:number|null;teamWinProbability:number|null;won:boolean|null;kinds:string[];reasons:string[];highConfidenceMiss:boolean}[]; summary:{matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null;rp:{key:string;sampleSize:number;accuracy:number|null;brier:number|null}[]}; eventSummaries:{event:{key:string;name:string;shortName?:string|null;startDate:string};matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null}[]; phaseSummaries:{phase:string;matches:number;wins:number;losses:number;ties:number;winRate:number|null;meanResidual:number|null;meanAbsoluteError:number|null;rootMeanSquareError:number|null;meanMatchEPAChange:number|null;epaStart:number|null;epaEnd:number|null;rp:{key:string;sampleSize:number;accuracy:number|null;brier:number|null}[]}[];eliminationShift:{eliminationMatchCount:number;eligibleEventCount:number;negativeEventCount:number;positiveEventCount:number;directionalEventCount:number;meanShift:number|null;medianShift:number|null;signTestPValue:number|null;minimumQualificationMatchesPerEvent:number;minimumEliminationMatchesPerEvent:number;interpretation:"insufficient-history"|"no-elimination-matches"|"single-event-shift"|"recurring-negative-shift"|"no-established-negative-shift";events:{event:{key:string;name:string;shortName?:string|null;startDate:string};qualificationMatches:number;eliminationMatches:number;qualificationMeanResidual:number|null;eliminationMeanResidual:number|null;shift:number;shiftStandardError:number;qualificationMatchKeys:string[];eliminationMatchKeys:string[]}[]};residualPattern:{eligibleEventCount:number;negativeEventCount:number;positiveEventCount:number;meanTeamResidual:number|null;signTestPValue:number|null;positiveSignTestPValue:number|null;interpretation:"insufficient-history"|"single-event-below-baseline"|"single-event-above-baseline"|"recurring-below-baseline"|"recurring-above-baseline"|"no-established-pattern";events:{event:{key:string;name:string;shortName?:string|null;startDate:string};teamMatches:number;baselineAllianceSamples:number;teamMeanResidual:number;baselineMeanResidual:number;baselineStandardDeviation:number;belowOneSigma:number;aboveOneSigma:number;belowBaseline:boolean;matchKeys:string[]}[];diagnostics?:{event:{key:string;name:string;shortName?:string|null;startDate:string};matches:number;scoredMatches:number;teamResidualSamples:number;opponentResidualSamples:number;baselineAllianceSamples:number;eligible:boolean}[]};matches:TeamMatchRow[];collection:{state:string;statboticsMatches:number;totalMatches:number;updatedAt:number}};
 type CanonicalTeamMatchEvidence = {
   match_key: string; match_label: string; competition_level: string; alliance: "red" | "blue";
   partner_team_numbers: number[]; opponent_team_numbers: number[];
@@ -80,11 +78,11 @@ function highlightedTeamNumbers(teamNumber: number, otherTeams: string[], separa
 }
 
 function teamLinkForNumber(teamNumber:number,name:string):ReactNode {
-  return <Link href={`/team/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber} · {name}</Link>;
+  return <Link href={`/teams/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber} · {name}</Link>;
 }
 
 function teamNumberLink(teamNumber:number):ReactNode {
-  return <Link href={`/team/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber}</Link>;
+  return <Link href={`/teams/${teamNumber}`} className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]">{teamNumber}</Link>;
 }
 
 export default function EventAnalyticsDashboard({ eventKey, eventName, eventState, analyticsPublication, refreshing, onRefresh }: {
@@ -188,7 +186,7 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
           <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950 sm:text-3xl">{eventName}</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-500">Understand the competitive landscape: how teams compare, where the field is strongest, and which results have diverged from statistical expectations. Model outputs describe teams and alliances, not robot-specific observations.</p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (teamA) setMatchAnalysisRefreshKey((value) => value + 1); void onRefresh(); }} disabled={loading} className="rounded-lg border border-[var(--fv-brand-border)] bg-[var(--fv-brand-soft)] px-3 py-2 text-sm font-semibold text-[var(--fv-brand-strong)] hover:bg-[var(--fv-brand-border)] disabled:cursor-not-allowed disabled:opacity-50">{loading ? "Loading…" : "Refresh data"}</button><Link href={`/event/${eventKey}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Event details</Link></div>
+        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => { if (teamA) setMatchAnalysisRefreshKey((value) => value + 1); void onRefresh(); }} disabled={loading} className="rounded-lg border border-[var(--fv-brand-border)] bg-[var(--fv-brand-soft)] px-3 py-2 text-sm font-semibold text-[var(--fv-brand-strong)] hover:bg-[var(--fv-brand-border)] disabled:cursor-not-allowed disabled:opacity-50">{loading ? "Loading…" : "Refresh data"}</button><Link href={`/events/${eventKey}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Event details</Link></div>
       </div>
 
       <div className="sticky top-0 z-30 -mx-4 mb-4 border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
@@ -227,7 +225,7 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
           {tab === "overview" && <EventOverview data={data} />}
           {tab === "teams" && <section className="space-y-4">
             <TeamSnapshot teams={teams} selectedTeam={teamA} onSelect={(value)=>{setTeamA(value);setTeamFocus(value);setTeamB("");}} team={selectedFocus} insight={focusedInsight ?? null} data={data}/>
-            {matchAnalysisLoading ? <p className="text-sm text-slate-500">Loading this team's season match history and model records…</p> : null}
+            {matchAnalysisLoading ? <p className="text-sm text-slate-500">Loading this team&apos;s season match history and model records…</p> : null}
             {matchAnalysisError ? <p role="alert" className="text-sm text-rose-700">{matchAnalysisError}</p> : null}
             {matchAnalysisA ? <CanonicalTeamAnalysisPanel analysis={matchAnalysisA} name={selectedA?.name ?? `Team ${teamA}`} eventKey={eventKey} records={data.matches} team={selectedA} data={data} /> : !matchAnalysisLoading && !matchAnalysisError && teamA ? <p className="text-sm text-slate-500">No season match analysis is available yet.</p> : null}
           </section>}
@@ -252,7 +250,7 @@ export default function EventAnalyticsDashboard({ eventKey, eventName, eventStat
 
 
 
-function TeamRiskPanel({analysis}:{analysis:TeamMatchAnalysis}) {
+function TeamRiskPanel({analysis}:{analysis:TeamAnalysisViewModel}) {
   const summary=analysis.anomalySummary;
   const hasFlags=summary.matchesWithAnomalies>0;
   return <Panel title="Matches worth reviewing" description="Season-wide review leads involving this team. A flag may concern this team's alliance, the opposing alliance, or an unexpected win-probability result; it is not an explanation of cause.">
@@ -273,7 +271,7 @@ function TeamRiskPanel({analysis}:{analysis:TeamMatchAnalysis}) {
       <div><p className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">{summary.allianceOverperformance}</p><p className="text-xs text-slate-500">Our alliance unusually above prediction</p></div>
       <div><p className="text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">{summary.opponentAnomalies}</p><p className="text-xs text-slate-500">Opposing alliance anomaly</p></div>
     </div>
-    <p className="mt-2 text-[11px] leading-5 text-slate-500">{summary.baseline} High-confidence losses are counted separately. Alliance anomaly flags require at least 4 scored observations for that side's season baseline; the team and opposing-alliance baselines are evaluated independently.</p>
+    <p className="mt-2 text-[11px] leading-5 text-slate-500">{summary.baseline} High-confidence losses are counted separately. Alliance anomaly flags require at least 4 scored observations for that side&apos;s season baseline; the team and opposing-alliance baselines are evaluated independently.</p>
     {analysis.anomalies.length ? <div className="mt-4 space-y-3">{analysis.anomalies.map((item)=><article key={item.matchKey} className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.matchLabel} · {item.event.name}</p><p className="text-xs text-slate-500">Our alliance <span className={item.alliance==="red"?"font-semibold text-rose-700":"font-semibold text-blue-700"}>{highlightedTeamNumbers(analysis.team,item.partners)}</span> · Opposing alliance <span className={item.alliance==="red"?"font-semibold text-blue-700":"font-semibold text-rose-700"}>{item.opponents.join(" · ")||"—"}</span></p></div><div className="flex flex-wrap gap-1">{item.kinds.map((kind)=><span key={kind} className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">{kind.replaceAll("-"," ")}</span>)}</div></div>
       <ul className="mt-2 space-y-1 text-sm text-slate-600 dark:text-slate-300">{item.reasons.map((reason)=><li key={reason}>{reason}</li>)}</ul>
@@ -282,7 +280,7 @@ function TeamRiskPanel({analysis}:{analysis:TeamMatchAnalysis}) {
   </Panel>;
 }
 
-function MatchAnalysisSummary({analysis,name}:{analysis:TeamMatchAnalysis;name:string}) {
+function MatchAnalysisSummary({analysis,name}:{analysis:TeamAnalysisViewModel;name:string}) {
   const s=analysis.summary;
   const [selectedEvent,setSelectedEvent]=useState(analysis.eventSummaries[0]?.event.key??"");
   const activeEvent=analysis.eventSummaries.find((item)=>item.event.key===selectedEvent)??analysis.eventSummaries[0];
@@ -292,7 +290,7 @@ function MatchAnalysisSummary({analysis,name}:{analysis:TeamMatchAnalysis;name:s
     <div className="mt-4 grid gap-3 sm:grid-cols-3">
       <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900"><p className="text-xs font-semibold text-slate-500">Alliance win rate</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950 dark:text-slate-50">{rate(s.winRate)}</p><p className="mt-1 text-xs text-slate-500">Across matches involving this team</p></div>
       <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900"><p className="text-xs font-semibold text-slate-500">Mean absolute prediction error</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950 dark:text-slate-50">{fmt(s.meanAbsoluteError)} <span className="text-sm font-semibold">pts</span></p><p className="mt-1 text-xs text-slate-500">Average absolute difference for the full alliance</p></div>
-      <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900"><p className="text-xs font-semibold text-slate-500">Model strength estimate</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950 dark:text-slate-50">{fmt(s.epaEnd,1)} <span className="text-sm font-semibold">EPA</span></p><p className="mt-1 text-xs text-slate-500">Latest available estimate in this season's match history</p></div>
+      <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900"><p className="text-xs font-semibold text-slate-500">Model strength estimate</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950 dark:text-slate-50">{fmt(s.epaEnd,1)} <span className="text-sm font-semibold">EPA</span></p><p className="mt-1 text-xs text-slate-500">Latest available estimate in this season&apos;s match history</p></div>
     </div>
     <details className="mt-3 rounded-lg border border-slate-200 dark:border-slate-700">
       <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200">Prediction diagnostics and event-by-event results</summary>
@@ -310,11 +308,11 @@ function MatchAnalysisSummary({analysis,name}:{analysis:TeamMatchAnalysis;name:s
       </div>
     </details>
     <ResidualPatternPanel analysis={analysis}/>
-    <p className="mt-3 text-xs text-slate-500">Score prediction metrics describe the six-team alliance result, not an individual robot's contribution. EPA is a model estimate, not a measured score.</p>
+    <p className="mt-3 text-xs text-slate-500">Score prediction metrics describe the six-team alliance result, not an individual robot&apos;s contribution. EPA is a model estimate, not a measured score.</p>
   </section>;
 }
 
-function PhasePerformancePanel({analysis,phase}:{analysis:TeamMatchAnalysis;phase:"qualification"|"elimination"}) {
+function PhasePerformancePanel({analysis,phase}:{analysis:TeamAnalysisViewModel;phase:"qualification"|"elimination"}) {
   const isQual=phase==="qualification";
   const phaseItems=analysis.phaseSummaries.filter((item)=>isQual?item.phase==="qm":["ef","qf","sf","f"].includes(item.phase));
   const phaseMatches=phaseItems.reduce((sum,item)=>sum+item.matches,0);
@@ -420,7 +418,7 @@ function QualificationAnalysisPanel({data}:{data:EventAnalyticsResponse}) {
     </Panel>
     <details className="rounded-xl border border-slate-200 bg-white p-4">
       <summary className="cursor-pointer text-sm font-semibold text-slate-800">Model calibration details <span className="ml-1 text-xs font-normal text-slate-500">Optional model-quality diagnostic</span></summary>
-      <p className="mt-2 text-xs text-slate-500">This helps evaluate whether Statbotics' win probabilities are well calibrated over many matches. It is useful for validating the model, but less actionable for reviewing an individual match.</p>
+      <p className="mt-2 text-xs text-slate-500">This helps evaluate whether Statbotics&apos; win probabilities are well calibrated over many matches. It is useful for validating the model, but less actionable for reviewing an individual match.</p>
       {calibration?.bins.length?<div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-sm"><thead><tr className="border-b text-left text-[10px] uppercase text-slate-400"><th className="py-2">Predicted red chance</th><th>Matches</th><th>Mean predicted</th><th>Actual red wins</th><th>Observed − predicted</th></tr></thead><tbody>{calibration.bins.map((bin)=><tr key={bin.label} className="border-b border-slate-100"><th className="py-2 text-left">{bin.label}</th><td>{bin.count}</td><td>{fmtPct(bin.meanPredicted)}</td><td>{fmtPct(bin.observedRedWinRate)}</td><td>{(bin.calibrationError>0?"+":"")+(bin.calibrationError*100).toFixed(1)+" pp"}</td></tr>)}</tbody></table></div>:<p className="mt-2 text-sm text-slate-500">No calibration data available.</p>}
       <p className="mt-2 text-xs text-slate-500">{calibration?.matchCount??0} matches · accuracy {fmtPct(calibration?.accuracy)} · Brier score {fmt(calibration?.brierScore,3)} (lower is better).</p>
     </details>
@@ -439,7 +437,7 @@ function QualificationAnalysisPanel({data}:{data:EventAnalyticsResponse}) {
     </Panel>
     <Panel title="Qualification match explorer" description="Inspect every qualification match with prediction context. Match flags are independent: one match can have a winner miss, score anomaly, penalty flag, multiple flags, or none.">
       <MatchAnalysisTable data={data} records={matches} playoff={false}/>
-      <p className="mt-3 text-xs text-slate-500">Marker guide: Election-style prediction shows the five win-probability bands; Predicted Win/Loss identifies the favored alliance; High Alliance EPA = combined pre-match alliance EPA in the event top quartile; Large Score Delta = an alliance's absolute actual-minus-predicted score delta in the event top decile; High Penalties = that alliance's credited penalty points exceed the alliance-level outlier threshold. Anomaly and residual markers are review signals, not claims that a score was impossible. Alliance residuals include all three robots and cannot isolate an individual robot's contribution.</p>
+      <p className="mt-3 text-xs text-slate-500">Marker guide: Election-style prediction shows the five win-probability bands; Predicted Win/Loss identifies the favored alliance; High Alliance EPA = combined pre-match alliance EPA in the event top quartile; Large Score Delta = an alliance&apos;s absolute actual-minus-predicted score delta in the event top decile; High Penalties = that alliance&apos;s credited penalty points exceed the alliance-level outlier threshold. Anomaly and residual markers are review signals, not claims that a score was impossible. Alliance residuals include all three robots and cannot isolate an individual robot&apos;s contribution.</p>
     </Panel>
   </div>;
 }
@@ -643,9 +641,9 @@ function PlayoffAllianceAnalysisPanel({data}:{data:EventAnalyticsResponse}) {
     </div>
     <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
       <p className="text-sm font-semibold text-slate-900">Field-relative comparison</p>
-      <p className="mt-1 text-xs leading-5 text-slate-600">The primary comparison is each alliance's mean residual against the match-count-weighted average residual of all other playoff alliances. Positive values indicate better-than-field results; negative values indicate worse-than-field results. The playoff field's overall bias is shown above so model-wide overprediction is not mistaken for alliance-specific underperformance.</p>
+      <p className="mt-1 text-xs leading-5 text-slate-600">The primary comparison is each alliance&apos;s mean residual against the match-count-weighted average residual of all other playoff alliances. Positive values indicate better-than-field results; negative values indicate worse-than-field results. The playoff field&apos;s overall bias is shown above so model-wide overprediction is not mistaken for alliance-specific underperformance.</p>
     </div>
-    <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-auto text-xs"><thead className="bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Alliance</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">Record</th><th className="px-3 py-3">Vs. rest of field <span className="ml-1 text-[var(--fv-brand)]">· primary</span></th><th className="px-3 py-3">Mean residual</th><th className="px-3 py-3">95% CI for mean residual</th><th className="px-3 py-3">Sample residual SD</th><th className="px-3 py-3">Matches</th><th className="px-3 py-3">Prediction assessment</th></tr></thead><tbody>{playoff.alliances.map((alliance,index)=>{const prediction=predictionAssessment(alliance);const relative=fieldComparison(alliance);return <tr key={alliance.name??alliance.teamKeys.join("|")+index} className="border-t border-slate-100 align-middle"><th className="px-3 py-3 text-left font-semibold text-slate-900">{alliance.name??`Alliance ${index+1}`}</th><td className="px-3 py-3"><div className="flex flex-wrap gap-x-2 gap-y-1">{alliance.teamKeys.map((key)=><a key={key} href={`/team/${teamsByKey.get(key)?.teamNumber??formatTeamNumber(key)}`} className="whitespace-nowrap font-semibold tabular-nums text-[var(--fv-brand)] hover:underline">{teamsByKey.has(key)?teamsByKey.get(key)!.teamNumber:formatTeamNumber(key)}</a>)}</div></td><td className="px-3 py-3 tabular-nums">{alliance.wins}–{alliance.losses}–{alliance.ties}</td><td className={"px-3 py-3 text-base font-black tabular-nums "+(relative===null?"text-slate-500 dark:text-slate-400":relative>0?"text-emerald-700 dark:text-emerald-300":relative<0?"text-rose-700 dark:text-rose-300":"text-slate-700 dark:text-slate-200")}>{signed(relative)}</td><td className={"px-3 py-3 font-semibold tabular-nums "+(alliance.meanResidual===null?"text-slate-400":alliance.meanResidual>0?"text-emerald-700":alliance.meanResidual<0?"text-rose-700":"text-slate-700")}>{signed(alliance.meanResidual)}</td><td className="px-3 py-3 tabular-nums text-slate-600">{prediction.lower===null||prediction.upper===null?"—":fmt(prediction.lower)+" to "+fmt(prediction.upper)+" pts"}</td><td className="px-3 py-3 tabular-nums">{fmt(alliance.residualStandardDeviation)} pts</td><td className="px-3 py-3 tabular-nums">{alliance.scoredMatchCount}</td><td className="px-3 py-3"><span className={"inline-flex rounded-full px-2 py-1 text-[10px] font-bold "+prediction.tone}>{prediction.label}</span></td></tr>;})}</tbody></table></div>
+    <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200"><table className="w-full table-auto text-xs"><thead className="bg-slate-50 text-left text-[10px] uppercase tracking-wide text-slate-500"><tr><th className="px-3 py-3">Alliance</th><th className="px-3 py-3">Teams</th><th className="px-3 py-3">Record</th><th className="px-3 py-3">Vs. rest of field <span className="ml-1 text-[var(--fv-brand)]">· primary</span></th><th className="px-3 py-3">Mean residual</th><th className="px-3 py-3">95% CI for mean residual</th><th className="px-3 py-3">Sample residual SD</th><th className="px-3 py-3">Matches</th><th className="px-3 py-3">Prediction assessment</th></tr></thead><tbody>{playoff.alliances.map((alliance,index)=>{const prediction=predictionAssessment(alliance);const relative=fieldComparison(alliance);return <tr key={alliance.name??alliance.teamKeys.join("|")+index} className="border-t border-slate-100 align-middle"><th className="px-3 py-3 text-left font-semibold text-slate-900">{alliance.name??`Alliance ${index+1}`}</th><td className="px-3 py-3"><div className="flex flex-wrap gap-x-2 gap-y-1">{alliance.teamKeys.map((key)=><a key={key} href={`/teams/${teamsByKey.get(key)?.teamNumber??formatTeamNumber(key)}`} className="whitespace-nowrap font-semibold tabular-nums text-[var(--fv-brand)] hover:underline">{teamsByKey.has(key)?teamsByKey.get(key)!.teamNumber:formatTeamNumber(key)}</a>)}</div></td><td className="px-3 py-3 tabular-nums">{alliance.wins}–{alliance.losses}–{alliance.ties}</td><td className={"px-3 py-3 text-base font-black tabular-nums "+(relative===null?"text-slate-500 dark:text-slate-400":relative>0?"text-emerald-700 dark:text-emerald-300":relative<0?"text-rose-700 dark:text-rose-300":"text-slate-700 dark:text-slate-200")}>{signed(relative)}</td><td className={"px-3 py-3 font-semibold tabular-nums "+(alliance.meanResidual===null?"text-slate-400":alliance.meanResidual>0?"text-emerald-700":alliance.meanResidual<0?"text-rose-700":"text-slate-700")}>{signed(alliance.meanResidual)}</td><td className="px-3 py-3 tabular-nums text-slate-600">{prediction.lower===null||prediction.upper===null?"—":fmt(prediction.lower)+" to "+fmt(prediction.upper)+" pts"}</td><td className="px-3 py-3 tabular-nums">{fmt(alliance.residualStandardDeviation)} pts</td><td className="px-3 py-3 tabular-nums">{alliance.scoredMatchCount}</td><td className="px-3 py-3"><span className={"inline-flex rounded-full px-2 py-1 text-[10px] font-bold "+prediction.tone}>{prediction.label}</span></td></tr>;})}</tbody></table></div>
     <p className="mt-3 text-xs leading-5 text-slate-500">“Vs. rest of field” is a descriptive difference from the match-count-weighted mean of the other alliances; it is not a significance test. A match-level paired comparison would be needed for a defensible confidence interval because the two alliance scores in a match are related. The 95% confidence interval estimates each alliance mean residual against zero and requires at least two scored matches; “Inconclusive” means the interval includes zero. Residual spread uses sample standard deviation (n−1). Official alliance names are used when supplied by TBA.</p>
   </Panel>;
 }
@@ -684,7 +682,7 @@ function resolveTeamSegmentColors(teams:{primaryColor:string|null;secondaryColor
   return resolved.some((color)=>color===null)?fallback:resolved as string[];
 }
 
-function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContributionPercent,epaContributionSamples,teamColors}:{analysis:TeamMatchAnalysis;records:EventAnalyticsResponse["matches"];teamNumber:number;eventKey:string;epaContributionPercent:number|null;epaContributionSamples:number;teamColors:EventAnalyticsResponse["teamColors"]}) {
+function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContributionPercent,epaContributionSamples,teamColors}:{analysis:TeamAnalysisViewModel;records:EventAnalyticsResponse["matches"];teamNumber:number;eventKey:string;epaContributionPercent:number|null;epaContributionSamples:number;teamColors:EventAnalyticsResponse["teamColors"]}) {
   const currentMatches=analysis.matches.filter((match)=>match.event.key===eventKey&&match.compLevel==="qm");
   const ordered=[...currentMatches].sort((a,b)=>a.matchKey.localeCompare(b.matchKey,undefined,{numeric:true}));
   const scored=ordered.filter((match)=>match.actual!==null&&match.opponentActual!==null);
@@ -769,7 +767,7 @@ function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContri
       <div className="rounded-lg bg-slate-50 p-3"><p className="text-[11px] font-semibold text-slate-500">Unplayed matches</p><p className="mt-1 text-xl font-black tabular-nums text-slate-900">{unplayedCount}</p><p className="text-[11px] text-slate-500">Remaining qualification schedule</p></div>
       <div className="rounded-lg bg-slate-50 p-3"><p className="text-[11px] font-semibold text-slate-500">% EPA contribution to matches</p><p className="mt-1 text-xl font-black tabular-nums text-slate-900">{epaContributionPercent===null?"—":epaContributionPercent.toFixed(1)+"%"}</p><p className="text-[11px] text-slate-500">Average across {epaContributionSamples} loaded qual + playoff alliance appearances</p></div>
     </div>
-    <div className="mt-4 border-t border-slate-100 pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-slate-800">Standout matches at this event</h4><p className="text-xs text-slate-500">Largest win and strongest prediction upsets in this event's completed matches</p></div>
+    <div className="mt-4 border-t border-slate-100 pt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold text-slate-800">Standout matches at this event</h4><p className="text-xs text-slate-500">Largest win and strongest prediction upsets in this event&apos;s completed matches</p></div>
       {highlights.length?<div className="mt-3 grid gap-3 lg:grid-cols-2">{highlights}</div>:<p className="mt-2 text-sm text-slate-500">No completed match with a standout margin or strong prediction upset is available at this event yet.</p>}
     </div>
     <div className="mt-4 border-t border-slate-100 pt-4">
@@ -790,7 +788,7 @@ function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContri
                 {total!==null&&total>0&&teams.every((item)=>item.share!==null)?<>
                   <div className="mb-2 flex flex-nowrap items-center justify-between gap-x-1 text-sm leading-5 tabular-nums">
                     {teams.map((item,index)=><div key={item.teamNumber} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                      <Link href={`/team/${item.teamNumber}`} className={`inline-flex items-center gap-1 text-sm font-bold hover:underline ${allianceTone} ${item.teamNumber === teamNumber ? "underline decoration-2 underline-offset-2" : ""}`}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{backgroundColor:segmentColors[index]}}/><span>{item.teamNumber}</span></Link>
+                      <Link href={`/teams/${item.teamNumber}`} className={`inline-flex items-center gap-1 text-sm font-bold hover:underline ${allianceTone} ${item.teamNumber === teamNumber ? "underline decoration-2 underline-offset-2" : ""}`}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{backgroundColor:segmentColors[index]}}/><span>{item.teamNumber}</span></Link>
                     </div>)}
                   </div>
                   <div className="flex h-3 overflow-hidden rounded-full bg-slate-100" aria-label={`${color} alliance total EPA ${fmt(total)}`}>
@@ -798,7 +796,7 @@ function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContri
                   </div>
                   <p className="mt-1.5 text-[10px] font-semibold tabular-nums text-slate-500">Alliance EPA {fmt(total)}</p>
                                 </>:<>
-                  <div className={`flex flex-wrap gap-x-2 gap-y-1 font-bold tabular-nums ${allianceTone}`}>{teams.map((item)=><Link key={item.teamNumber} href={`/team/${item.teamNumber}`} className={`hover:underline ${item.teamNumber === teamNumber ? "underline decoration-2 underline-offset-2" : ""}`}>{item.teamNumber}</Link>)}</div>
+                  <div className={`flex flex-wrap gap-x-2 gap-y-1 font-bold tabular-nums ${allianceTone}`}>{teams.map((item)=><Link key={item.teamNumber} href={`/teams/${item.teamNumber}`} className={`hover:underline ${item.teamNumber === teamNumber ? "underline decoration-2 underline-offset-2" : ""}`}>{item.teamNumber}</Link>)}</div>
                   <p className="mt-2 text-[10px] text-slate-400">Pre-match team EPA unavailable for this alliance.</p>
                 </>}
               </td>;
@@ -808,7 +806,7 @@ function TeamCurrentEventOutlook({analysis,records,teamNumber,eventKey,epaContri
           </tr>;
         })}</tbody>
       </table></div>:<p className="mt-2 text-sm text-slate-500">No qualification matches for this team are available in the event schedule.</p>}
-      <p className="mt-2 text-[10px] leading-5 text-slate-500">Scores are shown from this team's alliance perspective. Played matches show actual scores and, when available, the pre-match Statbotics projection in parentheses. Unplayed matches stay in the same schedule and show a projection when one is published. Win probability is the model's pre-match estimate for this team's alliance, not an observed performance metric.</p>
+      <p className="mt-2 text-[10px] leading-5 text-slate-500">Scores are shown from this team&apos;s alliance perspective. Played matches show actual scores and, when available, the pre-match Statbotics projection in parentheses. Unplayed matches stay in the same schedule and show a projection when one is published. Win probability is the model&apos;s pre-match estimate for this team&apos;s alliance, not an observed performance metric.</p>
     </div>
 
   </section>;
@@ -927,7 +925,7 @@ function TeamSnapshot({teams,selectedTeam,onSelect,team,insight,data}:{teams:Tea
 
 type TeamAnalysisTab = "qualification" | "playoffs" | "season" | "review";
 
-function toLegacyTeamMatchAnalysis(analysis: CanonicalTeamAnalysisResponse): TeamMatchAnalysis {
+function toTeamAnalysisViewModel(analysis: CanonicalTeamAnalysisResponse): TeamAnalysisViewModel {
   const events = analysis.events;
   const matches: TeamMatchRow[] = events.flatMap(({ event, analytics }) =>
     (analytics?.match_evidence ?? []).map((match) => ({
@@ -1042,7 +1040,7 @@ function CanonicalTeamAnalysisPanel({ analysis, name, eventKey, records, team, d
   ];
   const current = analysis.events.find((item) => item.event.key === eventKey) ?? null;
   const currentAnalytics = current?.analytics ?? null;
-  const legacyAnalysis = useMemo(() => toLegacyTeamMatchAnalysis(analysis), [analysis]);
+  const legacyAnalysis = useMemo(() => toTeamAnalysisViewModel(analysis), [analysis]);
   const allReviewMatches = analysis.events.flatMap(({ event, analytics }) =>
     (analytics?.match_evidence ?? []).map((match) => ({ ...match, event })),
   );
@@ -1176,7 +1174,7 @@ function CanonicalTeamAnalysisPanel({ analysis, name, eventKey, records, team, d
   </>;
 }
 
-function TeamAnalysisTabs({analysis,records,eventKey,name,team,data}:{analysis:TeamMatchAnalysis;records:EventAnalyticsResponse["matches"];eventKey:string;name:string;team:TeamAnalyticsRow|undefined;data:EventAnalyticsResponse}) {
+function TeamAnalysisTabs({analysis,records,eventKey,name,team,data}:{analysis:TeamAnalysisViewModel;records:EventAnalyticsResponse["matches"];eventKey:string;name:string;team:TeamAnalyticsRow|undefined;data:EventAnalyticsResponse}) {
   const [activeTab,setActiveTab]=useState<TeamAnalysisTab>("qualification");
   const tabs:{id:TeamAnalysisTab;label:string}[]=[
     {id:"qualification",label:"Qualification Analysis"},
@@ -1187,7 +1185,7 @@ function TeamAnalysisTabs({analysis,records,eventKey,name,team,data}:{analysis:T
   return <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-700 dark:bg-slate-950">
     <div className="border-b border-slate-200 px-4 pt-4 dark:border-slate-700 sm:px-5">
       <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Team analysis</h3>
-      <p className="mt-1 text-xs text-slate-500">Explore this team's event performance, season development, and matches worth a closer look.</p>
+      <p className="mt-1 text-xs text-slate-500">Explore this team&apos;s event performance, season development, and matches worth a closer look.</p>
       <div role="tablist" aria-label="Team analysis sections" className="no-scrollbar mt-3 -mb-px flex gap-1 overflow-x-auto">
         {tabs.map((tab)=><button key={tab.id} type="button" role="tab" id={`team-analysis-tab-${tab.id}`} aria-controls={`team-analysis-panel-${tab.id}`} aria-selected={activeTab===tab.id} onClick={()=>setActiveTab(tab.id)} className={"shrink-0 border-b-2 px-3 py-3 text-sm font-semibold transition-colors "+(activeTab===tab.id?"border-[var(--fv-brand)] text-[var(--fv-brand-strong)] dark:text-[var(--fv-brand)]":"border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200")}>{tab.label}</button>)}
       </div>
@@ -1213,7 +1211,7 @@ function TeamAnalysisTabs({analysis,records,eventKey,name,team,data}:{analysis:T
   </section>;
 }
 
-function EliminationShiftPanel({analysis}:{analysis:TeamMatchAnalysis}) {
+function EliminationShiftPanel({analysis}:{analysis:TeamAnalysisViewModel}) {
   const result = analysis.eliminationShift;
   const recurring = result.interpretation === "recurring-negative-shift";
   const label = result.interpretation === "no-elimination-matches" ? "No elimination matches played"
@@ -1228,7 +1226,7 @@ function EliminationShiftPanel({analysis}:{analysis:TeamMatchAnalysis}) {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="max-w-2xl">
         <h4 className="text-base font-bold text-slate-900">Elimination performance shift</h4>
-        <p className="mt-1 text-sm leading-6 text-slate-600">Did the team's alliance results move up or down from qualification matches to elimination matches at the same events?</p>
+        <p className="mt-1 text-sm leading-6 text-slate-600">Did the team&apos;s alliance results move up or down from qualification matches to elimination matches at the same events?</p>
       </div>
       <span className={"rounded-full px-3 py-1.5 text-xs font-bold " + (recurring ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-700")}>{label}</span>
     </div>
@@ -1296,11 +1294,11 @@ function EliminationShiftPanel({analysis}:{analysis:TeamMatchAnalysis}) {
 
     <div className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
       <p><span className="font-semibold text-slate-800">How to read this:</span> residual = actual alliance score − predicted alliance score. A negative shift means the alliance scored closer to (or further below) its prediction in eliminations than in qualifications. It does not mean the team necessarily scored fewer points.</p>
-      <p className="mt-1">The recurrence test uses the direction of every non-tied eligible event shift, regardless of qualification baseline or shift magnitude. The p-value tests whether declines recur more often than increases; it does not measure the size or certainty of any one event shift. Shift uncertainty is shown separately. p-values are not proof of cause. Partner and opponent strength are not adjusted for, and alliance results cannot isolate one robot's contribution. Treat this as exploratory evidence, not a team label.</p>
+      <p className="mt-1">The recurrence test uses the direction of every non-tied eligible event shift, regardless of qualification baseline or shift magnitude. The p-value tests whether declines recur more often than increases; it does not measure the size or certainty of any one event shift. Shift uncertainty is shown separately. p-values are not proof of cause. Partner and opponent strength are not adjusted for, and alliance results cannot isolate one robot&apos;s contribution. Treat this as exploratory evidence, not a team label.</p>
     </div>
   </section>;
 }
-function ResidualPatternPanel({analysis}:{analysis:TeamMatchAnalysis}) {
+function ResidualPatternPanel({analysis}:{analysis:TeamAnalysisViewModel}) {
   const result = analysis.residualPattern;
   const total = result.negativeEventCount + result.positiveEventCount;
   const direction = result.positiveEventCount > result.negativeEventCount ? "above" : result.negativeEventCount > result.positiveEventCount ? "below" : "mixed";
@@ -1313,7 +1311,7 @@ function ResidualPatternPanel({analysis}:{analysis:TeamMatchAnalysis}) {
   return <section className="mt-3 rounded-lg border border-slate-200 p-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h4 className="text-sm font-bold text-slate-900">Score vs expected alliance performance</h4>
-        <p className="mt-1 max-w-3xl text-xs text-slate-600">Did the team's alliances score more or fewer points than expected compared with the opposing alliances they actually faced?</p>
+        <p className="mt-1 max-w-3xl text-xs text-slate-600">Did the team&apos;s alliances score more or fewer points than expected compared with the opposing alliances they actually faced?</p>
       </div>
       <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{status}</span>
     </div>
@@ -1332,7 +1330,7 @@ function ResidualPatternPanel({analysis}:{analysis:TeamMatchAnalysis}) {
           </div>;
         })}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500">Positive means the team's alliance residual was higher than its opponents' average residual; negative means it was lower. Every scored same-match opponent is included—no EPA similarity filter is applied. This is descriptive, not a causal comparison. This is an alliance-level comparison, not an individual-robot rating. Small event counts describe direction, not statistical certainty.</p>
+      <p className="mt-2 text-[11px] text-slate-500">Positive means the team&apos;s alliance residual was higher than its opponents&apos; average residual; negative means it was lower. Every scored same-match opponent is included—no EPA similarity filter is applied. This is descriptive, not a causal comparison. This is an alliance-level comparison, not an individual-robot rating. Small event counts describe direction, not statistical certainty.</p>
     </> : <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
       <p className="font-semibold">Not enough usable match data yet.</p>
       <p className="mt-1">No arbitrary sample minimum is applied. Every event with at least one scored team match and a usable opposing-alliance residual is included; sample counts are shown so small samples remain obvious.</p>
@@ -1340,7 +1338,7 @@ function ResidualPatternPanel({analysis}:{analysis:TeamMatchAnalysis}) {
     </div>}
   </section>;
 }
-function SharedMatchEpaComparison({first,second,nameA,nameB}:{first:TeamMatchAnalysis;second:TeamMatchAnalysis;nameA:string;nameB:string}) {
+function SharedMatchEpaComparison({first,second,nameA,nameB}:{first:TeamAnalysisViewModel;second:TeamAnalysisViewModel;nameA:string;nameB:string}) {
   const byKey=new Map(second.matches.map((m)=>[m.matchKey,m]));
   const shared=first.matches.flatMap((a)=>{const b=byKey.get(a.matchKey);return b&&a.preEPA!==null&&b.preEPA!==null?[{a,b}]:[];});
   if(!shared.length) return <section className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold text-slate-900">Same-match EPA comparison</h3><p className="mt-1 text-sm text-slate-500">These teams have no common matches with complete pre-match EPA data.</p></section>;
@@ -1363,7 +1361,7 @@ function SharedMatchEpaComparison({first,second,nameA,nameB}:{first:TeamMatchAna
   </section>;
 }
 
-function TeamMatchEpaLedger({analysis,name}:{analysis:TeamMatchAnalysis;name:string}) {
+function TeamMatchEpaLedger({analysis,name}:{analysis:TeamAnalysisViewModel;name:string}) {
   const [phaseFilter,setPhaseFilter]=useState<"all"|"qualification"|"playoffs">("all");
   const [selectedComponents,setSelectedComponents]=useState<Array<"auto"|"teleop"|"endgame">>(["auto","teleop","endgame"]);
   const allMatches=[...analysis.matches].sort((a,b)=>a.event.startDate.localeCompare(b.event.startDate)||a.event.key.localeCompare(b.event.key)||a.matchKey.localeCompare(b.matchKey,undefined,{numeric:true}));
@@ -1397,7 +1395,7 @@ function TeamMatchEpaLedger({analysis,name}:{analysis:TeamMatchAnalysis;name:str
       <div><p className="mb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">EPA components</p><div className="flex flex-wrap gap-1">{([{id:"auto",label:"Auto"},{id:"teleop",label:"Teleop"},{id:"endgame",label:"Endgame"}] as const).map((option)=><button key={option.id} type="button" aria-pressed={selectedComponents.includes(option.id)} onClick={()=>setSelectedComponents((current)=>current.includes(option.id)?current.filter((item)=>item!==option.id):[...current,option.id])} className={`rounded-md border px-2.5 py-1.5 text-xs font-semibold ${selectedComponents.includes(option.id)?"border-teal-300 bg-teal-50 text-teal-800":"border-slate-200 bg-white text-slate-600 hover:bg-slate-100"}`}>{option.label}</button>)}</div></div>
     </div>
     <div className="mt-4 rounded-lg border border-slate-100 p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold text-slate-800">EPA progression</h4><p className="text-[11px] text-slate-500">Every point is labeled by match; vertical dividers mark event changes. Pre-match is dashed gray; post-match markers use the team's alliance color for that match.</p></div><div className="flex gap-3 text-[11px]"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-slate-400"/>Pre-match</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-slate-700"/>Post-match</span></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold text-slate-800">EPA progression</h4><p className="text-[11px] text-slate-500">Every point is labeled by match; vertical dividers mark event changes. Pre-match is dashed gray; post-match markers use the team&apos;s alliance color for that match.</p></div><div className="flex gap-3 text-[11px]"><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-slate-400"/>Pre-match</span><span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-slate-700"/>Post-match</span></div></div>
       <div className="mt-2 overflow-x-auto"><svg viewBox={`0 0 900 ${matches.length>18?310:270}`} role="img" aria-label={`${name} EPA progression across ${matches.length} matches`} className="w-full min-w-[900px] overflow-visible">
         {[0,1,2,3].map((n)=><g key={n}><line x1="48" x2="866" y1={40+n*56} y2={40+n*56} stroke="var(--insights-gridline)" strokeDasharray="3 4"/><text x="40" y={44+n*56} textAnchor="end" fontSize="10" fill="var(--insights-muted)">{(epaMax-(epaRange*n/3)).toFixed(0)}</text></g>)}
         {eventBoundaries.map((boundary,index)=><g key={index}><line x1={boundary} x2={boundary} y1="24" y2="246" stroke="var(--insights-muted)" strokeWidth="1.5" strokeDasharray="4 3"/><text x={boundary+5} y="17" fontSize="10" fill="var(--insights-muted)">{eventGroups[index+1].label}</text></g>)}
@@ -1412,7 +1410,7 @@ function TeamMatchEpaLedger({analysis,name}:{analysis:TeamMatchAnalysis;name:str
           <text transform={`translate(${x(i)-2},258) rotate(-48)`} textAnchor="end" fontSize={matches.length>35?"7":"9"} fill="var(--insights-muted)">{m.matchLabel}</text>
         </g>)}
       </svg></div>
-      <p className="text-[10px] text-slate-500">Post-match marker colors indicate the selected team's alliance in that match (red or blue). Each point is a model rating snapshot, not a direct measurement of robot contribution. Hover points for exact values.</p>
+      <p className="text-[10px] text-slate-500">Post-match marker colors indicate the selected team&apos;s alliance in that match (red or blue). Each point is a model rating snapshot, not a direct measurement of robot contribution. Hover points for exact values.</p>
     </div>
     <div className="mt-3 rounded-lg border border-slate-100 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><h4 className="text-sm font-semibold text-slate-800">Alliance score prediction residual</h4><p className="text-[11px] text-slate-500">Actual score minus predicted score; positive means the alliance scored above prediction</p></div><span className="text-xs text-slate-500">n={residuals.length}</span></div>
@@ -1425,7 +1423,7 @@ function TeamMatchEpaLedger({analysis,name}:{analysis:TeamMatchAnalysis;name:str
     <div className="mt-3 rounded-lg border border-slate-100 p-3">
       <h4 className="text-sm font-semibold text-slate-800">Alliance component estimates vs actual</h4>
       <p className="mt-1 text-[10px] text-slate-500">Select any combination of Auto, Teleop, and Endgame above. Phase selection filters all match-based charts and records.</p>
-      <p className="text-[11px] text-slate-500">Auto and teleop compare pre-match alliance EPA estimates with TBA's recorded alliance scores. Endgame is shown separately as a change in the selected team's Statbotics EPA estimate.</p>
+      <p className="text-[11px] text-slate-500">Auto and teleop compare pre-match alliance EPA estimates with TBA&apos;s recorded alliance scores. Endgame is shown separately as a change in the selected team&apos;s Statbotics EPA estimate.</p>
       {componentSeries.length===0&&!selectedComponents.includes("endgame")?<p className="mt-3 text-xs text-slate-500">Select at least one EPA component to display its match comparison.</p>:null}
       <div className="mt-3 space-y-5">{componentSeries.map((series)=><div key={series.key} className="min-w-0">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-800">{series.label}</span><span className="text-[10px] text-slate-400">n={series.points.length}</span></div>
@@ -1446,117 +1444,6 @@ function TeamMatchEpaLedger({analysis,name}:{analysis:TeamMatchAnalysis;name:str
     <details className="mt-3 rounded-lg border border-slate-200"><summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-slate-600">Inspect match records ({matches.length})</summary><div className="max-h-96 overflow-auto"><table className="w-full min-w-[760px] text-xs"><thead className="sticky top-0 bg-white text-left text-slate-400"><tr><th className="p-2">Match</th><th>Partners / opponents</th><th>Pre → post EPA</th><th>Predicted / actual</th><th>Residual</th><th>Win chance</th></tr></thead><tbody>{matches.map((m)=><tr key={m.matchKey} className="border-t border-slate-100"><td className="p-2"><a className="font-semibold text-slate-800 hover:underline" href={`https://www.thebluealliance.com/match/${m.matchKey}`} target="_blank" rel="noreferrer">{m.matchLabel}</a><span className="block text-[10px] text-slate-400">{m.event.name}</span></td><td><div className="flex flex-wrap gap-x-1"><span className={m.alliance==="red"?"font-semibold text-rose-700":"font-semibold text-blue-700"}>{highlightedTeamNumbers(analysis.team,m.partners,", ")}</span><span className="text-slate-400">/</span><span className={m.alliance==="red"?"font-semibold text-blue-700":"font-semibold text-rose-700"}>{m.opponents.join(", ")||"—"}</span></div></td><td className="tabular-nums">{fmt(m.preEPA,2)} → {fmt(m.postEPA,2)}</td><td className="tabular-nums">{fmt(m.predicted)} / {fmt(m.actual)}</td><td className="tabular-nums">{fmt(m.residual)}</td><td className="tabular-nums">{m.teamWinProbability===null?"—":`${(m.teamWinProbability*100).toFixed(0)}%`}</td></tr>)}</tbody></table></div></details>
   </section>;
 }
-function TeamHistoryComparison({first,second}:{first:TeamSeasonHistory;second:TeamSeasonHistory}) {
-  return <div className="mt-4 space-y-5">
-    <div className="grid gap-4 xl:grid-cols-2">
-      <TeamSeasonProfile history={first} accent="brand" />
-      <TeamSeasonProfile history={second} accent="teal" />
-    </div>
-    <SharedEventComparison first={first} second={second} />
-    <details className="rounded-xl border border-slate-200">
-      <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700">Compare detailed EPA component estimates</summary>
-      <div className="px-4 pb-4"><p className="mt-1 text-xs text-slate-500">Statbotics modeled contribution estimates. Negative values are below-baseline model estimates, not literal negative points scored. These component estimates describe the model, not independently observed robot scoring.</p><EpaBreakdownComparison first={first} second={second} /></div>
-    </details>
-  </div>;
-}
-function SharedEventComparison({first,second}:{first:TeamSeasonHistory;second:TeamSeasonHistory}) {
-  const secondByKey=new Map(second.events.map((item)=>[item.event.key,item]));
-  const shared=first.events.flatMap((a)=>{
-    const b=secondByKey.get(a.event.key);
-    const av=a.statbotics?.epa?.total_points, bv=b?.statbotics?.epa?.total_points;
-    return b && typeof av==="number" && typeof bv==="number" ? [{a,b,av,bv,gap:av-bv}] : [];
-  });
-  if(!shared.length) return <section className="rounded-xl border border-slate-200 p-4"><h4 className="font-semibold text-slate-900">Events in common</h4><p className="mt-2 text-sm text-slate-500">No shared events have usable EPA snapshots for both teams.</p></section>;
-  const averageGap=shared.reduce((sum,item)=>sum+item.gap,0)/shared.length;
-  const winsA=shared.filter((item)=>item.gap>0).length;
-  const winsB=shared.filter((item)=>item.gap<0).length;
-  const max=Math.max(1,...shared.flatMap((item)=>[Math.abs(item.av),Math.abs(item.bv)]));
-  const nameA=first.team.nickname || first.team.name || "Team A";
-  const nameB=second.team.nickname || second.team.name || "Team B";
-  return <section className="rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h4 className="font-semibold text-slate-900">How did they compare at the same events?</h4><p className="mt-1 text-xs text-slate-500">{shared.length} shared events with EPA data. These are event rating snapshots, not head-to-head match results.</p></div>
-      <div className="rounded-lg bg-slate-50 px-3 py-2 text-right"><p className="text-[10px] font-semibold uppercase text-slate-500">Average EPA gap</p><p className="text-xl font-black tabular-nums">{averageGap>0?"+":""}{fmt(averageGap)}</p><p className="text-[10px] text-slate-500">{nameA} minus {nameB}</p></div>
-    </div>
-    <p className="mt-3 text-sm text-slate-700">{averageGap===0?"Their average EPA was equal across these shared events.":averageGap>0?`${nameA} had the higher event EPA at ${winsA} of ${shared.length} shared events; ${nameB} was higher at ${winsB}.`:`${nameB} had the higher event EPA at ${winsB} of ${shared.length} shared events; ${nameA} was higher at ${winsA}.`} This compares the model's estimates, not the teams' direct match outcomes.</p>
-    <div className="mt-4 space-y-3">{shared.map(({a,av,bv})=>{
-      const label=a.event.name;
-      return <div key={a.event.key} className="grid grid-cols-[minmax(78px,110px)_1fr_1fr] items-center gap-3 text-xs">
-        <span className="truncate font-medium text-slate-600" title={label}>{label}</span>
-        {[{value:av,color:"bg-[var(--fv-chart-team-a)]"},{value:bv,color:"bg-[var(--fv-chart-team-b)]"}].map((item,index)=><div key={index} className="min-w-0"><div className="mb-1 flex justify-between gap-1"><span className="text-[10px] text-slate-400">{index===0?nameA:nameB}</span><strong className="tabular-nums">{fmt(item.value)}</strong></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={"h-full rounded-full "+item.color} style={{width:`${Math.max(1,Math.abs(item.value)/max*100)}%`}} /></div></div>)}
-      </div>;
-    })}</div>
-  </section>;
-}
-function TeamSeasonProfile({history,accent}:{history:TeamSeasonHistory;accent:"brand"|"teal"}) {
-  const events=history.events.filter((item)=>typeof item.statbotics?.epa?.total_points==="number").sort((a,b)=>a.event.start_date.localeCompare(b.event.start_date));
-  const first=events[0], last=events[events.length-1];
-  const firstValue=first?.statbotics?.epa?.total_points ?? null;
-  const lastValue=last?.statbotics?.epa?.total_points ?? null;
-  const delta=firstValue!==null&&lastValue!==null?lastValue-firstValue:null;
-  const record=history.season?.record?.total;
-  const qual=history.season?.record?.qual;
-  const name=history.team.nickname || history.team.name || "Team";
-  const color=accent==="brand"?"bg-[var(--fv-chart-team-a)]":"bg-[var(--fv-chart-team-b)]";
-  const changeText=delta===null?"Not enough event snapshots":delta===0?"EPA was unchanged across the available event snapshots":`EPA ${delta>0?"increased":"decreased"} by ${fmt(Math.abs(delta))} points from the first to last available event snapshot.`;
-  const largest=events.reduce<{label:string;value:number}|null>((best,item)=>{
-    const value=item.statbotics?.epa?.total_points;
-    return typeof value==="number"&&(!best||value>best.value)?{label:item.event.name,value}:best;
-  },null);
-  const smallest=events.reduce<{label:string;value:number}|null>((best,item)=>{
-    const value=item.statbotics?.epa?.total_points;
-    return typeof value==="number"&&(!best||value<best.value)?{label:item.event.name,value}:best;
-  },null);
-  return <section className="min-w-0 rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-500">Team {history.season?.team ?? history.events[0]?.statbotics?.team ?? ""}</p><h4 className="text-lg font-bold text-slate-950">{name}</h4></div><span className="text-xs font-semibold text-slate-500">{events.length} event snapshots</span></div>
-    <div className="mt-4 grid grid-cols-2 gap-2">
-      <div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Current season EPA</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950">{fmt(history.season?.epa?.total_points)}</p></div>
-      <div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Overall record</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950">{record?`${record.wins??0}-${record.losses??0}-${record.ties??0}`:"—"}</p></div>
-    </div>
-    <div className="mt-4 rounded-lg border-l-4 border-[var(--fv-brand)] bg-[var(--fv-brand-soft)]/70 p-3"><p className="text-sm font-semibold text-slate-900">{changeText}</p><p className="mt-1 text-xs text-slate-600">This is a change in Statbotics' rating estimate, not a direct measurement of robot performance.</p></div>
-    <div className="mt-4">
-      <div className="mb-2 flex items-center justify-between"><h5 className="text-xs font-bold uppercase tracking-wide text-slate-500">Rating progression</h5><span className="text-[11px] text-slate-400">Earlier → later events</span></div>
-      <EventEpaBars events={events} color={color} />
-    </div>
-    <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-      <div className="rounded-lg bg-slate-50 p-3"><p className="text-slate-500">Highest event EPA</p><p className="mt-1 font-bold text-slate-900">{largest?fmt(largest.value):"—"}</p><p className="text-slate-500">{largest?.label??"No data"}</p></div>
-      <div className="rounded-lg bg-slate-50 p-3"><p className="text-slate-500">Lowest event EPA</p><p className="mt-1 font-bold text-slate-900">{smallest?fmt(smallest.value):"—"}</p><p className="text-slate-500">{smallest?.label??"No data"}</p></div>
-    </div>
-    <p className="mt-3 text-xs text-slate-500">{qual?`Qualification record: ${qual.wins??0} wins, ${qual.losses??0} losses · ${fmt(qual.rps_per_match,2)} ranking points per match`:"Qualification record unavailable"}.</p>
-    <details className="mt-4 rounded-lg border border-slate-200">
-      <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-slate-700">Detailed event history and EPA components</summary>
-      <div className="overflow-x-auto px-3 pb-3"><table className="w-full min-w-[540px] text-xs"><thead><tr className="border-b text-left text-slate-400"><th className="py-2">Event</th><th>EPA</th><th>Change</th><th>Qual W-L</th><th>RP / match</th><th>Rank</th></tr></thead><tbody>{history.events.map((item,index)=>{
-        const epa=item.statbotics?.epa?.total_points;
-        const previous=index>0?history.events[index-1].statbotics?.epa?.total_points:undefined;
-        const change=typeof epa==="number"&&typeof previous==="number"?epa-previous:null;
-        const eventQual=item.statbotics?.record?.qual;
-        return <tr key={item.event.key} className="border-b border-slate-100"><th className="py-2 text-left font-medium">{item.event.name}</th><td className="tabular-nums">{fmt(epa)}</td><td className="tabular-nums">{change===null?"—":(change>0?"+":"")+fmt(change)}</td><td>{eventQual?`${eventQual.wins??0}-${eventQual.losses??0}`:"—"}</td><td>{fmt(eventQual?.rps_per_match,2)}</td><td>{eventQual?.rank!=null?`${eventQual.rank}${eventQual.num_teams?` / ${eventQual.num_teams}`:""}`:"—"}</td></tr>;
-      })}</tbody></table>
-      {events.length>0&&<div className="mt-3 grid gap-2 sm:grid-cols-2">{events.map((item)=><div key={item.event.key} className="rounded-lg bg-slate-50 p-2"><p className="text-xs font-semibold text-slate-700">{item.event.name}</p><div className="mt-1 flex flex-wrap gap-1">{Object.entries(item.statbotics?.epa?.breakdown??{}).filter(([key,value])=>typeof value==="number"&&!/^comp_\d+_epa$/.test(key)).map(([key,value])=><span key={key} className="rounded bg-white px-2 py-1 text-[10px] text-slate-600">{key.replaceAll("_"," ")} <strong>{fmt(value)}</strong></span>)}</div></div>)}</div>}
-      </div>
-    </details>
-  </section>;
-}
-function HistoryMetric({label,value}:{label:string;value:string}) {
-  return <div className="rounded-lg border border-slate-200 bg-white p-2.5"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-1 text-lg font-black tabular-nums text-slate-900">{value}</p></div>;
-}
-function EventEpaBars({events,color}:{events:TeamSeasonHistory["events"];color:string}) {
-  const points=events.flatMap((item)=>typeof item.statbotics?.epa?.total_points==="number"?[{label:item.event.name,date:item.event.start_date,value:item.statbotics.epa.total_points}]:[]).sort((a,b)=>a.date.localeCompare(b.date));
-  if(!points.length) return <p className="text-xs text-slate-400">No event EPA snapshots available.</p>;
-  const max=Math.max(1,...points.map((point)=>Math.abs(point.value)));
-  return <div className="space-y-2">{points.map((point,index)=><div key={index} className="grid grid-cols-[minmax(70px,110px)_1fr_42px] items-center gap-2 text-xs"><span className="truncate text-slate-500" title={point.label}>{point.label}</span><div className="h-3 overflow-hidden rounded-full bg-white"><div className={"h-full rounded-full " + (point.value < 0 ? "bg-rose-500" : color)} style={{width:`${Math.max(2,Math.abs(point.value)/max*100)}%`}} /></div><span className="text-right font-semibold tabular-nums text-slate-700">{fmt(point.value)}</span></div>)}</div>;
-}
-function EpaBreakdownComparison({first,second}:{first:TeamSeasonHistory;second:TeamSeasonHistory}) {
-  const a=first.season?.epa?.breakdown ?? {};
-  const b=second.season?.epa?.breakdown ?? {};
-  const keys=[...new Set([...Object.keys(a),...Object.keys(b)])].filter((key)=>typeof a[key]==="number"||typeof b[key]==="number").sort();
-  if(!keys.length) return <p className="mt-3 text-sm text-slate-500">Component breakdowns are not available for both selected teams.</p>;
-  const max=Math.max(1,...keys.flatMap((key)=>[Math.abs(a[key] ?? 0),Math.abs(b[key] ?? 0)]));
-  return <div className="mt-3 space-y-3">{keys.map((key)=><div key={key} className="grid grid-cols-[110px_1fr_1fr] items-center gap-3 text-xs">
-    <span className="break-words font-medium text-slate-600">{key.replaceAll("_"," ")}</span>
-    {[{value:a[key],color:"bg-[var(--fv-chart-team-a)]"},{value:b[key],color:"bg-[var(--fv-chart-team-b)]"}].map((item,index)=><div key={index} className="min-w-0"><div className="mb-1 flex justify-between gap-1"><span className="text-[10px] text-slate-400">{index===0?first.team.nickname || first.team.name || "Team A":second.team.nickname || second.team.name || "Team B"}</span><span className="font-semibold tabular-nums">{fmt(item.value)}</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className={"h-full rounded-full "+item.color} style={{width:`${Math.abs(item.value ?? 0)/max*100}%`}} /></div></div>)}
-  </div>)}</div>;
-}
 function Metric({label,value,detail}:{label:string;value:string|number;detail:string}) {
   return <div className="rounded-xl border border-slate-200 bg-white p-4"><p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{label}</p><p className="mt-1 text-2xl font-black tabular-nums text-slate-950">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></div>;
 }
@@ -1570,7 +1457,7 @@ function TeamCard({team}:{team:TeamAnalyticsRow}) {
   return <div className="rounded-xl bg-slate-50 p-4"><div className="text-xs text-slate-500">Team {team.teamNumber}</div><div className="mt-1 text-xl font-bold text-slate-900">{team.name}</div><div className="mt-3 grid grid-cols-2 gap-3"><div><div className="text-xs text-slate-500">Statbotics EPA</div><div className="text-2xl font-black tabular-nums">{fmt(team.epa)}</div></div><div><div className="text-xs text-slate-500">TBA OPR</div><div className="text-2xl font-black tabular-nums">{fmt(team.opr)}</div></div></div><div className="mt-2 text-xs text-slate-500">{team.matchesSeen} matches represented · EPA event percentile {percentileLabel(team.epaPercentile)}</div></div>;
 }
 function TeamTable({teams}:{teams:TeamAnalyticsRow[]}) {
-  return <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead><tr className="border-b text-left text-[11px] uppercase text-slate-400"><th className="py-2">Team</th><th>EPA</th><th>OPR</th><th>DPR</th><th>CCWM</th><th>EPA %ile</th></tr></thead><tbody>{teams.map((team)=><tr key={team.teamKey} className="border-b border-slate-100"><th className="py-2 text-left"><Link className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]" href={`/team/${team.teamNumber}`}>{team.teamNumber} · {team.name}</Link></th><td>{fmt(team.epa)}</td><td>{fmt(team.opr)}</td><td>{fmt(team.dpr)}</td><td>{fmt(team.ccwm)}</td><td>{percentileLabel(team.epaPercentile)}</td></tr>)}</tbody></table></div>;
+  return <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead><tr className="border-b text-left text-[11px] uppercase text-slate-400"><th className="py-2">Team</th><th>EPA</th><th>OPR</th><th>DPR</th><th>CCWM</th><th>EPA %ile</th></tr></thead><tbody>{teams.map((team)=><tr key={team.teamKey} className="border-b border-slate-100"><th className="py-2 text-left"><Link className="font-semibold text-slate-800 hover:text-[var(--fv-brand-strong)]" href={`/teams/${team.teamNumber}`}>{team.teamNumber} · {team.name}</Link></th><td>{fmt(team.epa)}</td><td>{fmt(team.opr)}</td><td>{fmt(team.dpr)}</td><td>{fmt(team.ccwm)}</td><td>{percentileLabel(team.epaPercentile)}</td></tr>)}</tbody></table></div>;
 }
 function EventOverview({ data }: { data: EventAnalyticsResponse }) {
   type SortKey = "qualRank" | "epaRank" | "teamNumber" | "qualRecord" | "epa" | "epaShare" | "auto" | "teleop" | "endgame" | "performance";
@@ -1663,7 +1550,7 @@ function EventOverview({ data }: { data: EventAnalyticsResponse }) {
       </div>
       <div className="mt-5 grid gap-4 xl:grid-cols-2">
         <Panel title="EPA Change from Last Event" description="Every team is compared with its own most recent prior official event, regardless of whether that event was attended by other teams here."><div className="grid gap-4 sm:grid-cols-2"><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-emerald-700">Largest EPA Change</p>{movement(improved,"No usable prior-event comparisons yet.")}</div><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-rose-700">Smallest EPA Change</p>{movement(declined,"No usable prior-event comparisons yet.")}</div></div><p className="mt-3 text-[11px] leading-5 text-slate-500">{comparisons.length} of {data.teams.length} event teams have usable current and most-recent-prior-event EPA records. Others remain included in event standings and analysis. EPA is a predictive model estimate, not measured scoring improvement.</p></Panel>
-        <Panel title="Outside the margin of error" description="Teams whose average alliance score residual is distinguishable from zero after accounting for sample size."><div className="grid gap-4 sm:grid-cols-2"><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-emerald-700">Above prediction</p>{residualList(over,"No teams currently clear the positive uncertainty band.")}</div><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-rose-700">Below prediction</p>{residualList(under,"No teams currently clear the negative uncertainty band.")}</div></div><p className="mt-3 text-[11px] leading-5 text-slate-500">Residual = actual alliance score − Statbotics predicted alliance score. Each observation belongs to the team's own alliance and includes its two alliance partners; it does not include the opposing alliance. The uncertainty margin uses a two-sided 95% t interval (minimum three scored samples). Alliance-level results cannot isolate one robot's contribution.</p></Panel>
+        <Panel title="Outside the margin of error" description="Teams whose average alliance score residual is distinguishable from zero after accounting for sample size."><div className="grid gap-4 sm:grid-cols-2"><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-emerald-700">Above prediction</p>{residualList(over,"No teams currently clear the positive uncertainty band.")}</div><div><p className="mb-2 text-xs font-bold uppercase tracking-wide text-rose-700">Below prediction</p>{residualList(under,"No teams currently clear the negative uncertainty band.")}</div></div><p className="mt-3 text-[11px] leading-5 text-slate-500">Residual = actual alliance score − Statbotics predicted alliance score. Each observation belongs to the team&apos;s own alliance and includes its two alliance partners; it does not include the opposing alliance. The uncertainty margin uses a two-sided 95% t interval (minimum three scored samples). Alliance-level results cannot isolate one robot&apos;s contribution.</p></Panel>
       </div>
     </section>
     <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
@@ -1701,7 +1588,7 @@ function EventOverview({ data }: { data: EventAnalyticsResponse }) {
           })}</tbody>
         </table>
       </div>
-      <p className="mt-3 text-[11px] leading-5 text-slate-500">Columns size to their contents without wrapping, and values are centered for consistency. EPA share and component columns are shown on extra-large screens to keep the table within narrower viewports. Click a column heading to sort by it; Shift-click additional headings to add secondary sort priorities. Click a selected heading again to reverse its direction. Component chevrons compare with the team's most recent preceding official event. Average EPA share is based on matches with complete pre-match EPA for all three alliance teams. Performance describes alliance score residuals versus Statbotics predictions and cannot isolate an individual robot.</p>
+      <p className="mt-3 text-[11px] leading-5 text-slate-500">Columns size to their contents without wrapping, and values are centered for consistency. EPA share and component columns are shown on extra-large screens to keep the table within narrower viewports. Click a column heading to sort by it; Shift-click additional headings to add secondary sort priorities. Click a selected heading again to reverse its direction. Component chevrons compare with the team&apos;s most recent preceding official event. Average EPA share is based on matches with complete pre-match EPA for all three alliance teams. Performance describes alliance score residuals versus Statbotics predictions and cannot isolate an individual robot.</p>
     </section>
     <Panel title="Prediction diagnostics" description="How well Statbotics predictions aligned with actual alliance scores and match winners in the loaded sample."><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><QualityMetric label="Mean absolute error" value={fmt(data.predictionStats.meanAbsoluteError)} unit="pts" detail="Average size of an alliance score miss"/><QualityMetric label="Root mean square error" value={fmt(data.predictionStats.rootMeanSquareError)} unit="pts" detail="Weights larger misses more heavily"/><QualityMetric label="Within ±25 points" value={data.predictionStats.allianceCount?(data.predictionStats.within25Count/data.predictionStats.allianceCount*100).toFixed(1)+"%":"—"} detail={data.predictionStats.within25Count+" of "+data.predictionStats.allianceCount+" alliance scores"}/><QualityMetric label="Winner accuracy" value={data.predictionStats.winPredictionAccuracy===null?"—":(data.predictionStats.winPredictionAccuracy*100).toFixed(1)+"%"} detail={data.predictionStats.winPredictionCount+" decided matches"}/></div><div className="mt-4 rounded-lg bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-600">Prediction bias</p><p className="mt-1 text-xl font-black tabular-nums">{data.predictionStats.meanResidual===null?"—":(data.predictionStats.meanResidual>0?"+":"")+fmt(data.predictionStats.meanResidual)+" pts"}</p><p className="text-xs text-slate-500">Positive means predictions tended low; negative means predictions tended high. Sample residual SD: {fmt(predictionResidualSampleSd)} pts across {predictionResidualValues.length} alliance results.</p></div></Panel>
   </div>;
@@ -1718,15 +1605,11 @@ function ReviewQueue({data}:{data:EventAnalyticsResponse}) {
     {id:"high-alliance-epa",label:"High alliance EPA"},
   ];
   const [active,setActive]=useState<"all"|MatchReviewFlag>("all");
-  const records=[...data.matches].map((record)=>({record,summary:buildMatchFlagSummary(data,record)}))
-    .filter(({summary})=>summary.reviewFlags.length>0)
-    .sort((a,b)=>{
-      const at=a.record.match.time??a.record.match.actual_time??a.record.match.predicted_time;
-      const bt=b.record.match.time??b.record.match.actual_time??b.record.match.predicted_time;
-      if(at!==null&&at!==undefined&&bt!==null&&bt!==undefined&&at!==bt)return at-bt;
-      const order=["qm","ef","qf","sf","f"];
-      return order.indexOf(a.record.match.comp_level)-order.indexOf(b.record.match.comp_level)||a.record.match.set_number-b.record.match.set_number||a.record.match.match_number-b.record.match.match_number;
-    });
+  const records=sortMatchesByTime(
+    [...data.matches]
+      .map((record)=>({...record.match,record,summary:buildMatchFlagSummary(data,record)}))
+      .filter(({summary})=>summary.reviewFlags.length>0),
+  ).map(({record,summary})=>({record,summary}));
   const visible=active==="all"?records:records.filter(({summary})=>summary.reviewFlags.includes(active));
   const counts=new Map(tabs.map((tab)=>[tab.id,tab.id==="all"?records.length:records.filter(({summary})=>summary.reviewFlags.some((flag)=>flag===tab.id)).length]));
   const flagReasons=(record:EventAnalyticsResponse["matches"][number],summary:MatchFlagSummary)=>{
@@ -1824,7 +1707,7 @@ function PredictionQuality({stats,residualStats}:{stats:EventAnalyticsResponse["
       <p className={"mt-2 text-2xl font-black tabular-nums " + ((stats.meanResidual ?? 0) >= 0 ? "text-emerald-700" : "text-rose-700")}>{stats.meanResidual === null ? "—" : (stats.meanResidual > 0 ? "+" : "") + fmt(stats.meanResidual) + " pts"}</p>
       <p className="mt-1 text-xs text-slate-500">Residual standard deviation: {fmt(residualStats.standardDeviation)} pts across {residualStats.sampleSize} alliance scores.</p>
     </div>
-    <p className="mt-3 text-xs text-slate-500">Score metrics use alliances with both a Statbotics prediction and completed TBA score. Winner accuracy uses matches with a predicted red win probability and recorded winner. This describes this event's sample, not universal model accuracy.</p>
+    <p className="mt-3 text-xs text-slate-500">Score metrics use alliances with both a Statbotics prediction and completed TBA score. Winner accuracy uses matches with a predicted red win probability and recorded winner. This describes this event&apos;s sample, not universal model accuracy.</p>
   </div>;
 }
 function QualityMetric({label,value,unit,detail}:{label:string;value:string;unit?:string;detail:string}) {

@@ -26,9 +26,9 @@ export interface FieldViewTeamState {
   districts?: TBADistrict[] | null;
   events?: TBAEvent[] | null;
   media?: TBAMedia[] | null;
-  /** Statbotics season-level EPA record, acquired and cached by TeamRuntime. */
+  /** Coarse season-level Statbotics EPA observation; TeamRuntime owns it for longitudinal history. */
   statbotics?: import("@fieldview/provider-statbotics/types").StatboticsTeamYear | null;
-  /** Statbotics event-level season history, correlated by TBA event key. */
+  /** Coarse event-level Statbotics EPA observations, correlated by TBA event key; not match-level evidence. */
   statbotics_events?: import("@fieldview/provider-statbotics/types").StatboticsTeamEvent[] | null;
 }
 

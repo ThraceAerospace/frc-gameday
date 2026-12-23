@@ -48,7 +48,7 @@ function AllianceTeams({
       {teamKeys.map((teamKey) => (
         <Link
           key={teamKey}
-          href={`/team/${teamKey}`}
+          href={`/teams/${teamKey}`}
           className={`rounded-md border px-2 py-1 text-center font-mono text-xs font-bold transition ${compact ? "w-full px-1" : ""} ${allianceClasses(alliance)} ${disqualifiedTeamKeys.includes(teamKey) ? "line-through decoration-2" : ""} ${highlighted.has(teamKey.toLowerCase()) ? "ring-2 ring-slate-400 ring-offset-1" : ""}`}
         >
           {formatTeamNumber(teamKey)}
@@ -88,7 +88,7 @@ export default function MatchRow({
       <div className={`grid ${compact ? "grid-cols-[104px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2" : "gap-3 lg:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)] lg:items-center"}`}>
         <div>
           <Link
-            href={`/event/${eventKey}/match/${match.key}`}
+            href={`/events/${eventKey}/match/${match.key}`}
             className={`font-semibold text-slate-900 hover:text-[var(--fv-brand)] ${compact ? "whitespace-nowrap text-xs" : ""}`}
           >
             {compact

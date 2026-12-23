@@ -38,7 +38,7 @@ FieldView is a FIRST Robotics Competition data application. The repository is an
 - Durable Object SQLite is the canonical store for runtime-owned provider endpoint records and runtime-scoped state.
 - D1 owns discovery records and operational/system records, through typed repository methods.
 - KV is limited to small, disposable, non-authoritative projections and canonical pointers.
-- Do not introduce R2, Redis/ioredis, Cloudflare Queue producer/consumer paths, generic object-storage HTTP APIs, or browser IndexedDB persistence for normalized state.
+- Do not introduce R2, Redis/ioredis, generic object-storage HTTP APIs, or browser IndexedDB persistence for normalized state. The dedicated Cloudflare Queue and DLQ are reserved for bounded season ingestion; they are not a provider polling or runtime refresh path.
 - Durable Object alarm polling is not used. Do not add `alarm()` handlers or call `setAlarm()` / `deleteAlarm()`. The polling coordinator and explicitly started Workflows own scheduling.
 - EventState and TeamState are normalized client-facing projections. Build them at read time from the owning runtime's durable provider endpoint records. They may be retained in disposable memory as a hot cache, but must not be persisted as canonical state.
 - A snapshot read must not write Durable Object storage. Cache eviction must only cause the projection to be recomputed.
@@ -49,10 +49,10 @@ FieldView is a FIRST Robotics Competition data application. The repository is an
 - The browser obtains its canonical HTTP snapshot before opening the shared `/stream` WebSocket.
 - Multiplexer owns the single public stream and subscription coordination.
 - Event and team runtime changes are delivered as data-bearing notifications: include the actual changed snapshot/patch data, its scope/identity, and the ordering/revision metadata needed by clients to apply it safely.
-- Analytics notifications carry the committed analytics publication.
+- Analytics publications are read through the canonical HTTP endpoint; they do not use Multiplexer subscriptions.
 - A revision-only invalidation is not a valid state-change notification.
 - The SharedWorker applies valid, ordered updates to its in-memory cache. It does not persist normalized snapshots in IndexedDB.
-- Notifications, acknowledgements, gaps, disconnects, and reconnects do not trigger HTTP snapshot or analytics refetches. Reconnect restores subscriptions only. A new page/client read or explicit user refresh may perform an HTTP read.
+- Event/team notifications, acknowledgements, gaps, disconnects, and reconnects do not trigger hidden HTTP reads. Reconnect restores event/team subscriptions only. Analytics is read over HTTP on page load or explicit user refresh.
 - Do not add a parallel per-event WebSocket endpoint or a second browser-side polling/cache implementation.
 
 ## Domain and provider boundaries

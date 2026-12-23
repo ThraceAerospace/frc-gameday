@@ -5,11 +5,12 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    "./client": "./src/client.ts",
-    "./endpoints": "./src/endpoints.ts",
-    "./types": "./src/types.ts"
+    "./generated": "./src/generated.ts",
+    "./types": "./src/types.ts",
+    "./client": "./src/client.ts"
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test test/*.test.mjs"
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "generate:types": "node scripts/generate-types.mjs"
   }
 }

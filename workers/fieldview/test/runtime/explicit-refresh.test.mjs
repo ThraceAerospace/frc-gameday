@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EventRuntime, eventResourceEndpoints } from "../../src/runtime/event-runtime.ts";
 import { TeamRuntime } from "../../src/runtime/team-runtime.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -25,6 +25,9 @@ class MemoryStorage {
 
 const teamEnv = (fetcher) => ({
   TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
   TBA_WEBHOOK_SECRET: "unused",
   RUNTIME_ADMIN_TOKEN: "admin",
   EVENT_RUNTIME: { idFromName: (key) => key, get: () => ({ fetch: async () => new Response() }) },
@@ -35,10 +38,13 @@ const teamEnv = (fetcher) => ({
 test("explicit EventRuntime refresh preserves endpoint validators and last-good data across 304", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026explicit";
-  const endpoint = TBA_ENDPOINTS.eventMatches(eventKey);
+  const endpoint = TBAApiClient.eventMatchesPath(eventKey);
   const calls = [];
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "unused",
     RUNTIME_ADMIN_TOKEN: "admin",
     fetcher: async (input, init) => {

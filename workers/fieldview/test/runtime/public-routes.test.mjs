@@ -724,7 +724,7 @@ test("public team analytics rejects invalid seasons before accessing runtimes", 
 });
 
 
-test("public current-season route returns 204 until TBA status has been persisted", async () => {
+test("public current-season route returns 204 until the TBA season KV keys have been populated", async () => {
   const { env } = makeEnvironment();
   const response = await worker.fetch(new Request("https://runtime.example/season/current"), env);
   assert.equal(response.status, 204);
@@ -732,12 +732,13 @@ test("public current-season route returns 204 until TBA status has been persiste
   assert.equal(response.headers.get("Cache-Control"), "no-store");
 });
 
-test("public current-season route returns the persisted canonical season value", async () => {
+test("public current-season route returns the current season from its dedicated KV key", async () => {
   const env = {
     KV_BINDING: {
       async get(key) {
-        assert.equal(key, "system/canonical-season.json");
-        return JSON.stringify({ year: 2027, checkedAt: 1795405924680, source: "tba" });
+        if (key === "current_season") return "2027";
+        if (key === "tba_status_checked_at") return "1795405924680";
+        return null;
       },
     },
   };

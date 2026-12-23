@@ -16,11 +16,11 @@ FieldView uses one environment-neutral Cloudflare Worker named `runtime`, config
 | Multiplexer Durable Object | Single public `/stream` WebSocket and subscription coordination; forwards transient data-bearing messages | Provider acquisition or canonical snapshot storage |
 | RemoteSessionRuntime Durable Object | Pairing-scoped WebRTC signaling over hibernatable WebSockets | Redis presence, heartbeat loops, alarm polling |
 | D1 | Discovery directories and operational/system records | Runtime provider endpoint payloads or persisted EventState/TeamState |
-| KV | Small, non-authoritative projections and canonical pointers | Authoritative provider data |
+| KV | Read-heavy TBA season metadata and manually maintained season bounds; disposable projections where appropriate | Runtime-owned provider endpoint payloads |
 | Workflows | Season discovery, first-registration runtime initialization/bootstrap, season ingestion, polling orchestration, analytics, and admin jobs | Recurring provider proxy or long-lived canonical provider storage |
 | Worker Static Assets | Runtime admin dashboard | Application data |
 
-There is no R2 bucket/binding, Redis service, Cloudflare Queue refresh path, or Durable Object alarm polling.
+There is no R2 bucket/binding, Redis service, provider-refresh Queue path, or Durable Object alarm polling. The bounded season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired from the Alpha 4 source/config after all registered EventRuntime and TeamRuntime objects were migrated; the production Worker deployment remains separate.
 
 ## Provider data lifecycle
 
@@ -34,7 +34,7 @@ There is no R2 bucket/binding, Redis service, Cloudflare Queue refresh path, or 
 
 ## Scheduling and backpressure
 
-Worker Cron triggers start coordinator Workflows. The coordinator selects eligible targets, applies bounded concurrency and provider request spacing, and dispatches explicit refresh commands. Runtime-local refresh logic owns provider requests, validators, reconciliation, persistence, and publication. Direct bounded dispatch is the default; no Queue or Durable Object alarm is retained as a fallback.
+Worker Cron triggers start coordinator Workflows. The coordinator selects eligible targets, applies bounded concurrency and provider request spacing, and dispatches explicit refresh commands. Runtime-local refresh logic owns provider requests, validators, reconciliation, persistence, and publication. Direct bounded dispatch is the default for provider refresh; the season-ingestion Queue is not used as a refresh fallback, and no Durable Object alarm is retained.
 
 ## Realtime and webhook paths
 

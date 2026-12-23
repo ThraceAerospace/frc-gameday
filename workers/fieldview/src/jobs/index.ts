@@ -95,6 +95,20 @@ async function readJson<T>(bucket: DiscoveryServiceClient, key: string): Promise
   return bucket.get<T>(key);
 }
 
+async function readTbaMaxTeamPage(env: RuntimeEnvironment): Promise<number> {
+  const raw = await env.KV_BINDING?.get("tba_status");
+  if (!raw) throw new Error("TBA status metadata is missing; run the season status resolver first");
+  let status: { max_team_page?: unknown };
+  try { status = JSON.parse(raw) as { max_team_page?: unknown }; }
+  catch { throw new Error("TBA status KV value is invalid JSON"); }
+  const maxTeamPage = typeof status.max_team_page === "number" ? status.max_team_page
+    : typeof status.max_team_page === "string" ? Number(status.max_team_page) : NaN;
+  if (!Number.isInteger(maxTeamPage) || maxTeamPage < 0) {
+    throw new Error("TBA status metadata has an invalid max_team_page");
+  }
+  return maxTeamPage;
+}
+
 async function listRuntimeRegistry(bucket: DiscoveryServiceClient, kind: "event" | "team"): Promise<string[]> {
   const prefix = kind === "event" ? "registry/runtime-events/" : "registry/runtime-teams/";
   const keys: string[] = [];
@@ -193,16 +207,11 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
 
     try {
       if (payload.operation === "discover-season") {
-        const raw = await step.do("read-canonical-season-status", async () =>
-          this.env.KV_BINDING?.get("system/canonical-season.json"));
-        if (!raw) throw new Error("Canonical season status is missing; run the season status resolver first");
-        const canonical = JSON.parse(raw) as { year?: unknown; maxTeamPage?: unknown };
+        await step.do("validate-tba-status-team-page-bound", () =>
+          readTbaMaxTeamPage(this.env));
         // max_team_page is TBA's global pagination bound. The requested year is
         // applied to every /teams/{year}/{page}/keys request below; it must not
-        // be required to equal the independently maintained canonical season.
-        if (!Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
-          throw new Error("Canonical season status has an invalid TBA team-page bound; resolve the season status first");
-        }
+        // be required to equal the independently maintained current season.
         await update("record-event-discovery-started", { stage: "discovering_events" });
         const generation = await step.do("allocate-season-directory-generation", async () => Date.now());
         const eventChunkSize = 25;
@@ -271,16 +280,11 @@ export class SeasonDiscoveryWorkflowBase extends WorkflowEntrypoint<JobsEnvironm
       }
 
       if (payload.operation === "discover-team-directory") {
-        const raw = await step.do("read-canonical-team-page-bound", async () =>
-          this.env.KV_BINDING?.get("system/canonical-season.json"));
-        if (!raw) throw new Error("Canonical season status is missing");
-        const canonical = JSON.parse(raw) as { year?: unknown; maxTeamPage?: unknown };
+        const maxTeamPage = await step.do("read-tba-team-page-bound", () =>
+          readTbaMaxTeamPage(this.env));
         // Reuse the TBA-wide page bound, but discover the explicitly selected
-        // season. Historical season directories are independent of canonical year.
-        if (!Number.isInteger(canonical.maxTeamPage) || Number(canonical.maxTeamPage) < 0) {
-          throw new Error("Canonical season status has an invalid TBA team-page bound");
-        }
-        const expectedPages = Number(canonical.maxTeamPage) + 1;
+        // season. Historical season directories are independent of current season.
+        const expectedPages = maxTeamPage + 1;
         const existingManifest = await readJson<{ complete?: boolean; teamCount?: number; pageCount?: number; generation?: number }>(
           store, `discovery/teams/${season}.json`);
         const existingKeys = await readJson<string[]>(store, `registry/teams/${season}.json`);
@@ -713,7 +717,7 @@ export default {
       if ((operation === "event-team-seed" || operation === "team-season-analytics") && (!/^[a-zA-Z0-9_-]+$/.test(eventKey) || !eventKey.startsWith(String(year)))) return Response.json({ error: "A valid event_key and matching year are required" }, { status: 400 });
       const subject = operation === "team-seed" ? teamKey : operation === "event-team-seed" || operation === "team-season-analytics" ? eventKey : String(year);
       const indexKey = `admin/runtime-job-index/${operation}/${subject}.json`;
-      let pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
+      const pointer = await readJson<{ workflow_id: string }>(createDiscoveryServiceClient(env), indexKey);
       if (request.method === "GET") {
         if (!pointer) return Response.json({ year, operation, status: "not_started" }, { headers: { "Cache-Control": "no-store" } });
         const record = operation === "season-ingest"
@@ -904,7 +908,7 @@ export default {
         return Response.json({ error: "Expected a valid year and start, continue, or pause action" }, { status: 400 });
       }
       const key = `admin/coverage-audits/${year}.json`;
-      let current = await readJson<CoverageAuditRecord>(createDiscoveryServiceClient(env), key);
+      const current = await readJson<CoverageAuditRecord>(createDiscoveryServiceClient(env), key);
       if (action === "start") {
         const directory = await readPublishedSeason(createDiscoveryServiceClient(env), year);
         if (!directory) return Response.json({

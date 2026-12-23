@@ -11,7 +11,7 @@ ADR-0020 is authoritative wherever this decision's earlier language about persis
 FieldView separates three data domains:
 
 ### Discovery
-D1 is authoritative for event/team discovery directories, current-season metadata, weekly event candidates, and discovery refresh metadata. KV may hold lightweight read-heavy projections where its consistency model is sufficient.
+D1 is authoritative for event/team discovery directories, weekly event candidates, and discovery refresh metadata. TBA `/status` season metadata is copied directly into read-heavy KV keys (`current_season`, `max_season`, and the raw `tba_status` response); it is not stored in D1. FieldView's manually maintained season bounds also live in KV.
 
 ### System Records
 D1 stores FieldView's operational records: Workflow execution/progress/outcomes, runtime registration, administrative actions, and durable operational history. System Records has a separate repository and ownership boundary from Discovery, even when both use the same physical D1 database.
@@ -67,7 +67,7 @@ Public reads do not initialize runtimes, acquire providers, schedule work, or wr
 2. System Records owns records about system operations, not canonical event/team data.
 3. EventRuntime and TeamRuntime own their respective provider endpoint records and scope-local canonical facts.
 4. Cross-runtime references are logical references resolved through owner interfaces; callers do not access another runtime's SQLite storage.
-5. KV is for lightweight projections and pointers, not canonical provider records or transactional coordination.
+5. KV is for read-heavy TBA season metadata, manually maintained season bounds, and lightweight projections—not runtime-owned provider records or transactional coordination.
 6. Persistent reads remain side-effect-free. No hidden writes, lazy initialization, TTL refreshes, read-time migrations, or unchanged-state rewrites.
 7. Persistent mutations are explicit, auditable, and attributable to an operation.
 8. Storage workloads and usage budgets are reviewed independently for D1, KV, and Durable Objects.

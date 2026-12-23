@@ -71,7 +71,7 @@ export default function MatchInsightsPanel({ match }: Props) {
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--fv-brand)]">FieldView Insights</p>
           <h2 className="mt-1 text-xl font-semibold">Match analytics</h2>
-          <p className="mt-1 text-sm text-neutral-400">Pre-match model estimates compared with the official result and the model's rating update.</p>
+          <p className="mt-1 text-sm text-neutral-400">Pre-match model estimates compared with the official result and the model&apos;s rating update.</p>
         </div>
         <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${hasStatbotics ? "bg-emerald-400/10 text-emerald-300" : "bg-amber-400/10 text-amber-200"}`}>{hasStatbotics ? "Statbotics data available" : "Statbotics data unavailable"}</span>
       </div>
@@ -109,7 +109,7 @@ export default function MatchInsightsPanel({ match }: Props) {
                   const after=teamData?.epa?.epa;
                   const delta=number(before)&&number(after)?after-before:null;
                   return <tr key={key}>
-                    <th className={`px-3 py-3 text-left font-mono ${color==="red"?"text-red-200":"text-blue-200"}`}><Link href={`/team/${id}`} className="hover:underline">{id}</Link></th>
+                    <th className={`px-3 py-3 text-left font-mono ${color==="red"?"text-red-200":"text-blue-200"}`}><Link href={`/teams/${id}`} className="hover:underline">{id}</Link></th>
                     <td className="px-3 py-3 text-right font-mono tabular-nums">{metric(before)}</td>
                     <td className="px-3 py-3 text-right font-mono tabular-nums">{metric(after)}</td>
                     <td className={`px-3 py-3 text-right font-mono tabular-nums ${delta===null?"text-neutral-500":delta>=0?"text-emerald-300":"text-rose-300"}`}>{signed(delta)}</td>

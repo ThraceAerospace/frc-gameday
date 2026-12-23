@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EventRuntime, eventResourceEndpoints, hasStaleTeamAnalyticsPublication } from "../../src/runtime/event-runtime.ts";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
+import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
+import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -60,6 +60,9 @@ test("explicit registration binds event identity without provider acquisition", 
   let providerCalls = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { providerCalls += 1; return new Response("unused"); },
   });
@@ -79,7 +82,7 @@ test("explicit registration binds event identity without provider acquisition", 
 test("EventRuntime derives EventState on demand after a match-score webhook", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026publication";
-  const matchesEndpoint = TBA_ENDPOINTS.eventMatches(eventKey);
+  const matchesEndpoint = TBAApiClient.eventMatchesPath(eventKey);
   const now = Date.now();
   const initialMatch = {
     key: eventKey + "_qm1",
@@ -116,6 +119,9 @@ test("EventRuntime derives EventState on demand after a match-score webhook", as
 
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -207,6 +213,9 @@ test("EventRuntime returns incomplete read-time projections before provider acqu
   let providerCalls = 0, activeRequests = 0, maxConcurrentRequests = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -281,7 +290,10 @@ test("EventRuntime returns incomplete read-time projections before provider acqu
   assert.equal(published.status, 200, "the normalized EventState is composed from newly acquired endpoint records");
   assert.equal(writes, writesAfterRefresh, "the subsequent client read adds no persistent writes");
   const evictedRuntime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", TBA_WEBHOOK_SECRET: "unused", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("cache eviction must not trigger provider acquisition"); },
   }, eventKey);
   const afterEviction = await evictedRuntime.fetch(request());
@@ -350,11 +362,14 @@ test("EventState read projection composes canonical event-team domain objects wi
       },
     },
   });
-  const statboticsEndpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const statboticsEndpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   save(statboticsEndpoint, [{ key: "2026test_qm1", pred: { red_score: 105, blue_score: 95, red_win_prob: 0.6 }, pre_epas: { "3461": { epa: 100 } }, epas: { "3461": { epa: 110 } } }]);
 
   const env = {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -430,7 +445,7 @@ test("EventRuntime serves event-scoped Statbotics matches from its durable provi
   const storage = new MemoryStorage();
   const eventKey = "2026test";
   seedEventIdentity(storage, eventKey);
-  const endpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const endpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   const records = [{
     key: "2026test_qm1",
     pred: { red_score: 105, blue_score: 95, red_win_prob: 0.6 },
@@ -449,6 +464,9 @@ test("EventRuntime serves event-scoped Statbotics matches from its durable provi
   let providerCalls = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -485,6 +503,9 @@ test("public snapshot reads need no user credential while state inspection remai
     getWebSockets() { return acceptedSockets; },
   }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -531,6 +552,9 @@ test("EventRuntime publishes revisions to the shared multiplexer only while regi
   seedEventIdentity(storage, eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -583,38 +607,32 @@ test("EventRuntime publishes revisions to the shared multiplexer only while regi
 });
 
 
-test("EventRuntime tracks analytics multiplexer registration independently", async () => {
+test("EventRuntime rejects analytics WebSocket registration", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026test";
   seedEventIdentity(storage, eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => new Response("unused"),
   }, eventKey);
-  const request = (action, generation) => new Request("https://event-runtime/subscriptions", {
+  const response = await runtime.fetch(new Request("https://event-runtime/subscriptions", {
     method: "POST",
     headers: {
       Authorization: "Bearer runtime-token",
       "X-FieldView-Event-Key": eventKey,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ action, topic: "analytics", generation }),
-  });
-  const subscribed = await runtime.fetch(request("subscribe", 1));
-  assert.deepEqual(await subscribed.json(), {
-    registered: true, event_key: eventKey, topic: "analytics", generation: 1,
-  });
-  assert.equal(await storage.get("multiplexer:analytics"), true);
+    body: JSON.stringify({ action: "subscribe", topic: "analytics", generation: 1 }),
+  }));
+  assert.equal(response.status, 400);
+  assert.equal(await storage.get("multiplexer:analytics"), undefined);
   assert.equal(await storage.get("multiplexer:shared"), undefined);
-  const unsubscribed = await runtime.fetch(request("unsubscribe", 2));
-  assert.deepEqual(await unsubscribed.json(), {
-    registered: false, event_key: eventKey, topic: "analytics", generation: 2,
-  });
-  assert.equal(await storage.get("multiplexer:analytics"), false);
 });
-
 
 
 test("EventRuntime ignores out-of-order multiplexer registration generations", async () => {
@@ -623,6 +641,9 @@ test("EventRuntime ignores out-of-order multiplexer registration generations", a
   seedEventIdentity(storage, eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     EVENT_RUNTIME: { idFromName: (name) => name, get: () => ({ fetch: async () => new Response() }) },
@@ -665,9 +686,12 @@ test("EventRuntime ignores out-of-order multiplexer registration generations", a
 
 test("EventRuntime directly acquires participant discovery when its owned TBA resource is missing", async () => {
   const storage = new MemoryStorage(), eventKey = "2026participants";
-  const endpoint = TBA_ENDPOINTS.eventTeams(eventKey);
+  const endpoint = TBAApiClient.eventTeamsPath(eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => Response.json(
@@ -694,7 +718,7 @@ test("EventRuntime readiness inspects freshness without acquiring provider work"
   const storage = new MemoryStorage(), eventKey = "2027rikin", now = Date.now();
   seedEventIdentity(storage, eventKey);
   const endpoints = eventResourceEndpoints(eventKey);
-  for (const endpoint of [...endpoints, STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0)]) {
+  for (const endpoint of [...endpoints, StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0)]) {
     storage.values.set("endpoint:" + endpoint, {
       endpoint, status: "available", revision: 1, lastFetchedAt: now,
       lastWebhookAt: null, expiresAt: now + 60_000, etag: null, data: [],
@@ -702,6 +726,9 @@ test("EventRuntime readiness inspects freshness without acquiring provider work"
   }
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("readiness must not fetch providers inline"); },
@@ -733,7 +760,7 @@ test("EventRuntime readiness inspects freshness without acquiring provider work"
   assert.deepEqual(staleResult.stale_sources, [staleEndpoint]);
   assert.equal(storage.values.get("manual:poll-queue")?.length ?? 0, 0);
   assert.equal("alarmAt" in storage, false, "readiness does not interact with alarm storage");
-  const statboticsTask = storage.values.get("task:" + STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0));
+  const statboticsTask = storage.values.get("task:" + StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0));
   assert.equal(statboticsTask, undefined);
 });
 
@@ -741,6 +768,9 @@ test("EventRuntime subscriptions can register before provider resources have bee
   const storage = new MemoryStorage(), eventKey = "2026firstrequest";
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => Response.json([]),
@@ -775,6 +805,9 @@ test("EventRuntime admin state diagnostics do not fan out to TeamRuntime", async
   });
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     TEAM_RUNTIME: {
@@ -802,11 +835,14 @@ test("EventRuntime admin state diagnostics do not fan out to TeamRuntime", async
 test("explicit EventRuntime refresh targets only the requested Statbotics resource", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026targeted";
-  const endpoint = STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0);
+  const endpoint = StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0);
   const calls = [];
   seedEventIdentity(storage, eventKey);
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     TBA_WEBHOOK_SECRET: "test-webhook-secret",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async (url) => {
@@ -842,6 +878,8 @@ test("EventRuntime accepts analytics publication only for the current event sour
   storage.values.set("snapshot-revision", 0);
   let teamRuntimeCalls = 0;
   const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
     RUNTIME_ADMIN_TOKEN: "admin",
     TEAM_RUNTIME: {
       idFromName: (key) => key,
@@ -877,7 +915,7 @@ test("EventRuntime accepts analytics publication only for the current event sour
 test("EventRuntime preserves its last-good publication when provider revalidation fails", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026lastgood";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Last Good Event", year: 2026,
@@ -901,6 +939,9 @@ test("EventRuntime preserves its last-good publication when provider revalidatio
   let providerCalls = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async (_input, init) => {
       providerCalls += 1;
@@ -956,6 +997,9 @@ test("EventRuntime exposes durable analytics due state for coordinator recovery"
   const runtime = new EventRuntime({ storage }, {
     RUNTIME_ADMIN_TOKEN: "admin",
     TBA_API_KEY: "unused",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
   }, eventKey);
   const beforeRead = new Map(storage.values);
   const response = await runtime.fetch(new Request("https://event-runtime/analytics-state", {
@@ -975,7 +1019,11 @@ test("EventRuntime exposes durable analytics due state for coordinator recovery"
 
 test("EventRuntime inspection GETs do not bind an uninitialized identity", async () => {
   const storage = new MemoryStorage();
-  const runtime = new EventRuntime({ storage }, { RUNTIME_ADMIN_TOKEN: "admin" });
+  const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    RUNTIME_ADMIN_TOKEN: "admin",
+  });
   const response = await runtime.fetch(new Request("https://event-runtime/analytics-state", {
     headers: {
       Authorization: "Bearer admin",
@@ -991,7 +1039,7 @@ test("EventRuntime inspection GETs do not bind an uninitialized identity", async
 test("EventRuntime treats a provider 304 as a strict no-op while retaining the last-good representation", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026notmodified";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Unchanged Event", year: 2026,
@@ -1009,6 +1057,9 @@ test("EventRuntime treats a provider 304 as a strict no-op while retaining the l
   let providerCalls = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async (_input, init) => {
       providerCalls += 1;
@@ -1046,7 +1097,7 @@ test("EventRuntime treats a provider 304 as a strict no-op while retaining the l
 test("EventRuntime recovers its last-good representation after a failed provider request", async () => {
   const storage = new MemoryStorage();
   const eventKey = "2026recovery";
-  const endpoint = TBA_ENDPOINTS.event(eventKey);
+  const endpoint = TBAApiClient.eventPath(eventKey);
   const now = Date.now();
   const lastGoodData = {
     key: eventKey, name: "Previous Event Name", year: 2026,
@@ -1064,6 +1115,9 @@ test("EventRuntime recovers its last-good representation after a failed provider
   let providerCalls = 0;
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async (_input, init) => {
       providerCalls += 1;
@@ -1137,6 +1191,9 @@ test("EventRuntime discovery registration is idempotent and never acquires provi
   storage.put = async (key, value) => { writes += 1; return originalPut(key, value); };
   const runtime = new EventRuntime({ storage }, {
     TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { providerCalls += 1; return Response.json({}); },
   });
@@ -1163,6 +1220,8 @@ test("EventRuntime discovery registration is idempotent and never acquires provi
 test("EventRuntime discovery registration rejects unauthorized and mismatched identities", async () => {
   const storage = new MemoryStorage();
   const runtime = new EventRuntime({ storage }, {
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
     RUNTIME_ADMIN_TOKEN: "runtime-token",
   });
   const request = (token, eventKey) => runtime.fetch(new Request("https://event-runtime/register", {
@@ -1186,7 +1245,7 @@ test("EventRuntime baseline readiness is independent from deferred competition h
   const storage = new MemoryStorage();
   const eventKey = "2027baseline";
   const now = Date.now();
-  for (const endpoint of [TBA_ENDPOINTS.event(eventKey), TBA_ENDPOINTS.eventTeams(eventKey)]) {
+  for (const endpoint of [TBAApiClient.eventPath(eventKey), TBAApiClient.eventTeamsPath(eventKey)]) {
     storage.values.set("endpoint:" + endpoint, {
       endpoint, status: "available", data: [], providerData: [], etag: null,
       lastFetchedAt: now, expiresAt: null, revision: 1, validatorRevision: 1,
@@ -1194,7 +1253,10 @@ test("EventRuntime baseline readiness is independent from deferred competition h
     });
   }
   const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("readiness must not acquire provider data"); },
   }, eventKey);
   const request = (body) => new Request("https://event-runtime/readiness", {
@@ -1231,7 +1293,10 @@ test("EventRuntime accepts exactly the minimal event bootstrap resource set", as
     lastAttemptAt: now, lastWebhookAt: null,
   });
   const runtime = new EventRuntime({ storage }, {
-    TBA_API_KEY: "test-api-key", RUNTIME_ADMIN_TOKEN: "runtime-token",
+    TBA_API_KEY: "test-api-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1", RUNTIME_ADMIN_TOKEN: "runtime-token",
     fetcher: async () => { throw new Error("bootstrap handoff must not fetch providers"); },
   });
   const request = (resources, bootstrapId) => new Request("https://event-runtime/bootstrap", {
@@ -1247,15 +1312,15 @@ test("EventRuntime accepts exactly the minimal event bootstrap resource set", as
     }),
   });
   const baseline = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.event(eventKey)),
-    resource(TBA_ENDPOINTS.eventTeams(eventKey)),
+    resource(TBAApiClient.eventPath(eventKey)),
+    resource(TBAApiClient.eventTeamsPath(eventKey)),
   ], "test:event-baseline"));
   assert.equal(baseline.status, 200);
   assert.equal((await baseline.json()).accepted, true);
   const extra = await runtime.fetch(request([
-    resource(TBA_ENDPOINTS.event(eventKey)),
-    resource(TBA_ENDPOINTS.eventTeams(eventKey)),
-    resource(TBA_ENDPOINTS.eventMatches(eventKey)),
+    resource(TBAApiClient.eventPath(eventKey)),
+    resource(TBAApiClient.eventTeamsPath(eventKey)),
+    resource(TBAApiClient.eventMatchesPath(eventKey)),
   ], "test:event-extra"));
   assert.equal(extra.status, 400, "competition resources cannot be smuggled into baseline bootstrap");
 });

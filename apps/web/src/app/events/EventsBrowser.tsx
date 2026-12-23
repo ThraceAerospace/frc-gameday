@@ -288,7 +288,7 @@ export default function EventsBrowser({ events, unavailable = false }: { events:
                           {monthEvents.map((event, index) => {
                             const webcastStatus = getEventWebcastStatus(event);
                             return (
-                              <Link key={event.key} href={`/event/${event.key}`} className={`flex items-center justify-between gap-4 px-5 py-4 hover:bg-[var(--fv-brand-soft)]/60 ${index ? "border-t border-slate-100" : ""}`}>
+                              <Link key={event.key} href={`/events/${event.key}`} className={`flex items-center justify-between gap-4 px-5 py-4 hover:bg-[var(--fv-brand-soft)]/60 ${index ? "border-t border-slate-100" : ""}`}>
                                 <div className="min-w-0">
                                   <p className="truncate font-semibold text-slate-900">{event.name}</p>
                                   <p className="mt-1 text-xs text-slate-500">{event.city}{event.state_prov ? `, ${event.state_prov}` : ""}{event.country ? `, ${event.country}` : ""}</p>
@@ -311,7 +311,7 @@ export default function EventsBrowser({ events, unavailable = false }: { events:
                     {groupEvents.map((event, index) => {
                       const webcastStatus = getEventWebcastStatus(event);
                       return (
-                        <Link key={event.key} href={`/event/${event.key}`} className={`flex items-center justify-between gap-4 px-5 py-4 hover:bg-[var(--fv-brand-soft)]/60 ${index ? "border-t border-slate-100" : ""}`}>
+                        <Link key={event.key} href={`/events/${event.key}`} className={`flex items-center justify-between gap-4 px-5 py-4 hover:bg-[var(--fv-brand-soft)]/60 ${index ? "border-t border-slate-100" : ""}`}>
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-slate-900">{event.name}</p>
                             <p className="mt-1 text-xs text-slate-500">{event.city}{event.state_prov ? `, ${event.state_prov}` : ""}{event.country ? `, ${event.country}` : ""}</p>

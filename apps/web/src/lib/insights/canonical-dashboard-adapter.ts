@@ -5,14 +5,14 @@ import type {
   FieldViewTeamEventState,
   FieldViewMatch,
 } from "@fieldview/domain";
-import type { CanonicalAnalyticsPublication } from "@/lib/events/workerRealtime";
+import type { CanonicalAnalyticsPublication } from "@/lib/insights/analytics-publication";
 import type {
   EventAnalyticsResponse,
   TeamInsight,
   TeamInsightMatch,
   TeamSeasonComparison,
 } from "./types";
-import type { StatboticsMatch } from "@/lib/statbotics/types";
+import type { StatboticsMatch } from "@fieldview/provider-statbotics/types";
 
 function teamInsight(teamNumber: number, analytics: FieldViewTeamEventAnalytics): TeamInsight {
   const performance = analytics.performance;

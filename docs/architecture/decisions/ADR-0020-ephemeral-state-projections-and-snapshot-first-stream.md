@@ -38,12 +38,13 @@ Persisted analytics results and TeamEventState records remain separate, purpose-
 
 - The browser performs the canonical HTTP snapshot read before opening the shared `/stream` WebSocket.
 - The public `/stream` route is owned only by Multiplexer. EventRuntime and TeamRuntime do not expose parallel event-scoped WebSocket routes.
-- EventRuntime and TeamRuntime publish data-bearing state changes through Multiplexer. An event snapshot update carries the updated EventState data; a team-event update carries the changed patch/data and its scope. Analytics notifications carry the committed analytics publication.
-- Every message includes the identity and ordering/revision metadata required to apply it safely relative to the initial snapshot and prior messages.
+- EventRuntime and TeamRuntime publish data-bearing event and team-state changes through Multiplexer. An event snapshot update carries the updated EventState data; a team-event update carries the changed patch/data and its scope.
+- Analytics publications are independently persisted and read through the canonical HTTP analytics endpoint. They do not use the Multiplexer stream: their update cadence does not justify a browser WebSocket subscription.
+- Every stream message includes the identity and ordering/revision metadata required to apply it safely relative to the initial snapshot and prior messages.
 - A revision-only notification or invalidation is not a valid state-change publication.
-- The SharedWorker applies valid, ordered data-bearing notifications to its in-memory cache.
-- WebSocket acknowledgements, notifications, gaps, disconnects, and reconnects never trigger an HTTP snapshot or analytics refetch. Reconnect restores subscriptions only.
-- A new page/client read or explicit user refresh may perform another HTTP read.
+- The SharedWorker applies valid, ordered event/team data-bearing notifications to its in-memory cache.
+- WebSocket acknowledgements, notifications, gaps, disconnects, and reconnects never trigger hidden HTTP reads. Reconnect restores event/team subscriptions only.
+- A new page/client read or explicit user refresh may perform another HTTP read, including the analytics endpoint.
 - The SharedWorker does not persist normalized snapshots in IndexedDB. Durable provider records and independently persisted analytics results remain authoritative.
 
 ### 4. Discovery uses direct D1 record contracts
@@ -55,7 +56,7 @@ Persisted analytics results and TeamEventState records remain separate, purpose-
 
 ### 5. Retired architecture is removed, not bridged
 
-The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket bridge, Vercel TBA webhook relay, web-side provider acquisition, R2 binding, Queue producer/consumer, Durable Object alarm polling, persisted normalized-state fallback, IndexedDB normalized-state cache, or per-event compatibility stream. Do not reintroduce adapters for these retired systems.
+The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket bridge, Vercel TBA webhook relay, web-side provider acquisition, R2 binding, provider-refresh Queue path, Durable Object alarm polling, persisted normalized-state fallback, IndexedDB normalized-state cache, or per-event compatibility stream. The dedicated bounded season-ingestion Queue/DLQ is a separate batch-dispatch path and does not change provider-refresh ownership. The one-time SQL storage migration also has a dedicated bounded Queue/DLQ; it is an operational cutover mechanism, not a provider-refresh path. Do not reintroduce adapters for retired systems.
 
 ## Consequences
 
@@ -63,8 +64,9 @@ The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket 
 - Reads can be tested for zero Durable Object writes, including after cache eviction.
 - First-registration Workflow bootstrap solves initial hydration without creating a second ongoing provider-acquisition owner.
 - EventState and TeamState remain distinct from provider endpoint storage and analytics-specific TeamEventState.
-- Realtime delivery never causes hidden HTTP reads. The stream carries the changed data, and clients do not interpret notifications as instructions to refetch.
-- Reloading a client starts with a fresh canonical HTTP snapshot; the SharedWorker then applies data-bearing updates.
+- Event/team realtime delivery never causes hidden HTTP reads. The stream carries the changed data, and clients do not interpret notifications as instructions to refetch.
+- Analytics remains an independently persisted HTTP-read publication; it is not delivered through the realtime stream.
+- Reloading a client starts with a fresh canonical HTTP snapshot; the SharedWorker then applies event/team data-bearing updates.
 
 ## Integration invariants
 
@@ -72,10 +74,11 @@ The target architecture has no Redis/ioredis cache or Pub/Sub, Vercel WebSocket 
 2. Subsequent provider refreshes are executed by the owning EventRuntime or TeamRuntime.
 3. Cold/warm/evicted snapshot reads return the same projection contract and perform zero storage writes.
 4. The browser obtains the HTTP snapshot before subscribing to the single Multiplexer stream.
-5. Event, team-event, and analytics stream messages carry the actual changed data plus ordering metadata.
-6. Notifications, gaps, and reconnects do not trigger HTTP reads.
-7. No Durable Object alarm polling, Queue refresh path, R2 discovery API, Redis bridge, or IndexedDB normalized-state persistence is introduced.
+5. Event and team-event stream messages carry the actual changed data plus ordering metadata.
+6. Analytics publications are read over HTTP and do not create Multiplexer subscriptions.
+7. Notifications, gaps, and reconnects do not trigger HTTP reads.
+8. No Durable Object alarm polling, provider-refresh Queue path, R2 discovery API, Redis bridge, or IndexedDB normalized-state persistence is introduced. The season-ingestion Queue remains isolated to bounded ingestion batches; the SQL migration Queue is isolated to one-time compatibility-store cutover.
 
 ## Deployment
 
-This ADR defines the target architecture. Production deployment is a separate operator-controlled cutover after the integration gate in [MIGRATION-PLAN.md](../MIGRATION-PLAN.md) is satisfied.
+This ADR defines the governing architecture. The Alpha 4 `runtime` Worker is deployed in Production; any future deployment or promotion remains a separate operator-controlled action. Preview and release validation gates are tracked in [MIGRATION-PLAN.md](../MIGRATION-PLAN.md).

@@ -24,6 +24,20 @@ export interface DurableObjectTransactionLike {
 
 export interface DurableObjectStorageLike extends DurableObjectTransactionLike {
   transaction<T>(callback: (transaction: DurableObjectTransactionLike) => Promise<T>): Promise<T>;
+  /** Synchronous transaction support for SQLite-backed Durable Objects. */
+  transactionSync?<T>(callback: () => T): T;
+  /** Present only for classes declared in Wrangler's new_sqlite_classes migration. */
+  sql?: DurableObjectSqlLike;
+}
+
+export interface DurableObjectSqlCursorLike<T = Record<string, unknown>> {
+  toArray(): T[];
+  one(): T;
+  readonly rowsWritten?: number;
+}
+
+export interface DurableObjectSqlLike {
+  exec<T = Record<string, unknown>>(query: string, ...bindings: unknown[]): DurableObjectSqlCursorLike<T>;
 }
 
 export interface DurableObjectStateLike {
@@ -53,13 +67,17 @@ export interface RuntimeEnvironment {
     delete(key: string): Promise<boolean>;
     putMany?(entries: ReadonlyArray<readonly [string, string]>, deletes?: ReadonlyArray<string>): Promise<void>;
   };
-  /** Environment-specific KV namespace for non-authoritative projections. */
+  /** Environment-specific KV namespace for read-heavy TBA season metadata and lightweight projections. */
   KV_BINDING?: KVNamespaceLike;
   /** Worker Preview mode; "read-only" disables all admin mutations and Workflow dispatch. */
   FIELDVIEW_PREVIEW_MODE?: string;
   TBA_API_KEY: string;
-  /** Official Statbotics API when available; currently the configured testing mirror is retained while official service is unavailable. */
-  STATBOTICS_API_BASE_URL?: string;
+  /** Required TBA provider base URL. */
+  TBA_API_BASE_URL: string;
+  /** Required Statbotics provider base URL. */
+  STATBOTICS_API_BASE_URL: string;
+  /** Required FRC Colors provider base URL. */
+  FRC_COLORS_API_BASE_URL: string;
   /** Delay for the one-shot authoritative TBA REST refetch after a webhook (default 65000 ms). */
   TBA_AUTHORITATIVE_REFETCH_DELAY_MS?: string | number;
   /** Debounced one-shot Statbotics refresh after accepted TBA representation changes. */

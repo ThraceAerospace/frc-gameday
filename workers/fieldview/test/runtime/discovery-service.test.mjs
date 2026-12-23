@@ -57,6 +57,9 @@ test("ordinary discovery page writes skip the previous-value read", async () => 
   const state = createState();
   const store = new DiscoveryService(state.storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async () => Response.json(["frc3461"]),
   });
   const response = await store.fetch(new Request("https://store/catalog/discover-team-page", {
@@ -78,6 +81,9 @@ test("unchanged event catalog refresh reuses the manifest read for pruning", asy
   state.getCalls.length = 0;
   const store = new DiscoveryService(state.storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       assert.equal(request.headers.get("If-None-Match"), '"events-v1"');
@@ -120,16 +126,19 @@ test("weekly event candidates are persisted as one canonical projection record",
   assert.equal([...state.values.keys()].some((key) => key.includes("projections/events/this-week/")), false);
 });
 
-test("DiscoveryService acquires and publishes current-season, team, and event catalogs", async () => {
+test("DiscoveryService reads TBA status without persisting it and publishes team/event catalogs", async () => {
   const calls = [];
   const state = createState();
   const store = new DiscoveryService(state.storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
       calls.push(url.pathname);
-      if (url.pathname.endsWith("/status")) return Response.json({ current_season: 2026, max_team_page: 0 });
+      if (url.pathname.endsWith("/status")) return Response.json({ current_season: 2026, max_season: 2027, max_team_page: 0 });
       if (url.pathname.includes("/teams/2026/")) return Response.json(["frc3461"]);
       if (url.pathname.includes("/events/2026")) {
         return Response.json([{ key: "2026test", start_date: "2026-03-01", end_date: "2026-03-03", timezone: "America/New_York" }], {
@@ -143,6 +152,8 @@ test("DiscoveryService acquires and publishes current-season, team, and event ca
   const current = await store.fetch(new Request("https://store/catalog/resolve-current-season", { method: "POST", body: "{}" }));
   assert.equal(current.status, 200);
   assert.deepEqual(await current.json().then(({ year, maxTeamPage }) => ({ year, maxTeamPage })), { year: 2026, maxTeamPage: 0 });
+  assert.equal(state.values.has("discovery/current-season.json"), false,
+    "TBA /status metadata must not be persisted in D1 discovery records");
 
   const teamPage = await store.fetch(new Request("https://store/catalog/discover-team-page", {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -199,6 +210,9 @@ test("DiscoveryService accepts page indexes beyond the former hardcoded limit an
   const state = createState();
   const store = new DiscoveryService(state.storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       requestedPath = new URL(request.url).pathname;
@@ -224,6 +238,9 @@ test("partial team publication records failures and supports retrying only faile
   }));
   const store = new DiscoveryService(state.storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       const path = new URL(request.url).pathname;
@@ -266,6 +283,9 @@ test("DiscoveryService validates catalog requests and fails closed without a TBA
   let called = false;
   const configured = new DiscoveryService(createState().storage, {
     TBA_API_KEY: "test-key",
+    TBA_API_BASE_URL: "https://www.thebluealliance.com/api/v3",
+    STATBOTICS_API_BASE_URL: "https://api-statbotics.popcornpenguins.com",
+    FRC_COLORS_API_BASE_URL: "https://api.frc-colors.com/v1",
     fetcher: async () => { called = true; return Response.json([]); },
   });
   const invalidPage = await configured.fetch(new Request("https://store/catalog/discover-team-page", {

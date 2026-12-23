@@ -57,9 +57,6 @@ export default function EventView({
   slotNumber,
   controlHeld = false,
 }: EventViewProps) {
-  // The view's data contract is the canonical EventRuntime snapshot. The
-  // legacy EventState is retained temporarily only for transport health and
-  // compatibility refresh controls; it is never a source of displayed data.
   const canonical = useCanonicalEventSnapshot(event);
   const websocketStatus = useCanonicalRuntimeStatus(event);
   const canonicalSnapshot = canonical?.snapshot.state;

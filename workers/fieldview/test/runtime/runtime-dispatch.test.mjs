@@ -253,10 +253,7 @@ test("team dispatch defaults to persisted TBA current season instead of the syst
       captured = new URL(request.url);
       return new Response(null, { status: 202 });
     }),
-    DISCOVERY_STORAGE: {
-      async get(key) { return key === "discovery/current-season.json" ? JSON.stringify({ year: 2027, checkedAt: Date.now() }) : undefined; },
-      async put() {}, async list() { return new Map(); }, async delete() { return false; },
-    },
+    KV_BINDING: { async get(key) { return key === "current_season" ? "2027" : null; } },
   };
   const response = await dispatchRuntime(env, "team", "frc3461", "seed");
   assert.equal(response.status, 202);
@@ -268,7 +265,10 @@ test("team dispatch refuses to infer a season when the TBA current-season pointe
   const env = {
     RUNTIME_ADMIN_TOKEN: "test-token",
     TEAM_RUNTIME: namespace(async () => { activated = true; return new Response(null, { status: 202 }); }),
-    DISCOVERY_STORAGE: { async get() { return undefined; }, async put() {}, async list() { return new Map(); }, async delete() { return false; } },
+    DISCOVERY_STORAGE: {
+      async get(key) { return key === "discovery/current-season.json" ? JSON.stringify({ year: 2026 }) : undefined; },
+      async put() {}, async list() { return new Map(); }, async delete() { return false; },
+    },
   };
   const response = await dispatchRuntime(env, "team", "frc3461", "seed");
   assert.equal(response.status, 503);
@@ -329,4 +329,30 @@ test("team snapshot and diagnostics dispatches do not register runtimes", async 
     { method: "GET", path: "/snapshot", id: "frc3461" },
   ]);
   assert.equal(markers.size, 0, "read-only TeamRuntime dispatch must not create registry records");
+});
+
+
+test("schema migration dispatch targets the selected runtime without requiring a season", async () => {
+  const calls = [];
+  const env = {
+    RUNTIME_ADMIN_TOKEN: "test-token",
+    TEAM_RUNTIME: namespace(async (request, id) => {
+      calls.push({ kind: "team", id, method: request.method, path: new URL(request.url).pathname, headers: request.headers });
+      return Response.json({ kind: "team", key: id, schema_version: 7 });
+    }),
+    EVENT_RUNTIME: namespace(async (request, id) => {
+      calls.push({ kind: "event", id, method: request.method, path: new URL(request.url).pathname, headers: request.headers });
+      return Response.json({ kind: "event", key: id, schema_version: 7 });
+    }),
+  };
+  const team = await dispatchRuntime(env, "team", "frc3461", "schema-migrate");
+  const event = await dispatchRuntime(env, "event", "2027rikin", "schema-migrate");
+  assert.deepEqual(await team.json(), { kind: "team", key: "frc3461", schema_version: 7 });
+  assert.deepEqual(await event.json(), { kind: "event", key: "2027rikin", schema_version: 7 });
+  assert.deepEqual(calls.map(({ kind, id, method, path }) => ({ kind, id, method, path })), [
+    { kind: "team", id: "frc3461", method: "POST", path: "/admin/migrate-schema" },
+    { kind: "event", id: "2027rikin", method: "POST", path: "/admin/migrate-schema" },
+  ]);
+  assert.equal(calls[0].headers.get("X-FieldView-Team-Key"), "frc3461");
+  assert.equal(calls[1].headers.get("X-FieldView-Event-Key"), "2027rikin");
 });

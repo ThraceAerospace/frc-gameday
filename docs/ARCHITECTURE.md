@@ -15,7 +15,7 @@ Two Durable Object types own canonical competition data:
 
 A runtime is the owner of its scope, not a generic cache. It owns ongoing provider requests, validators, freshness, reconciliation, persistence, retries, and publications. Cross-runtime relationships use stable owner references; one runtime does not persist another runtime's complete canonical records.
 
-Multiplexer owns the single public `/stream` WebSocket and subscription coordination. RemoteSessionRuntime owns remote-display session signaling. D1 repositories own discovery and operational/system records. KV is limited to small, non-authoritative projections and canonical pointers.
+Multiplexer owns the single public `/stream` WebSocket and subscription coordination. RemoteSessionRuntime owns remote-display session signaling. D1 repositories own discovery and operational/system records. KV holds read-heavy TBA season metadata and manually maintained season bounds, plus lightweight projections; it does not hold runtime canonical provider records.
 
 ## Provider data and state projections
 
@@ -31,7 +31,7 @@ Cloudflare Workflows own durable multi-step orchestration, including discovery, 
 
 The Worker-level polling coordinator selects eligible runtime identities, applies lifecycle cadence, prioritization, concurrency, overlap prevention, and aggregate request budgets, then dispatches bounded refresh commands. The coordinator does not fetch provider data or construct provider payloads. Each runtime performs its own subsequent provider acquisition and reconciliation.
 
-Durable Object alarms are not used for polling. Cloudflare Queues are not part of the refresh path. Do not introduce Redis, R2, or alternate compatibility infrastructure.
+Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired from the Alpha 4 source/config after the production cutover completed; neither is used for recurring provider refresh. Do not introduce Redis, R2, or alternate compatibility infrastructure.
 
 ## Read and realtime lifecycle
 
@@ -49,10 +49,10 @@ A new page/client read or an explicit user refresh may perform an HTTP read. Rea
 |---|---|
 | Durable Object SQLite | Canonical provider endpoint records and runtime-scoped state owned by EventRuntime/TeamRuntime; Multiplexer and RemoteSession coordination state |
 | D1 | Discovery catalog, runtime registration/system records, Workflow and operational records through typed repositories |
-| KV | Small disposable projections and canonical pointers; never authoritative provider records |
+| KV | Read-heavy TBA season metadata, manually maintained season bounds, and lightweight disposable projections | Runtime-owned canonical provider endpoint records |
 | Browser SharedWorker memory | Ephemeral normalized snapshot cache and realtime subscription state |
 
-R2, Redis/ioredis, Queue producer/consumer paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture.
+R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired after the production cutover.
 
 ## Domain boundaries
 

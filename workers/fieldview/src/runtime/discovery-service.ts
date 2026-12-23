@@ -1,7 +1,6 @@
 import type { D1DatabaseLike, RuntimeEnvironment } from "./cloudflare.ts";
 import { D1RecordStore, type D1RecordStorage } from "./d1-record-store.ts";
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 const MAX_LIST_LIMIT = 1000;
 
 function needsPreviousRecord(key: string): boolean {
@@ -17,7 +16,7 @@ export class DiscoveryService {
   constructor(db: D1DatabaseLike | D1RecordStorage, env?: RuntimeEnvironment) {
     this.storage = "prepare" in db ? new D1RecordStore(db) : db;
     this.api = env?.TBA_API_KEY
-      ? new TBAApiClient({ apiKey: env.TBA_API_KEY, ...(env.fetcher ? { fetch: env.fetcher } : {}) })
+      ? new TBAApiClient({ apiKey: env.TBA_API_KEY, baseUrl: env.TBA_API_BASE_URL, ...(env.fetcher ? { fetch: env.fetcher } : {}) })
       : null;
   }
 
@@ -109,31 +108,34 @@ export class DiscoveryService {
   }
 
   private async resolveCurrentSeason(): Promise<Response> {
-    const key = "discovery/current-season.json";
-    const knownRaw = await this.storage.get<string>(key);
-    let known: { year?: unknown; maxTeamPage?: unknown; checkedAt?: unknown } | null = null;
-    try { known = knownRaw ? JSON.parse(knownRaw) as { year?: unknown; maxTeamPage?: unknown; checkedAt?: unknown } : null; } catch { known = null; }
     try {
-      const response = await this.requireApi().request(TBA_ENDPOINTS.status());
+      const response = await this.requireApi().getStatus();
       if (!response.ok) throw new Error("TBA status returned HTTP " + response.status);
-      const status = await response.json() as { current_season?: unknown; max_team_page?: unknown };
-      const raw = status?.current_season;
-      const year = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-      if (!Number.isInteger(year) || year < 1992 || year > 2200) throw new Error("TBA status returned an invalid current_season");
-      const rawMaxTeamPage = status?.max_team_page;
+      const status = await response.json() as {
+        current_season?: unknown;
+        max_season?: unknown;
+        max_team_page?: unknown;
+      };
+      const parseYear = (value: unknown, field: string): number => {
+        const year = typeof value === "number" ? value
+          : typeof value === "string" && /^\d{4}$/.test(value) ? Number(value) : NaN;
+        if (!Number.isInteger(year) || year < 1992 || year > 2200) {
+          throw new Error("TBA status returned an invalid " + field);
+        }
+        return year;
+      };
+      const year = parseYear(status.current_season, "current_season");
+      const maxSeason = parseYear(status.max_season, "max_season");
+      const rawMaxTeamPage = status.max_team_page;
       const maxTeamPage = typeof rawMaxTeamPage === "number" ? rawMaxTeamPage
         : typeof rawMaxTeamPage === "string" ? Number(rawMaxTeamPage) : NaN;
-      const resolved = {
+      return Response.json({
         year,
+        maxSeason,
         ...(Number.isInteger(maxTeamPage) && maxTeamPage >= 0 ? { maxTeamPage } : {}),
         checkedAt: Date.now(),
-      };
-      await this.putValue(key, JSON.stringify(resolved));
-      return Response.json(resolved);
+      });
     } catch (error) {
-      if (known && Number.isInteger(known.year) && Number(known.year) >= 1992 && Number(known.year) <= 2200) {
-        return Response.json({ ...known, fallback: true });
-      }
       return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 502 });
     }
   }
@@ -145,7 +147,7 @@ export class DiscoveryService {
         !Number.isInteger(page) || page < 0) {
       return Response.json({ error: "Invalid team directory page request" }, { status: 400 });
     }
-    const response = await this.requireApi().request(TBA_ENDPOINTS.teamsByYearPageKeys(year, page));
+    const response = await this.requireApi().getTeamsByYearPageKeys(year, page);
     if (!response.ok) return Response.json({ error: "TBA team discovery page returned HTTP " + response.status }, { status: response.status });
     const teamKeys = await response.json() as unknown;
     if (!Array.isArray(teamKeys) || teamKeys.some((key) =>
@@ -276,9 +278,7 @@ export class DiscoveryService {
     const previousRaw = await this.storage.get<string>(key);
     let previous: { events?: Array<{ key: string }>; chunkCount?: number; etag?: string | null; updatedAt?: number } | null = null;
     try { previous = previousRaw ? JSON.parse(previousRaw) : null; } catch { previous = null; }
-    const headers = new Headers();
-    if (previous?.etag) headers.set("If-None-Match", previous.etag);
-    const response = await this.requireApi().request(TBA_ENDPOINTS.events(year), { headers });
+    const response = await this.requireApi().getEvents(year, previous?.etag);
     const checkedAt = Date.now();
     if (response.status === 304 && previous && Array.isArray(previous.events)) {
       const chunkCount = previous.chunkCount ?? Math.ceil(previous.events.length / chunkSize);

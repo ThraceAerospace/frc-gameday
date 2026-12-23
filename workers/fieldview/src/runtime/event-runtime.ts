@@ -1,8 +1,7 @@
 import { DurableObjectBase } from "./durable-object-base.ts";
+import { SqliteRuntimeStore } from "./sqlite-runtime-store.ts";
 import { TBAApiClient } from "../../../../packages/providers/tba/src/client.ts";
-import { TBA_ENDPOINTS } from "../../../../packages/providers/tba/src/endpoints.ts";
 import { StatboticsApiClient } from "../../../../packages/providers/statbotics/src/client.ts";
-import { STATBOTICS_ENDPOINTS } from "../../../../packages/providers/statbotics/src/endpoints.ts";
 import {
   applyPollResponse,
   applyWebhookUpdate,
@@ -154,15 +153,31 @@ function toSourceMetadata(
   };
 }
 
+async function getTBAEventResource(api: TBAApiClient, endpoint: string, eventKey: string, etag?: string | null): Promise<Response> {
+  if (endpoint === TBAApiClient.eventPath(eventKey)) return api.getEvent(eventKey, etag);
+  if (endpoint === TBAApiClient.eventTeamsPath(eventKey)) return api.getEventTeams(eventKey, etag);
+  if (endpoint === TBAApiClient.eventTeamStatusesPath(eventKey)) return api.getEventTeamStatuses(eventKey, etag);
+  if (endpoint === TBAApiClient.eventMatchesPath(eventKey)) return api.getEventMatches(eventKey, etag);
+  if (endpoint === TBAApiClient.eventAlliancesPath(eventKey)) return api.getEventAlliances(eventKey, etag);
+  if (endpoint === TBAApiClient.eventOPRsPath(eventKey)) return api.getEventOPRs(eventKey, etag);
+  if (endpoint === TBAApiClient.eventPredictionsPath(eventKey)) return api.getEventPredictions(eventKey, etag);
+  if (endpoint === TBAApiClient.eventRankingsPath(eventKey)) return api.getEventRankings(eventKey, etag);
+  if (endpoint === TBAApiClient.eventAwardsPath(eventKey)) return api.getEventAwards(eventKey, etag);
+  if (endpoint === TBAApiClient.eventMediaPath(eventKey)) return api.getEventMedia(eventKey, etag);
+  if (endpoint === TBAApiClient.eventDistrictPointsPath(eventKey)) return api.getEventDistrictPoints(eventKey, etag);
+  if (endpoint === TBAApiClient.eventAdvancementPointsPath(eventKey)) return api.getEventAdvancementPoints(eventKey, etag);
+  throw new Error("Unsupported TBA EventRuntime resource: " + endpoint);
+}
+
 function analyticsSourceForEndpoint(endpoint: string, eventKey: string): AnalyticsSourceKey | null {
-  if (endpoint === TBA_ENDPOINTS.event(eventKey)) return "tba-event";
-  if (endpoint === TBA_ENDPOINTS.eventTeams(eventKey)) return "tba-event-teams";
-  if (endpoint === TBA_ENDPOINTS.eventTeamStatuses(eventKey)) return "tba-team-event-statuses";
-  if (endpoint === TBA_ENDPOINTS.eventMatches(eventKey)) return "tba-event-matches";
-  if (endpoint === TBA_ENDPOINTS.eventAlliances(eventKey)) return "tba-event-alliances";
-  if (endpoint === TBA_ENDPOINTS.eventOPRs(eventKey)) return "tba-event-oprs";
-  if (endpoint === TBA_ENDPOINTS.eventPredictions(eventKey)) return "tba-event-predictions";
-  if (endpoint === STATBOTICS_ENDPOINTS.matches({ event: eventKey }, 1000, 0)) return "statbotics-event-matches";
+  if (endpoint === TBAApiClient.eventPath(eventKey)) return "tba-event";
+  if (endpoint === TBAApiClient.eventTeamsPath(eventKey)) return "tba-event-teams";
+  if (endpoint === TBAApiClient.eventTeamStatusesPath(eventKey)) return "tba-team-event-statuses";
+  if (endpoint === TBAApiClient.eventMatchesPath(eventKey)) return "tba-event-matches";
+  if (endpoint === TBAApiClient.eventAlliancesPath(eventKey)) return "tba-event-alliances";
+  if (endpoint === TBAApiClient.eventOPRsPath(eventKey)) return "tba-event-oprs";
+  if (endpoint === TBAApiClient.eventPredictionsPath(eventKey)) return "tba-event-predictions";
+  if (endpoint === StatboticsApiClient.matchesPath({ event: eventKey }, 1000, 0)) return "statbotics-event-matches";
   return null;
 }
 
@@ -270,18 +285,18 @@ function buildAnalyticsInputRecord(
 
 export function eventResourceEndpoints(eventKey: string): string[] {
   return [
-    TBA_ENDPOINTS.event(eventKey),
-    TBA_ENDPOINTS.eventTeams(eventKey),
-    TBA_ENDPOINTS.eventTeamStatuses(eventKey),
-    TBA_ENDPOINTS.eventMatches(eventKey),
-    TBA_ENDPOINTS.eventAlliances(eventKey),
-    TBA_ENDPOINTS.eventOPRs(eventKey),
-    TBA_ENDPOINTS.eventPredictions(eventKey),
-    TBA_ENDPOINTS.eventRankings(eventKey),
-    TBA_ENDPOINTS.eventAwards(eventKey),
-    TBA_ENDPOINTS.eventMedia(eventKey),
-    TBA_ENDPOINTS.eventDistrictPoints(eventKey),
-    TBA_ENDPOINTS.eventAdvancementPoints(eventKey),
+    TBAApiClient.eventPath(eventKey),
+    TBAApiClient.eventTeamsPath(eventKey),
+    TBAApiClient.eventTeamStatusesPath(eventKey),
+    TBAApiClient.eventMatchesPath(eventKey),
+    TBAApiClient.eventAlliancesPath(eventKey),
+    TBAApiClient.eventOPRsPath(eventKey),
+    TBAApiClient.eventPredictionsPath(eventKey),
+    TBAApiClient.eventRankingsPath(eventKey),
+    TBAApiClient.eventAwardsPath(eventKey),
+    TBAApiClient.eventMediaPath(eventKey),
+    TBAApiClient.eventDistrictPointsPath(eventKey),
+    TBAApiClient.eventAdvancementPointsPath(eventKey),
   ];
 }
 
@@ -292,7 +307,7 @@ export function eventResourceEndpoints(eventKey: string): string[] {
  */
 export class EventRuntime extends DurableObjectBase {
   private readonly state: DurableObjectStateLike;
-  private readonly storage: DurableObjectStateLike["storage"];
+  private readonly storage: SqliteRuntimeStore;
   private readonly api: TBAApiClient;
   private readonly statboticsApi: StatboticsApiClient;
   private readonly env: RuntimeEnvironment;
@@ -305,14 +320,15 @@ export class EventRuntime extends DurableObjectBase {
   constructor(state: DurableObjectStateLike, env: RuntimeEnvironment, eventKey?: string) {
     super(state, env);
     this.state = state;
-    this.storage = state.storage;
+    this.storage = new SqliteRuntimeStore(state.storage, "event");
     this.env = env;
     this.api = new TBAApiClient({
       apiKey: env.TBA_API_KEY,
+      baseUrl: env.TBA_API_BASE_URL,
       ...(env.fetcher ? { fetch: env.fetcher } : {}),
     });
     this.statboticsApi = new StatboticsApiClient({
-      ...(env.STATBOTICS_API_BASE_URL ? { baseUrl: env.STATBOTICS_API_BASE_URL } : {}),
+      baseUrl: env.STATBOTICS_API_BASE_URL,
       ...(env.fetcher ? { fetch: env.fetcher } : {}),
     });
     this.eventKey = eventKey ?? "";
@@ -322,6 +338,7 @@ export class EventRuntime extends DurableObjectBase {
     // projection construction remain explicit operations.
     this.activation = state.blockConcurrencyWhile
       ? state.blockConcurrencyWhile(async () => {
+          this.storage.initialize();
           const storedKey = await this.storage.get<string>("event-key");
           if (storedKey && !this.eventKey) {
             this.eventKey = storedKey;
@@ -365,6 +382,15 @@ export class EventRuntime extends DurableObjectBase {
     const url = new URL(request.url);
     const adminAuthorized = Boolean(this.env.RUNTIME_ADMIN_TOKEN) &&
       request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
+    if (adminAuthorized && request.method === "POST" && url.pathname === "/admin/migrate-schema") {
+      if (!(await this.restoreEventKey(request))) {
+        return Response.json({ error: "EventRuntime is not registered" }, { status: 404 });
+      }
+      const version = this.storage.ensureSchema();
+      return Response.json({ kind: "event", key: this.eventKey, schema_version: version }, {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const publicRead = request.method === "GET" &&
       (url.pathname === "/snapshot" || url.pathname === "/analytics" || url.pathname === "/statbotics-match");
     const publicSubscriptionRead = request.method === "POST" && url.pathname === "/subscriptions";
@@ -394,8 +420,8 @@ export class EventRuntime extends DurableObjectBase {
       if (!validateRuntimeBootstrapBundle(body, { kind: "event", key: this.eventKey, year })) {
         return Response.json({ error: "Invalid event bootstrap bundle" }, { status: 400 });
       }
-      const allowed = new Set([...this.allowedEndpoints, STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)]);
-      const required = new Set([TBA_ENDPOINTS.event(this.eventKey), TBA_ENDPOINTS.eventTeams(this.eventKey)]);
+      const allowed = new Set([...this.allowedEndpoints, StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)]);
+      const required = new Set([TBAApiClient.eventPath(this.eventKey), TBAApiClient.eventTeamsPath(this.eventKey)]);
       if (body.resources.length !== required.size ||
           body.resources.some((resource) => !allowed.has(resource.endpoint) || !required.has(resource.endpoint)) ||
           [...required].some((endpoint) => !body.resources.some((resource) => resource.endpoint === endpoint))) {
@@ -444,35 +470,30 @@ export class EventRuntime extends DurableObjectBase {
     if (request.method === "POST" && url.pathname === "/subscriptions") {
       const body: unknown = await request.json().catch(() => null);
       if (!isRecord(body) || (body.action !== "subscribe" && body.action !== "unsubscribe") ||
-          (body.topic !== undefined && body.topic !== "event-state" && body.topic !== "analytics") ||
+          (body.topic !== undefined && body.topic !== "event-state") ||
           (body.generation !== undefined &&
             (!Number.isSafeInteger(body.generation) || (body.generation as number) < 1))) {
-        return Response.json({ error: "Expected a valid topic, subscribe or unsubscribe action, and an optional positive generation" }, { status: 400 });
+        return Response.json({ error: "Expected an event-state topic, subscribe or unsubscribe action, and an optional positive generation" }, { status: 400 });
       }
-      const topic = body.topic === "analytics" ? "analytics" : "event-state";
-      const generationKey = topic === "analytics"
-        ? "multiplexer:analytics-registration-generation"
-        : "multiplexer:registration-generation";
-      const registeredKey = topic === "analytics" ? "multiplexer:analytics" : "multiplexer:shared";
       if (typeof body.generation === "number") {
-        const currentGeneration = await this.storage.get<number>(generationKey) ?? 0;
+        const currentGeneration = await this.storage.get<number>("multiplexer:registration-generation") ?? 0;
         if (body.generation <= currentGeneration) {
           return Response.json({
-            registered: await this.storage.get<boolean>(registeredKey) === true,
+            registered: await this.storage.get<boolean>("multiplexer:shared") === true,
             event_key: this.eventKey,
-            topic,
+            topic: "event-state",
             generation: currentGeneration,
             stale: true,
           });
         }
-        await this.storage.put(generationKey, body.generation);
+        await this.storage.put("multiplexer:registration-generation", body.generation);
       }
       const registered = body.action === "subscribe";
-      await this.storage.put(registeredKey, registered);
+      await this.storage.put("multiplexer:shared", registered);
       return Response.json({
         registered,
         event_key: this.eventKey,
-        topic,
+        topic: "event-state",
         ...(typeof body.generation === "number" ? { generation: body.generation } : {}),
       });
     }
@@ -482,8 +503,8 @@ export class EventRuntime extends DurableObjectBase {
       const requireFullHydration = isRecord(body) && body.require_full_hydration === true;
       const sources = await this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX });
       const fullEndpoints = [...this.allowedEndpoints,
-        STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)];
-      const baselineEndpoints = [TBA_ENDPOINTS.event(this.eventKey), TBA_ENDPOINTS.eventTeams(this.eventKey)];
+        StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)];
+      const baselineEndpoints = [TBAApiClient.eventPath(this.eventKey), TBAApiClient.eventTeamsPath(this.eventKey)];
       const expectedEndpoints = requireFullHydration ? fullEndpoints : baselineEndpoints;
       const validState = expectedEndpoints.every((endpoint) => {
         const source = sources.get(endpointStorageKey(endpoint));
@@ -536,7 +557,7 @@ export class EventRuntime extends DurableObjectBase {
 
     if (request.method === "POST" && url.pathname === "/refresh") {
       const body: unknown = await request.json().catch(() => ({}));
-      const statboticsEndpoint = STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+      const statboticsEndpoint = StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
       const requested = isRecord(body) && Array.isArray(body.endpoints)
         ? body.endpoints
         : [...this.allowedEndpoints, statboticsEndpoint];
@@ -548,7 +569,7 @@ export class EventRuntime extends DurableObjectBase {
       // Omitting the list requests the complete EventRuntime-owned resource set.
       const refreshEndpoints = [...new Set(requested as string[])];
       const results: Array<{ endpoint: string; success: boolean }> = [];
-      const matchesEndpoint = TBA_ENDPOINTS.eventMatches(this.eventKey);
+      const matchesEndpoint = TBAApiClient.eventMatchesPath(this.eventKey);
       const previousMatches = refreshEndpoints.includes(matchesEndpoint)
         ? await this.storage.get<EndpointState<unknown>>(endpointStorageKey(matchesEndpoint))
         : undefined;
@@ -625,7 +646,7 @@ export class EventRuntime extends DurableObjectBase {
       const minimumIntervalMs = typeof requestedInterval === "number" &&
         Number.isSafeInteger(requestedInterval) && requestedInterval >= 1_000 &&
         requestedInterval <= 24 * 60 * 60_000 ? requestedInterval : 0;
-      const endpoint = TBA_ENDPOINTS.eventTeams(this.eventKey);
+      const endpoint = TBAApiClient.eventTeamsPath(this.eventKey);
       let state = await this.storage.get<EndpointState<TBATeam[]>>(endpointStorageKey(endpoint));
       const attemptedRecently = Boolean(state && state.lastAttemptAt !== null &&
         Date.now() - state.lastAttemptAt < minimumIntervalMs);
@@ -656,7 +677,7 @@ export class EventRuntime extends DurableObjectBase {
     if (request.method === "POST" && url.pathname === "/ingest-resource") {
       const body: unknown = await request.json().catch(() => null);
       const endpoint = isRecord(body) && typeof body.endpoint === "string" ? body.endpoint : null;
-      const statboticsEndpoint = STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+      const statboticsEndpoint = StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
       if (!endpoint || (!this.allowedEndpoints.has(endpoint) && endpoint !== statboticsEndpoint)) {
         return Response.json({ error: "Resource endpoint is not part of this event" }, { status: 400 });
       }
@@ -675,7 +696,7 @@ export class EventRuntime extends DurableObjectBase {
     }
 
     if (request.method === "POST" && url.pathname === "/statbotics-refresh") {
-      const endpoint = STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+      const endpoint = StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
       const previousRevision = await this.storage.get<number>("snapshot-revision") ?? 0;
       const success = await this.pollEndpoint(endpoint);
       const currentRevision = await this.storage.get<number>("snapshot-revision") ?? 0;
@@ -726,7 +747,7 @@ export class EventRuntime extends DurableObjectBase {
       if (!publication) return Response.json({ error: "EventAnalytics publication not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
       const revision = await this.storage.get<number>(ANALYTICS_REVISION_KEY) ?? 0;
       const endpointStates = await this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX });
-      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)];
+      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)];
       const currentSourceRevision = expectedEndpoints.reduce((total, endpoint) =>
         total + (endpointStates.get(endpointStorageKey(endpoint))?.revision ?? 0), 0);
       const storedStatus = await this.storage.get<string>("analytics:status") ?? (publication ? "succeeded" : "pending");
@@ -773,7 +794,7 @@ export class EventRuntime extends DurableObjectBase {
       if (!matchKey || !/^[a-zA-Z0-9_]+$/.test(matchKey) || !matchKey.startsWith(this.eventKey + "_")) {
         return Response.json({ error: "Invalid or mismatched Statbotics match key" }, { status: 400 });
       }
-      const endpoint = STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+      const endpoint = StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
       const state = await this.storage.get<EndpointState<StatboticsMatch[]>>(endpointStorageKey(endpoint));
       if (!state) return Response.json({ error: "Statbotics match resource not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
       if (state.lastFetchedAt === null || !Array.isArray(state.data)) {
@@ -797,7 +818,7 @@ export class EventRuntime extends DurableObjectBase {
       const etag = eventSnapshotEtag(publication, comparisonInputUpdatedAt);
       const sourceStates = await this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX });
       const sourceStale = [...eventResourceEndpoints(this.eventKey),
-        STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)]
+        StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)]
         .some((endpoint) => {
           const source = sourceStates.get(endpointStorageKey(endpoint));
           return !source || source.status === "failed" || source.status === "stale" ||
@@ -820,7 +841,7 @@ export class EventRuntime extends DurableObjectBase {
 
     if (request.method === "GET" && url.pathname === "/analytics-state") {
       const entries = await this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX });
-      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)];
+      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)];
       const currentSourceRevision = expectedEndpoints.reduce((total, endpoint) =>
         total + (entries.get(endpointStorageKey(endpoint))?.revision ?? 0), 0);
       const publication = await this.storage.get<AnalyticsPublication>(ANALYTICS_PUBLICATION_KEY);
@@ -892,7 +913,7 @@ export class EventRuntime extends DurableObjectBase {
         rosterRecord.lastWebhookAt !== null || rosterRecord.status === "unavailable"));
       const expectedTeamCount = Array.isArray(rosterRecord?.data) ? rosterRecord.data.length : 0;
       const snapshotVersion = await this.storage.get<number>("snapshot-revision") ?? 0;
-      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)];
+      const expectedEndpoints = [...eventResourceEndpoints(this.eventKey), StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0)];
       const currentSourceRevision = expectedEndpoints.reduce((total, endpoint) =>
         total + (entries.get(endpointStorageKey(endpoint))?.revision ?? 0), 0);
       // Admin diagnostics must stay local to this EventRuntime. Checking every
@@ -1012,10 +1033,10 @@ export class EventRuntime extends DurableObjectBase {
     const alliancesEndpoint = endpoints[4];
     const oprsEndpoint = endpoints[5];
     const predictionsEndpoint = endpoints[6];
-    const rankingsEndpoint = TBA_ENDPOINTS.eventRankings(this.eventKey);
-    const awardsEndpoint = TBA_ENDPOINTS.eventAwards(this.eventKey);
-    const advancementPointsEndpoint = TBA_ENDPOINTS.eventAdvancementPoints(this.eventKey);
-    const statboticsMatchesEndpoint = STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+    const rankingsEndpoint = TBAApiClient.eventRankingsPath(this.eventKey);
+    const awardsEndpoint = TBAApiClient.eventAwardsPath(this.eventKey);
+    const advancementPointsEndpoint = TBAApiClient.eventAdvancementPointsPath(this.eventKey);
+    const statboticsMatchesEndpoint = StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
     // Read the aggregate's endpoint state and version from one transaction so
     // a snapshot can never combine data from opposite sides of a mutation.
     const state = await this.storage.transaction(async (transaction) => ({
@@ -1223,7 +1244,7 @@ export class EventRuntime extends DurableObjectBase {
     // Reads may hydrate/rebuild this projection in memory, but never persist it.
     const endpoints = [
       ...eventResourceEndpoints(this.eventKey),
-      STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0),
+      StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0),
     ];
     const [previous, version, resources] = await Promise.all([
       Promise.resolve(this.hotProjection),
@@ -1370,79 +1391,95 @@ export class EventRuntime extends DurableObjectBase {
       return nextRevision;
     });
     if (publishedVersion !== null) {
-      const analyticsRevision = await this.storage.get<number>(ANALYTICS_REVISION_KEY) ?? 0;
       await this.publishSnapshotRevision(publishedVersion);
-      await this.publishAnalyticsRevision(analyticsRevision);
       return true;
     }
     return false;
   }
 
-  private async publishAnalyticsRevision(version: number): Promise<void> {
-    if (!this.env.MULTIPLEXER || !this.env.RUNTIME_ADMIN_TOKEN ||
-        await this.storage.get<boolean>("multiplexer:analytics") !== true) return;
-    const [publication, storedStatus, endpointStates] = await Promise.all([
-      this.storage.get<AnalyticsPublication>(ANALYTICS_PUBLICATION_KEY),
-      this.storage.get<string>("analytics:status"),
-      this.storage.list<EndpointState<unknown>>({ prefix: ENDPOINT_PREFIX }),
-    ]);
-    const currentSourceRevision = [...eventResourceEndpoints(this.eventKey),
-      STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0)]
-      .reduce((total, endpoint) => total +
-        (endpointStates.get(endpointStorageKey(endpoint))?.revision ?? 0), 0);
-    const status = publication && publication.sourceRevision !== currentSourceRevision
-      ? "stale" : storedStatus ?? (publication ? "succeeded" : "pending");
-    const comparisonInputUpdatedAt = await this.storage.get<number>(EVENT_COMPARISON_INPUT_UPDATED_AT_KEY);
-    const storedEventAnalytics = publication?.eventAnalytics as ReturnType<typeof normalizeFieldViewEventState>["analytics"] | undefined;
-    const currentEventAnalytics = storedEventAnalytics?.team_comparison?.input_updated_at === comparisonInputUpdatedAt
-      ? storedEventAnalytics
-      : storedEventAnalytics ? { ...storedEventAnalytics, team_comparison: undefined } : storedEventAnalytics;
-    const currentPublication = publication
-      ? { ...publication, ...(currentEventAnalytics === undefined ? {} : { eventAnalytics: currentEventAnalytics }) }
-      : null;
-    const dueAt = await this.storage.get<number>(ANALYTICS_DUE_KEY) ?? null;
-    const pendingInvalidation = await this.storage.get<AnalyticsInvalidation>(ANALYTICS_INVALIDATION_KEY) ?? null;
-    const etag = 'W/"fv-analytics-v1-' + version + '-' + currentSourceRevision + '-' +
-      status + '-' + (dueAt ?? "none") + '-' + (pendingInvalidation?.requested_at ?? "none") + '"';
-    const data = {
-      event_key: this.eventKey,
-      revision: version,
-      status,
-      due_at: dueAt,
-      calculated_at: publication?.calculatedAt ?? null,
-      source_revision: publication?.sourceRevision ?? null,
-      pending_invalidation: pendingInvalidation,
-      publication: currentPublication,
-    };
-    const multiplexer = this.env.MULTIPLEXER.get(this.env.MULTIPLEXER.idFromName("shared"));
-    await multiplexer.fetch(new Request("https://fieldview-multiplexer/internal/notify", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + this.env.RUNTIME_ADMIN_TOKEN,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        protocol: 1,
-        schema_version: 1,
-        topic: "analytics",
-        resource: "event-analytics",
-        change: "snapshot",
-        event_key: this.eventKey,
-        version,
-        data,
-        etag,
-      }),
-    })).catch(() => undefined);
+  private async fetchStatboticsMatchesAggregate(): Promise<Response> {
+    const pageSize = 1_000;
+    const records: unknown[] = [];
+    const recordsByKey = new Map<string, string>();
+    let minimumCacheAge: number | null = null;
+    let everyPageHasCacheAge = true;
+    let offset = 0;
+
+    // There is deliberately no configured maximum page count: provider
+    // collections may grow beyond any estimate made by this runtime. The
+    // offset safety check prevents numeric precision loss without imposing a
+    // practical record-count ceiling.
+    while (true) {
+      // Page validators are deliberately not sent or retained: a page ETag is
+      // not a validator for the complete event collection.
+      const response = await this.statboticsApi.getMatches(
+        { event: this.eventKey },
+        pageSize,
+        offset,
+      );
+
+      if (!response.ok) {
+        if (offset === 0) return response;
+        return new Response(null, {
+          status: 502,
+          statusText: `Incomplete Statbotics matches collection at offset ${offset} (HTTP ${response.status})`,
+        });
+      }
+
+      const page: unknown = await response.json();
+      if (!Array.isArray(page)) {
+        throw new Error(`Invalid Statbotics matches page at offset ${offset}: expected an array`);
+      }
+
+      const cacheAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
+      if (cacheAge === null) everyPageHasCacheAge = false;
+      else minimumCacheAge = minimumCacheAge === null ? cacheAge : Math.min(minimumCacheAge, cacheAge);
+
+      let newRecordsOnPage = 0;
+      for (const record of page) {
+        if (!isRecord(record) || typeof record.key !== "string" || !record.key) {
+          throw new Error(`Invalid Statbotics match record at offset ${offset}: missing match key`);
+        }
+        const serialized = JSON.stringify(record);
+        const previous = recordsByKey.get(record.key);
+        if (previous !== undefined) {
+          if (previous !== serialized) {
+            throw new Error(`Conflicting duplicate Statbotics match key: ${record.key}`);
+          }
+          continue;
+        }
+        recordsByKey.set(record.key, serialized);
+        records.push(record);
+        newRecordsOnPage += 1;
+      }
+
+      if (page.length < pageSize) {
+        const headers = new Headers();
+        if (everyPageHasCacheAge && minimumCacheAge !== null) {
+          headers.set("Cache-Control", `max-age=${minimumCacheAge}`);
+        }
+        // This synthetic response represents the entire collection. It has no
+        // provider ETag because no single page validator covers the aggregate.
+        return Response.json(records, { headers });
+      }
+
+      if (newRecordsOnPage === 0) {
+        throw new Error(`Statbotics matches pagination made no progress at offset ${offset}; refusing an endless pagination loop`);
+      }
+
+      const nextOffset = offset + pageSize;
+      if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset) {
+        throw new Error(`Statbotics matches pagination offset is no longer a safe integer: ${offset}`);
+      }
+      offset = nextOffset;
+    }
   }
 
   private async pollEndpoint(endpoint: string): Promise<boolean> {
-    const isStatboticsEndpoint = endpoint === STATBOTICS_ENDPOINTS.matches({ event: this.eventKey }, 1000, 0);
+    const isStatboticsEndpoint = endpoint === StatboticsApiClient.matchesPath({ event: this.eventKey }, 1000, 0);
     const stored = await this.storage.get<EndpointState<unknown>>(endpointStorageKey(endpoint));
     const initial = stored ?? createEndpointState<unknown>(endpoint);
     const requestSnapshot = createPollRequestSnapshot(initial);
-    const headers = new Headers();
-    if (requestSnapshot.ifNoneMatch) headers.set("If-None-Match", requestSnapshot.ifNoneMatch);
-
     let responseState:
       | { status: "modified"; data: unknown; etag: string | null; expiresAt: number | null }
       | { status: "not-modified"; expiresAt: number | null }
@@ -1451,8 +1488,8 @@ export class EventRuntime extends DurableObjectBase {
 
     try {
       const response = isStatboticsEndpoint
-        ? await this.statboticsApi.request(endpoint, { headers })
-        : await this.api.request(endpoint, { headers });
+        ? await this.fetchStatboticsMatchesAggregate()
+        : await getTBAEventResource(this.api, endpoint, this.eventKey, requestSnapshot.ifNoneMatch);
       const maxAge = cacheMaxAgeSeconds(response.headers.get("Cache-Control"));
       const expiresAt = maxAge === null ? null : Date.now() + maxAge * 1000;
 
@@ -1574,7 +1611,7 @@ export class EventRuntime extends DurableObjectBase {
     rawPayload: string,
   ): Promise<boolean> {
     const eventKey = this.eventKey;
-    const matchesEndpoint = TBA_ENDPOINTS.eventMatches(eventKey);
+    const matchesEndpoint = TBAApiClient.eventMatchesPath(eventKey);
     const now = Date.now();
 
     const result = await this.storage.transaction(async (transaction) => {
@@ -1678,14 +1715,6 @@ export class EventRuntime extends DurableObjectBase {
       body: JSON.stringify(notice),
     })).catch(() => undefined);
 
-    // Surface pending/stale analytics metadata immediately, even before the
-    // next calculation publishes a higher analytics revision.
-    const analyticsStatus = await this.storage.get<string>("analytics:status");
-    if (analyticsStatus === "pending" || analyticsStatus === "stale") {
-      await this.publishAnalyticsRevision(
-        await this.storage.get<number>(ANALYTICS_REVISION_KEY) ?? 0,
-      );
-    }
   }
 
 
