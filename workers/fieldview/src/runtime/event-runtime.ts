@@ -382,10 +382,6 @@ export class EventRuntime extends DurableObjectBase {
     const url = new URL(request.url);
     const adminAuthorized = Boolean(this.env.RUNTIME_ADMIN_TOKEN) &&
       request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
-    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
-      if (!adminAuthorized) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      return Response.json(await this.storage.migrateLegacyRecords());
-    }
     const publicRead = request.method === "GET" &&
       (url.pathname === "/snapshot" || url.pathname === "/analytics" || url.pathname === "/statbotics-match");
     const publicSubscriptionRead = request.method === "POST" && url.pathname === "/subscriptions";

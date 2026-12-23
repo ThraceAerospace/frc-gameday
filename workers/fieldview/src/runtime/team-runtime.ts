@@ -216,10 +216,6 @@ export class TeamRuntime extends DurableObjectBase {
     await this.activation;
     const url = new URL(request.url);
     const admin = Boolean(this.env.RUNTIME_ADMIN_TOKEN) && request.headers.get("Authorization") === "Bearer " + this.env.RUNTIME_ADMIN_TOKEN;
-    if (url.pathname === "/internal/admin/storage/migrate" && request.method === "POST") {
-      if (!admin) return Response.json({ error: "Unauthorized" }, { status: 401 });
-      return Response.json(await this.storage.migrateLegacyRecords());
-    }
     const publicRead = request.method === "GET" && url.pathname === "/snapshot";
     const publicEventStateRead = request.method === "GET" && url.pathname === "/event-state";
     const publicSeasonAnalyticsRead = request.method === "GET" && url.pathname === "/season-analytics";
@@ -228,7 +224,7 @@ export class TeamRuntime extends DurableObjectBase {
     const analyticsSeasonInputRead = request.method === "GET" && url.pathname === "/analytics-season-input";
     const analyticsSeasonInputPrepare = request.method === "POST" && url.pathname === "/analytics-season-input/prepare";
     if (!admin && !publicRead && !publicEventStateRead && !publicSeasonAnalyticsRead) return Response.json({ error: "Unauthorized" }, { status: 401 });
-    // Public reads must not bind identity or perform migration cleanup writes.
+    // Public reads must not bind identity or perform storage writes.
     // Entity identity is established by the Worker registration workflow or an
     // explicit administrator seed operation before public readers are admitted.
     const diagnosticsRead = request.method === "GET" && url.pathname === "/state";

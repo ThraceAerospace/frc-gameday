@@ -9,7 +9,6 @@ import type {
 type RuntimeTable = "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records";
 type SqlRecord = { record_key: string; payload_json: string };
 type ProviderResourceSqlRow = { resource_id: number; storage_key: string; provider: string; resource_kind: string; scope_key: string | null; season_year: number | null; status: string | null; etag: string | null; last_fetched_at: number | null; expires_at: number | null; validator_revision: number | null; content_revision: number | null; last_attempt_at: number | null; last_webhook_at: number | null };
-type SqlTableCounts = { runtime_metadata: number; provider_resources: number; provider_representations: number; analytics_records: number };
 
 /**
  * Relational schema used by per-object SQLite databases. Endpoint-state
@@ -402,66 +401,6 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     );
   }
 
-  private completedMigrationImportedCount(): number | null {
-    const row = this.sqlStorage?.exec<{ imported_record_count: number }>(
-      "SELECT imported_record_count FROM store_migrations WHERE migration_id = ?",
-      "legacy-kv-to-relational-v1",
-    ).toArray()[0];
-    return row ? Number(row.imported_record_count) : null;
-  }
-
-  private sqlTableCounts(): SqlTableCounts | null {
-    if (!this.sqlStorage) return null;
-    const count = (table: "runtime_metadata" | "provider_resources" | "provider_representations" | "analytics_records") =>
-      Number(this.sqlStorage!.exec<{ count: number }>("SELECT COUNT(*) AS count FROM " + table).toArray()[0]?.count ?? 0);
-    return {
-      runtime_metadata: count("runtime_metadata"),
-      provider_resources: count("provider_resources"),
-      provider_representations: count("provider_representations"),
-      analytics_records: count("analytics_records"),
-    };
-  }
-
-  /**
-   * Explicit, authenticated cutover operation. Ordinary reads never copy or
-   * delete legacy records. Import uses insert-if-absent so concurrent SQL
-   * writes always win; old keys are removed only after the marker commits.
-   */
-  async migrateLegacyRecords(): Promise<{ imported: number; alreadyMigrated: boolean; migrationMarker: boolean; tableCounts: SqlTableCounts | null }> {
-    if (!this.sqlStorage) return { imported: 0, alreadyMigrated: true, migrationMarker: false, tableCounts: null };
-    const priorImportedCount = this.completedMigrationImportedCount();
-    if (priorImportedCount !== null) return { imported: priorImportedCount, alreadyMigrated: true, migrationMarker: true, tableCounts: this.sqlTableCounts() };
-    let after: string | undefined;
-    let imported = 0;
-    const legacyKeys: string[] = [];
-    for (;;) {
-      const batch = await this.storage.list({ ...(after ? { startAfter: after } : {}), limit: 250 });
-      if (!batch.size) break;
-      const entries = [...batch.entries()];
-      for (const [key, value] of entries) {
-        legacyKeys.push(key);
-        if (this.insertLegacyIfMissing(key, value)) imported += 1;
-      }
-      after = entries[entries.length - 1][0];
-      if (entries.length < 250) break;
-    }
-    for (let offset = 0; offset < legacyKeys.length; offset += 100) {
-      await Promise.all(legacyKeys.slice(offset, offset + 100).map((key) => this.storage.delete(key)));
-    }
-    this.sqlStorage.exec(
-      "INSERT OR IGNORE INTO store_migrations(migration_id, completed_at, imported_record_count) VALUES (?, ?, ?)",
-      "legacy-kv-to-relational-v1", Date.now(), imported,
-    );
-    return { imported, alreadyMigrated: false, migrationMarker: this.completedMigrationImportedCount() !== null, tableCounts: this.sqlTableCounts() };
-  }
-
-  private insertLegacyIfMissing(key: string, value: unknown): boolean {
-    if (!this.sqlStorage) return false;
-    if (this.sqlGet(key) !== undefined) return false;
-    this.writeSql(key, value);
-    return true;
-  }
-
   private providerDataForResource(row: ProviderResourceSqlRow): unknown {
     const sql = this.sqlStorage!;
     const representation = sql.exec<{ payload_json: string }>("SELECT payload_json FROM provider_representations WHERE resource_id = ? AND validator_revision = ? ORDER BY retrieved_at DESC LIMIT 1", row.resource_id, row.validator_revision ?? 0).toArray()[0];
@@ -729,9 +668,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
 
   async get<T = unknown>(key: string): Promise<T | undefined> {
     if (!this.sqlStorage) return this.storage.get<T>(key);
-    const value = this.sqlGet<T>(key);
-    if (value !== undefined || this.completedMigrationImportedCount() !== null) return value;
-    return this.storage.get<T>(key);
+    return this.sqlGet<T>(key);
   }
 
   private writeEventDomainRows(
@@ -1314,11 +1251,7 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
 
   async list<T = unknown>(options?: { prefix?: string; startAfter?: string; endBefore?: string; limit?: number }): Promise<Map<string, T>> {
     if (!this.sqlStorage) return this.storage.list<T>(options);
-    const values = this.listSql<T>(options);
-    if (this.completedMigrationImportedCount() !== null) return values;
-    const legacy = await this.storage.list<T>(options);
-    for (const [key, value] of legacy) if (!values.has(key)) values.set(key, value);
-    return new Map([...values.entries()].sort(([a], [b]) => a.localeCompare(b)).slice(0, options?.limit ?? 1000));
+    return this.listSql<T>(options);
   }
 
   async delete(key: string): Promise<boolean> {
@@ -1327,9 +1260,6 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     const column = tableKeyColumn(table);
     const canonicalKey = key;
     const result = this.sqlStorage.exec(`DELETE FROM ${table} WHERE ${column} = ?`, canonicalKey);
-    // Before the completion marker, reads may still fall back to legacy KV.
-    // Keep both stores consistent until the marker commits; afterward SQL is canonical.
-    if (this.completedMigrationImportedCount() === null) await this.storage.delete(key);
     return (result.rowsWritten ?? 0) > 0;
   }
 
