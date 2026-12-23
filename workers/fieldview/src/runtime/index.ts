@@ -11,6 +11,7 @@ import { dispatchRuntime } from "./runtime-dispatch.ts";
 import { normalizeFieldViewEvent } from "../../../../packages/domain/src/normalization/event.ts";
 import { dispatchRuntimeRefresh, dispatchRuntimeRefreshBatch, type RuntimeRefreshTarget } from "./runtime-refresh.ts";
 import { AnalyticsExecutionRepository } from "../jobs/analytics-executions.ts";
+import { migrateRuntimeSchemaBatch } from "./runtime-schema-migrations.ts";
 
 export { EventRuntime, Multiplexer, RemoteSessionRuntime, TeamRuntime };
 
@@ -266,7 +267,7 @@ async function adminProxy(request: Request, env: RuntimeEnvironment, context: { 
  if(request.method==="POST"){
   const body:unknown=await request.json().catch(()=>null);if(!isRecord(body))return Response.json({error:"Invalid operation payload"},{status:400});
   const type=body.workflowType;
-  const target=body.kind==="event"&&body.action==="season-analytics-refresh-teams"?"/internal/admin/team-season-analytics":type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
+  const target=type==="runtime-schema-migration"?"/internal/admin/runtime-schema-migrations":body.kind==="event"&&body.action==="season-analytics-refresh-teams"?"/internal/admin/team-season-analytics":type==="events-this-week"?"/internal/admin/events-this-week/refresh":type==="event-readiness"?"/internal/admin/event-season-readiness":type==="team-readiness"?"/internal/admin/team-season-readiness":type==="season-status-resolver"?"/internal/admin/season-status-resolver":"/internal/admin/operations";
   const headers=new Headers(request.headers);headers.set("Content-Type","application/json");
   return runtimeFetch(new Request(new URL(target,url.origin),{method:"POST",headers,body:JSON.stringify(body)}),env,context);
  }
@@ -821,6 +822,26 @@ async function runtimeFetch(request: Request, env: RuntimeEnvironment, context: 
       return jobsRequest(env, new Request("https://runtime-workflows/internal/admin/discovery-job" + url.search, {
         headers: { Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN },
       }));
+    }
+
+    if (url.pathname === "/internal/admin/runtime-schema-migrations" && request.method === "POST") {
+      if (!(await isCloudflareAccessAdmin(request, env))) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      if (!env.DB && !env.DISCOVERY_STORAGE) return Response.json({ error: "D1 database binding is unavailable" }, { status: 503 });
+      const body: unknown = await request.json().catch(() => null);
+      if (!isRecord(body) || (body.kind !== "team" && body.kind !== "event") ||
+          (body.cursor !== undefined && body.cursor !== null && typeof body.cursor !== "string") ||
+          (body.limit !== undefined && (!Number.isSafeInteger(body.limit) || (body.limit as number) < 1 || (body.limit as number) > 100))) {
+        return Response.json({ error: "Expected kind (team or event), optional cursor, and optional limit (1-100)" }, { status: 400 });
+      }
+      try {
+        const result = await migrateRuntimeSchemaBatch(
+          env, body.kind, typeof body.cursor === "string" ? body.cursor : null,
+          typeof body.limit === "number" ? body.limit : 50,
+        );
+        return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+      } catch (error) {
+        return Response.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+      }
     }
 
     if (url.pathname === "/internal/admin/inventory" && request.method === "GET") {
