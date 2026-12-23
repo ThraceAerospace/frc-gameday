@@ -2517,7 +2517,7 @@ export interface components {
             score_breakdown: components["schemas"]["Match_Score_Breakdown_2014"] | components["schemas"]["Match_Score_Breakdown_2015"] | components["schemas"]["Match_Score_Breakdown_2016"] | components["schemas"]["Match_Score_Breakdown_2017"] | components["schemas"]["Match_Score_Breakdown_2018"] | components["schemas"]["Match_Score_Breakdown_2019"] | components["schemas"]["Match_Score_Breakdown_2020"] | components["schemas"]["Match_Score_Breakdown_2022"] | components["schemas"]["Match_Score_Breakdown_2023"] | components["schemas"]["Match_Score_Breakdown_2024"] | components["schemas"]["Match_Score_Breakdown_2025"] | components["schemas"]["Match_Score_Breakdown_2026"] | null;
             /** @description Array of video objects associated with this match. */
             videos: {
-                /** @description Can be one of 'youtube' or 'tba' */
+                /** @description Always 'youtube' */
                 type: string;
                 /** @description Unique key representing this video */
                 key: string;
@@ -3415,6 +3415,8 @@ export interface components {
                 [key: string]: components["schemas"]["Nexus_Match_Info"];
             };
             pit_map: components["schemas"]["Nexus_Pit_Map"] | null;
+            /** @description The Nexus event key (e.g. `2026casj` or `demo0755`) used to build frc.nexus URLs for this event, or null if unavailable. */
+            nexus_event_key?: string | null;
         };
         /** @description A pair of x and y values on a Nexus pit map, used for positions and sizes. */
         Nexus_Map_Vector: {
