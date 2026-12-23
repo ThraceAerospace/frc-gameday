@@ -15,6 +15,16 @@ export async function dispatchRuntime(
   if (!env.RUNTIME_ADMIN_TOKEN) return Response.json({ error: "Runtime authorization is unavailable" }, { status: 503 });
   if (kind === "team" && !/^frc\d+$/.test(key)) return Response.json({ error: "Invalid team key" }, { status: 400 });
   if (kind === "event" && !/^[a-zA-Z0-9_-]+$/.test(key)) return Response.json({ error: "Invalid event key" }, { status: 400 });
+  if (action === "schema-migrate") {
+    const namespace = kind === "team" ? env.TEAM_RUNTIME : env.EVENT_RUNTIME;
+    if (!namespace) return Response.json({ error: kind === "team" ? "TeamRuntime is unavailable" : "EventRuntime is unavailable" }, { status: 503 });
+    const headers = new Headers({
+      Authorization: "Bearer " + env.RUNTIME_ADMIN_TOKEN,
+      ...(kind === "team" ? { "X-FieldView-Team-Key": key } : { "X-FieldView-Event-Key": key }),
+    });
+    const stub = namespace.get(namespace.idFromName(key));
+    return stub.fetch(new Request("https://runtime/admin/migrate-schema", { method: "POST", headers }));
+  }
   const season = year ?? (kind === "team" ? await readCurrentSeason(env) : Number(key.slice(0, 4)));
   if (season === null) return Response.json({ error: "TBA current season is unavailable" }, { status: 503 });
   if (!Number.isInteger(season) || season < 1992 || season > 2200) {
