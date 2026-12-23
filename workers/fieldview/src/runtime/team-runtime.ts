@@ -220,6 +220,9 @@ export class TeamRuntime extends DurableObjectBase {
       if (!(await this.restoreIdentity())) {
         return Response.json({ error: "TeamRuntime is not registered" }, { status: 404 });
       }
+      if (request.headers.get("X-FieldView-Team-Key") !== this.teamKey) {
+        return Response.json({ error: "Invalid or mismatched team identity" }, { status: 400 });
+      }
       const version = this.storage.ensureSchema();
       return Response.json({ kind: "team", key: this.teamKey, schema_version: version }, {
         headers: { "Cache-Control": "no-store" },
