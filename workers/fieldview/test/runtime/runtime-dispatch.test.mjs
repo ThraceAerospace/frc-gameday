@@ -330,3 +330,29 @@ test("team snapshot and diagnostics dispatches do not register runtimes", async 
   ]);
   assert.equal(markers.size, 0, "read-only TeamRuntime dispatch must not create registry records");
 });
+
+
+test("schema migration dispatch targets the selected runtime without requiring a season", async () => {
+  const calls = [];
+  const env = {
+    RUNTIME_ADMIN_TOKEN: "test-token",
+    TEAM_RUNTIME: namespace(async (request, id) => {
+      calls.push({ kind: "team", id, method: request.method, path: new URL(request.url).pathname, headers: request.headers });
+      return Response.json({ kind: "team", key: id, schema_version: 7 });
+    }),
+    EVENT_RUNTIME: namespace(async (request, id) => {
+      calls.push({ kind: "event", id, method: request.method, path: new URL(request.url).pathname, headers: request.headers });
+      return Response.json({ kind: "event", key: id, schema_version: 7 });
+    }),
+  };
+  const team = await dispatchRuntime(env, "team", "frc3461", "schema-migrate");
+  const event = await dispatchRuntime(env, "event", "2027rikin", "schema-migrate");
+  assert.deepEqual(await team.json(), { kind: "team", key: "frc3461", schema_version: 7 });
+  assert.deepEqual(await event.json(), { kind: "event", key: "2027rikin", schema_version: 7 });
+  assert.deepEqual(calls.map(({ kind, id, method, path }) => ({ kind, id, method, path })), [
+    { kind: "team", id: "frc3461", method: "POST", path: "/admin/migrate-schema" },
+    { kind: "event", id: "2027rikin", method: "POST", path: "/admin/migrate-schema" },
+  ]);
+  assert.equal(calls[0].headers.get("X-FieldView-Team-Key"), "frc3461");
+  assert.equal(calls[1].headers.get("X-FieldView-Event-Key"), "2027rikin");
+});
