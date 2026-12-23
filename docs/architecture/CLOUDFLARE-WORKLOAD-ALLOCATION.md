@@ -20,7 +20,7 @@ FieldView uses one environment-neutral Cloudflare Worker named `runtime`, config
 | Workflows | Season discovery, first-registration runtime initialization/bootstrap, season ingestion, polling orchestration, analytics, and admin jobs | Recurring provider proxy or long-lived canonical provider storage |
 | Worker Static Assets | Runtime admin dashboard | Application data |
 
-There is no R2 bucket/binding, Redis service, provider-refresh Queue path, or Durable Object alarm polling. The bounded season-ingestion Queue/DLQ and one-time SQL migration Queue/DLQ are dedicated batch-dispatch paths; neither is used for recurring provider refresh.
+There is no R2 bucket/binding, Redis service, provider-refresh Queue path, or Durable Object alarm polling. The bounded season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired from the Alpha 4 source/config after all registered EventRuntime and TeamRuntime objects were migrated; the production Worker deployment remains separate.
 
 ## Provider data lifecycle
 

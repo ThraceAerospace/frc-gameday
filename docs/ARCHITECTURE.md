@@ -31,7 +31,7 @@ Cloudflare Workflows own durable multi-step orchestration, including discovery, 
 
 The Worker-level polling coordinator selects eligible runtime identities, applies lifecycle cadence, prioritization, concurrency, overlap prevention, and aggregate request budgets, then dispatches bounded refresh commands. The coordinator does not fetch provider data or construct provider payloads. Each runtime performs its own subsequent provider acquisition and reconciliation.
 
-Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The season-ingestion Queue/DLQ and the one-time SQL migration Queue/DLQ are the only approved Queue paths. Neither is used for recurring provider refresh. Do not introduce Redis, R2, or alternate compatibility infrastructure.
+Durable Object alarms are not used for polling. Cloudflare Queues are not part of the provider refresh path. The season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired from the Alpha 4 source/config after the production cutover completed; neither is used for recurring provider refresh. Do not introduce Redis, R2, or alternate compatibility infrastructure.
 
 ## Read and realtime lifecycle
 
@@ -52,7 +52,7 @@ A new page/client read or an explicit user refresh may perform an HTTP read. Rea
 | KV | Read-heavy TBA season metadata, manually maintained season bounds, and lightweight disposable projections | Runtime-owned canonical provider endpoint records |
 | Browser SharedWorker memory | Ephemeral normalized snapshot cache and realtime subscription state |
 
-R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion and one-time SQL migration Queue/DLQ pairs are the only approved Queue paths.
+R2, Redis/ioredis, provider-refresh Queue paths, IndexedDB normalized snapshot persistence, and Durable Object alarm polling are not part of the target architecture. The season-ingestion Queue/DLQ is the only active Queue path. The one-time SQL migration Queue/DLQ was retired after the production cutover.
 
 ## Domain boundaries
 
