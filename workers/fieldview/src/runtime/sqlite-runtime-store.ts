@@ -350,6 +350,14 @@ export class SqliteRuntimeStore implements DurableObjectStorageLike {
     }
   }
 
+  ensureSchema(): number {
+    this.initialize();
+    if (!this.sqlStorage) return 0;
+    return this.sqlStorage.exec<{ version: number }>(
+      "SELECT MAX(version) AS version FROM schema_migrations",
+    ).toArray()[0]?.version ?? 0;
+  }
+
   initialize(): void {
     if (!this.sqlStorage) return;
     this.sqlStorage.exec("PRAGMA foreign_keys = ON");
